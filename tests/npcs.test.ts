@@ -6,6 +6,8 @@ import { bardDialog, innkeeperDialog, serverDialog } from "../server/src/world/d
 import { worldTime } from "@talesreach/shared";
 
 const map = parseTiledMap(JSON.parse(readFileSync(new URL("../assets/maps/inn.tmj", import.meta.url), "utf8")));
+const region = parseTiledMap(JSON.parse(readFileSync(new URL("../assets/maps/crossroads.tmj", import.meta.url), "utf8")));
+const mapOf = (d: { map?: string }) => (d.map === "crossroads" ? region : map);
 const def = (id: string) => NPC_DEFS.find((d) => d.id === id)!;
 /** Server time at a given world hour (day 10). */
 const at = (hour: number) => WORLD_EPOCH_MS + 9 * WORLD_DAY_MS + (hour / 24) * WORLD_DAY_MS;
@@ -16,9 +18,10 @@ describe("NPC routines", () => {
       for (let h = 0; h < 24; h++) expect(routineAt(d, h)).toBeTruthy();
       for (const r of d.routines) {
         for (const spot of r.spots) {
-          const p = map.points.find((pt) => pt.name === spot);
+          const m = mapOf(d);
+          const p = m.points.find((pt) => pt.name === spot);
           expect(p, `${d.id}: ${spot}`).toBeTruthy();
-          expect(isBlockedTile(map.grid, Math.floor(p!.x / 16), Math.floor(p!.y / 16)), spot).toBe(false);
+          expect(isBlockedTile(m.grid, Math.floor(p!.x / 16), Math.floor(p!.y / 16)), spot).toBe(false);
         }
       }
     }

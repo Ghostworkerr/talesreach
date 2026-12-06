@@ -1,0 +1,89 @@
+/**
+ * Gathering and crafting (task 2.9). What players can see: the kinds of gathering spots, the
+ * recipes (inputs, station, skill level), and the shop messages. What they find at each spot
+ * (the "drop tables") and the vendors' stock stay on the server.
+ */
+import { z } from "zod";
+import { ITEM_IDS } from "./items.js";
+import type { SkillId } from "./skills.js";
+
+/** Gathering spots in the world (map points named `node_<kind>_<n>`). */
+export const NODE_KINDS = ["herb", "berry", "mushroom", "log", "ore"] as const;
+export type NodeKind = (typeof NODE_KINDS)[number];
+
+export const NODE_INFO: Record<NodeKind, { name: string; verb: string; action: string; skill: SkillId }> = {
+  herb: { name: "Herb patch", verb: "Pick herbs", action: "gathering", skill: "foraging" },
+  berry: { name: "Berry bush", verb: "Pick berries", action: "gathering", skill: "foraging" },
+  mushroom: { name: "Mushrooms", verb: "Pick mushrooms", action: "gathering", skill: "foraging" },
+  log: { name: "Fallen log", verb: "Chop wood", action: "chopping", skill: "foraging" },
+  ore: { name: "Iron rock", verb: "Mine ore", action: "mining", skill: "foraging" },
+};
+
+/** The kind of a node from its map point name ("node_herb_3" → "herb"), or null. */
+export function nodeKind(name: string): NodeKind | null {
+  const m = /^node_([a-z]+)_\d+$/.exec(name);
+  return m && (NODE_KINDS as readonly string[]).includes(m[1]!) ? (m[1] as NodeKind) : null;
+}
+
+/** How long gathering and fishing take (you stand still; a hit stops you). */
+export const GATHER_MS = 1600;
+export const FISH_MS = 3200;
+
+export type Station = "fire" | "anvil";
+export const STATION_NAMES: Record<Station, string> = { fire: "Fire", anvil: "Anvil & forge" };
+
+export interface Recipe {
+  id: string;
+  name: string;
+  station: Station;
+  skill: SkillId;
+  /** Skill level needed to try it. */
+  level: number;
+  inputs: Record<string, number>;
+  output: { def: string; qty: number };
+  /** How long it takes (ms). */
+  ms: number;
+  /** Practice for making it (half if it goes wrong). */
+  xp: number;
+}
+
+const r = (id: string, name: string, station: Station, skill: SkillId, level: number, inputs: Record<string, number>, def: string, ms: number, xp: number, qty = 1): Recipe => ({
+  id, name, station, skill, level, inputs, output: { def, qty }, ms, xp,
+});
+
+export const RECIPES: Recipe[] = [
+  r("cook_meat", "Roast meat", "fire", "cooking", 1, { raw_meat: 1 }, "cooked_meat", 2000, 14),
+  r("cook_fish", "Grilled fish", "fire", "cooking", 1, { raw_fish: 1 }, "cooked_fish", 2000, 14),
+  r("mushroom_stew", "Mushroom stew", "fire", "cooking", 5, { mushroom: 2, herbs: 1 }, "mushroom_stew", 3000, 26),
+  r("smelt_iron", "Smelt iron", "anvil", "smithing", 1, { iron_ore: 2, logs: 1 }, "iron_ingot", 3000, 16),
+  r("smelt_scrap", "Melt down scrap", "anvil", "smithing", 1, { scrap_metal: 3 }, "iron_ingot", 3000, 12),
+  r("forge_helm", "Forge an iron helm", "anvil", "smithing", 5, { iron_ingot: 2, leather: 1 }, "iron_helm", 4000, 40),
+  r("forge_sword", "Forge an iron sword & shield", "anvil", "smithing", 10, { iron_ingot: 3, leather: 1, logs: 1 }, "iron_sword", 5000, 70),
+];
+export const RECIPE_IDS = RECIPES.map((x) => x.id) as [string, ...string[]];
+export const RECIPE_BY_ID: Record<string, Recipe> = Object.fromEntries(RECIPES.map((x) => [x.id, x]));
+
+/**
+ * Chance a craft goes wrong (some of the first input is ruined): 20% at exactly the level
+ * needed, none once you're 10 levels past it.
+ */
+export function failChance(level: number, recipe: Recipe): number {
+  return Math.max(0, 0.2 - 0.02 * (level - recipe.level));
+}
+
+/** Vendors (NPC shops). */
+export const VENDORS = ["trader"] as const;
+export type VendorId = (typeof VENDORS)[number];
+/** Most coins one character can earn selling to NPC shops in a day (keeps farming in check). */
+export const VENDOR_DAILY_CAP = 150;
+/** How many of one thing you can buy at once. */
+export const MAX_BUY = 20;
+
+/** "craft": make a recipe at the station you're standing at. */
+export const CraftMessage = z.object({ recipe: z.enum(RECIPE_IDS) }).strict();
+/** "shopOpen": see what a vendor sells and what they'd pay for your things. */
+export const ShopOpenMessage = z.object({ vendor: z.enum(VENDORS) }).strict();
+/** "buy": buy some of something the vendor sells (the server sets the price). */
+export const BuyMessage = z.object({ vendor: z.enum(VENDORS), def: z.enum(ITEM_IDS as [string, ...string[]]), qty: z.number().int().min(1).max(MAX_BUY) }).strict();
+/** "sell": sell some of one of your items (the server sets the price). */
+export const SellMessage = z.object({ vendor: z.enum(VENDORS), id: z.string().uuid(), qty: z.number().int().min(1).max(999) }).strict();

@@ -44,6 +44,9 @@ import { CombatUi } from "../ui/combatUi";
 import { SkillsPanel } from "../ui/skillsPanel";
 import { InventoryPanel } from "../ui/inventoryPanel";
 import { SurvivalView } from "../survivalView";
+import { GatherView } from "../gatherView";
+import { CraftPanel } from "../ui/craftPanel";
+import { ShopPanel } from "../ui/shopPanel";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -152,6 +155,7 @@ export class WorldScene extends Phaser.Scene {
   private combat: CombatView | null = null;
   private combatUi: CombatUi | null = null;
   private survival: SurvivalView | null = null;
+  private gather: GatherView | null = null;
 
   constructor() {
     super("world");
@@ -203,6 +207,7 @@ export class WorldScene extends Phaser.Scene {
     this.path = [];
     this.combat?.clearMobs();
     this.survival?.clear();
+    this.gather?.clear();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -412,7 +417,20 @@ export class WorldScene extends Phaser.Scene {
           vitals: () => combatUi.vitalsBox,
           setExtraLights: (lights) => this.lighting?.setExtra(lights),
           toast: (text) => combatUi.toast(text),
+          smith: (id) => {
+            const view = this.avatars.get(id)?.view;
+            const anvil = view ? this.map.points.find((p) => p.type === "anvil" && Math.hypot(p.x - view.root.x, p.y - view.root.y) < 60) : undefined;
+            this.gather?.smith(id, anvil ? { x: anvil.x, y: anvil.y } : null);
+          },
         }, uiRoot);
+        this.gather = new GatherView(this, {
+          room,
+          mapName: () => this.world?.name ?? "",
+          avatar: (id) => this.avatars.get(id)?.view,
+          toast: (text) => combatUi.toast(text),
+        });
+        new CraftPanel(uiRoot, room, { items: () => bag.contents, openBag: () => bag.show() });
+        new ShopPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         this.combat = new CombatView(this, {
           room,
           map: () => this.map,
@@ -532,6 +550,7 @@ export class WorldScene extends Phaser.Scene {
     this.syncNpcs(state, now);
     this.combat?.sync(state);
     this.survival?.sync(state as never);
+    this.gather?.sync(state as never);
     // Hungry, parched or freezing: you walk slower (the server says how much).
     const mine = state.players.get(room.sessionId) as { speed?: number } | undefined;
     if (this.predictor && mine?.speed) this.predictor.speed = mine.speed / 100;
@@ -564,6 +583,7 @@ export class WorldScene extends Phaser.Scene {
     this.draw(room, deltaMs);
     this.combat?.update(deltaMs);
     this.survival?.update(deltaMs);
+    this.gather?.update(deltaMs);
     this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
     this.updateZone();
     this.updateWorld(deltaMs);
@@ -676,6 +696,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private syncNpcs(state: WorldView, now: number) {
+    const seen = new Set<string>();
     state.npcs?.forEach((n, id) => {
       let a = this.npcs.get(id);
       if (!a) {
@@ -696,7 +717,15 @@ export class WorldScene extends Phaser.Scene {
       }
       a.activity = n.activity;
       a.interp.add(now, { x: n.x, y: n.y });
+      seen.add(id);
     });
+    // Out of view (or on another map now): gone from the screen.
+    for (const [id, a] of this.npcs) {
+      if (seen.has(id)) continue;
+      a.view.destroy();
+      a.label.destroy();
+      this.npcs.delete(id);
+    }
   }
 
   /** NPCs walk (with the walk cycle) and show what they're doing: music while performing, zzz while asleep. */
@@ -769,7 +798,13 @@ export class WorldScene extends Phaser.Scene {
       for (const p of this.map.points) {
         if (p.type === "weapon_rack" || p.type === "anvil") {
           const d = Math.hypot(p.x - me.x, p.y - me.y);
-          if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: p.type === "anvil" ? "Anvil (mend gear)" : "Weapon rack", d };
+          if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: p.type === "anvil" ? "Anvil (smith & mend)" : "Weapon rack", d };
+          continue;
+        }
+        if (p.type === "water") {
+          // Fishing: only when nothing closer wants you.
+          const d = Math.hypot(p.x - me.x, p.y - me.y) + 10;
+          if (d <= 30 && (!best || d < best.d)) best = { name: p.name, label: "🎣 Fish", d };
           continue;
         }
         if (p.type !== "inn_room") continue;
@@ -778,6 +813,10 @@ export class WorldScene extends Phaser.Scene {
         const label = this.hud.wallet.roomUntil > Date.now() + this.serverOffset ? "Your room" : "Inn room";
         best = { name: p.name, label, d };
       }
+      const node = this.gather?.nearest(me, INTERACT_RANGE + 4);
+      if (node && (!best || node.d < best.d)) best = { name: node.id, label: node.label, d: node.d };
+      const fire = this.survival?.fireNear(me) ? this.survival.nearestFire(me) : null;
+      if (fire && (!best || fire.d + 8 < best.d)) best = { name: fire.name, label: "🔥 Cook at the fire", d: fire.d + 8 };
       this.hud.setAction(best);
     }
   }

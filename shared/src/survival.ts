@@ -124,6 +124,7 @@ export interface Nourishment {
 /** Cooking: raw thing → cooked thing (at a campfire). */
 export const RECIPES_COOK: Record<string, string> = {
   raw_meat: "cooked_meat",
+  raw_fish: "cooked_fish",
 };
 
 /** How long a camp lasts (real ms) and how close its fire warms you (px). */

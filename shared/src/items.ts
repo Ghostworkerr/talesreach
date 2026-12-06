@@ -62,9 +62,18 @@ export const ITEMS: Record<string, ItemDef> = {
   raw_meat: { ...stuff("raw_meat", "Raw meat", "🥩", "food", 3, "Better cooked: take it to a campfire."), food: { hunger: 8 } },
   cooked_meat: { ...stuff("cooked_meat", "Roast meat", "🍖", "food", 8, "Hot from the fire. Fills you up and warms you through."), food: { hunger: 40, warmth: 15 } },
   apple: { ...stuff("apple", "Apple", "🍎", "food", 1, "Crisp and a little sour."), food: { hunger: 10, thirst: 8 } },
+  berries: { ...stuff("berries", "Wild berries", "🫐", "food", 1, "Sweet and juicy, picked from a bush."), food: { hunger: 6, thirst: 5 } },
+  mushroom: { ...stuff("mushroom", "Mushroom", "🍄", "food", 2, "A fat brown forest mushroom. Better in a stew."), food: { hunger: 5 } },
+  raw_fish: { ...stuff("raw_fish", "Raw fish", "🐟", "food", 3, "Still wriggling a bit. Cook it at a fire."), food: { hunger: 6 } },
+  cooked_fish: { ...stuff("cooked_fish", "Grilled fish", "🍤", "food", 8, "Crispy skin, flaky inside."), food: { hunger: 30, warmth: 8 } },
+  mushroom_stew: { ...stuff("mushroom_stew", "Mushroom stew", "🍲", "food", 14, "Thick, hot and herby. Warms you to your toes."), food: { hunger: 45, thirst: 10, warmth: 25 } },
   // ---- tools ----
   camp_kit: { ...stuff("camp_kit", "Camping kit", "⛺", "tool", 15, "A small tent, a bedroll and flint. Pitch camp in the wild: a fire to cook at and warm up by, and a place to wake if you fall.", 1), use: "camp" },
-  // ---- materials (crafting in 2.9) ----
+  // ---- materials (gathering and crafting, task 2.9) ----
+  logs: stuff("logs", "Logs", "🪵", "material", 2, "Good dry wood. Smiths burn it; carpenters shape it."),
+  stone: stuff("stone", "Stone", "🪨", "material", 1, "A lump of grey stone."),
+  iron_ore: stuff("iron_ore", "Iron ore", "⛏️", "material", 4, "Rusty-red rock. Smelt it at the anvil's forge."),
+  iron_ingot: stuff("iron_ingot", "Iron ingot", "🧱", "material", 12, "A bar of good iron, ready for the hammer."),
   hide_scraps: stuff("hide_scraps", "Hide scraps", "🟫", "material", 1, "Bits of rat hide. A tanner might want them."),
   leather: stuff("leather", "Leather", "🟤", "material", 5, "Tough boar leather."),
   boar_tusk: stuff("boar_tusk", "Boar tusk", "🦷", "material", 6, "Curved and yellowed."),

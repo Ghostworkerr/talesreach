@@ -98,6 +98,11 @@ export class InventoryPanel {
     setTimeout(() => room.send("inventory", {}), 1500);
   }
 
+  /** Open the bag (if it isn't already). */
+  show() {
+    if (!this.open) this.toggle();
+  }
+
   toggle() {
     this.open = !this.open;
     audio.play(this.open ? "open" : "close", { volume: 0.4 });

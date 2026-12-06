@@ -109,3 +109,27 @@ export function bardDialog(name: string, ctx: TalkContext): Dialog {
     options: [{ id: "bye", label: "See you tonight" }],
   };
 }
+
+export function traderDialog(name: string, ctx: TalkContext): Dialog {
+  const sleepy = ctx.activity === "resting";
+  const hello =
+    ctx.talks === 0
+      ? `${ctx.playerName ? `${ctx.playerName}, is it?` : "A new face!"} I'm ${name}. Bread, apples, camping kits, a sword if you need one — and I'll buy whatever you drag out of the woods.`
+      : pick(["What'll it be?", "Back with more pelts? Lovely.", "Fresh bread today. Well — fresh-ish."], ctx.talks);
+  return {
+    speaker: `${name} the Trader`,
+    point: "trader",
+    text: sleepy ? `*rubs eyes* Stall's shut for the night, but I'll not turn away a customer. ${hello}` : `${hello} ${pick(TRADER_TIPS, ctx.talks + ctx.time.day)}`,
+    options: [
+      { id: "trade:trader", label: "Let's trade" },
+      { id: "bye", label: "Just looking" },
+    ],
+  };
+}
+
+const TRADER_TIPS = [
+  "Mushrooms and herbs grow in the forest to the north. Make a fine stew.",
+  "Iron rocks out east and west — bring the ore to the anvil by the inn and smelt it.",
+  "Don't flood me with pelts all at once — the more I have, the less I pay.",
+  "Fish bite at the village pond if you're patient.",
+];

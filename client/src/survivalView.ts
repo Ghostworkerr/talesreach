@@ -39,6 +39,8 @@ export interface SurvivalHost {
   /** Lights that come and go (camp fires). */
   setExtraLights(lights: LightSource[]): void;
   toast(text: string): void;
+  /** Hammering at the anvil (drawn by the gathering view). */
+  smith?(sessionId: string): void;
 }
 
 /** Same reach the server allows (a little less, so the button never lies). */
@@ -280,6 +282,18 @@ export class SurvivalView {
     return this.host.items().find((i) => isBagPlace(i.place) && RECIPES_COOK[i.def]);
   }
 
+  /** The closest fire you could cook at (its point name or camp id), if any is in reach. */
+  nearestFire(at: Vec2): { name: string; d: number } | null {
+    let best: { name: string; d: number } | null = null;
+    const consider = (name: string, x: number, y: number) => {
+      const d = Math.hypot(x - at.x, y - at.y);
+      if (d <= FIRE_REACH && (!best || d < best.d)) best = { name, d };
+    };
+    for (const p of this.host.map().points) if (p.type === "campfire" || p.name === "fireplace") consider(p.name, p.x, p.y);
+    for (const [id, c] of this.camps) consider(id, c.state.x + CAMP_FIRE_OFFSET.x, c.state.y + CAMP_FIRE_OFFSET.y);
+    return best;
+  }
+
   fireNear(at: Vec2): boolean {
     const near = (x: number, y: number) => Math.hypot(x - at.x, y - at.y) <= FIRE_REACH;
     if (this.host.map().points.some((p) => (p.type === "campfire" || p.name === "fireplace") && near(p.x, p.y))) return true;
@@ -331,6 +345,8 @@ export class SurvivalView {
     } else if (action === "cooking") {
       view.crouch(1900);
       if (mine) audio.play("cloth", { volume: 0.3, detune: -800 });
+    } else if (action === "smithing") {
+      this.host.smith?.(id);
     } else if (action === "camping") {
       // Hammering in the tent pegs.
       view.crouch(2300);

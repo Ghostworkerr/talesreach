@@ -46,6 +46,16 @@ export class PlayerState extends Schema {
   @type("uint8") speed = 100;
 }
 
+/** A gathering spot (herbs, berries, mushrooms, logs, ore): how much is left to pick (task 2.9). */
+export class NodeState extends Schema {
+  @type("string") kind = "";
+  @type("string") map = "";
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  @type("uint8") left = 0;
+  @type("uint8") max = 0;
+}
+
 /** A camp a player pitched in the wild: a tent and a fire (warmth, cooking, a place to wake). */
 export class CampState extends Schema {
   /** Who pitched it (their name, for "Ada's camp"). */
@@ -104,6 +114,7 @@ export class WorldState extends Schema {
   @view() @type({ map: NpcState }) npcs = new MapSchema<NpcState>();
   @view() @type({ map: MobState }) mobs = new MapSchema<MobState>();
   @view() @type({ map: CampState }) camps = new MapSchema<CampState>();
+  @view() @type({ map: NodeState }) nodes = new MapSchema<NodeState>();
   /** The bard's current song (index into BARD_SONGS) and a counter that changes on each request. */
   /** The region's weather (rolled by the server): now, before, and when it changed (epoch ms). */
   @type("string") weather = "clear";

@@ -506,3 +506,28 @@
 @media (prefers-reduced-motion: reduce) {
   .needs .need.low .track { animation: none; }
 }
+
+/* Crafting at the anvil / fire, and Bram's shop (task 2.9). */
+.craft-panel, .shop-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  width: min(420px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; font-size: 13px;
+}
+.craft-panel .head, .shop-panel .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.craft-panel h2, .shop-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); flex: 1; }
+.craft-panel .close, .shop-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.craft-panel .note, .shop-panel .note { color: var(--ink-soft); font-size: 12px; margin: 2px 0; display: block; }
+.recipe, .ware { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid #d9c7a0; }
+.recipe .big, .ware .big { font-size: 24px; text-align: center; }
+.recipe.ready { background: rgba(197, 143, 92, 0.14); border-radius: 6px; }
+.recipe .info b, .ware .info b { display: block; color: var(--ink); }
+.needs-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+.need { font-size: 12px; padding: 1px 6px; border-radius: 8px; background: #e6d6b4; }
+.need.ok { background: #cfe0b4; color: #35501c; }
+.need.short { background: #ecc9bd; color: #7a1a12; }
+.lock { color: #7a1a12; }
+.ware .acts { display: flex; gap: 4px; }
+.craft-panel .mend { width: 100%; margin: 8px 0 4px; }
+.shop-panel .purse { font-weight: 700; color: var(--wood); display: inline-block; }
+.shop-panel .tabs { display: flex; gap: 4px; margin: 2px 0 6px; }
+.shop-panel .tab { flex: 1; min-height: 36px; border: 2px solid #b08b5e; border-radius: 6px; background: #fbf3e2; color: var(--wood); font: 600 14px system-ui, sans-serif; cursor: pointer; }
+.shop-panel .tab.on { background: #c58f5c; color: #fff; }

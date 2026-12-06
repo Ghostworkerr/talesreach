@@ -3,13 +3,14 @@ import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, 
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { NPC_DEFS, NpcBrain } from "../world/npcs.js";
-import { bardDialog, innkeeperDialog, serverDialog, type Dialog, type TalkContext } from "../world/dialogue.js";
+import { bardDialog, innkeeperDialog, serverDialog, traderDialog, type Dialog, type TalkContext } from "../world/dialogue.js";
 import { NpcState, type WorldState } from "./WorldState.js";
 
 interface RoomHooks {
-  /** The map the NPCs live on (the inn) and its name. */
+  /** The map most NPCs live on (the inn) and its name; others say which map they're on. */
   map: GameMap;
   mapName: string;
+  maps?: Record<string, GameMap>;
   state: WorldState;
   position(sessionId: string): { x: number; y: number; map: string } | undefined;
   account(sessionId: string): Account | undefined;
@@ -24,13 +25,19 @@ export class Npcs {
   private readonly brains = new Map<string, NpcBrain>();
   /** How many times each account has talked to each NPC (this server session). */
   private readonly talks = new Map<string, number>();
+  /** Which map each NPC is on. */
+  private readonly mapOf = new Map<string, string>();
 
   constructor(private readonly room: RoomHooks) {
     for (const def of NPC_DEFS) {
-      const brain = new NpcBrain(def, room.map);
+      const mapName = def.map ?? room.mapName;
+      const map = mapName === room.mapName ? room.map : room.maps?.[mapName];
+      if (!map) continue; // that map isn't served here
+      const brain = new NpcBrain(def, map);
       this.brains.set(def.id, brain);
+      this.mapOf.set(def.id, mapName);
       const s = new NpcState();
-      Object.assign(s, { name: def.name, title: def.title, frame: def.frame, map: room.mapName, x: brain.x, y: brain.y, activity: brain.activity });
+      Object.assign(s, { name: def.name, title: def.title, frame: def.frame, map: mapName, x: brain.x, y: brain.y, activity: brain.activity });
       room.state.npcs.set(def.id, s);
     }
   }
@@ -55,10 +62,15 @@ export class Npcs {
     }
   }
 
+  /** Is this player standing next to that NPC (vendors check before trading)? */
+  isNear(client: Client, id: string): boolean {
+    return !!this.near(client, id);
+  }
+
   private near(client: Client, id: string): NpcBrain | undefined {
     const npc = this.brains.get(id);
     const me = this.room.position(client.sessionId);
-    if (!npc || !me || me.map !== this.room.mapName) return undefined;
+    if (!npc || !me || me.map !== this.mapOf.get(id)) return undefined;
     return Math.hypot(npc.x - me.x, npc.y - me.y) <= INTERACT_RANGE ? npc : undefined;
   }
 
@@ -77,7 +89,7 @@ export class Npcs {
       talks,
       rented: id === "innkeeper" ? await this.room.isRented(account.id) : false,
     };
-    const make: Record<string, (name: string, c: TalkContext) => Dialog> = { innkeeper: innkeeperDialog, server: serverDialog, bard: bardDialog };
+    const make: Record<string, (name: string, c: TalkContext) => Dialog> = { innkeeper: innkeeperDialog, server: serverDialog, bard: bardDialog, trader: traderDialog };
     const dialog = make[id]?.(npc.def.name, ctx);
     if (dialog) client.send("dialog", dialog);
   }

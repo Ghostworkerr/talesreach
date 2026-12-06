@@ -1,0 +1,136 @@
+import type { Client } from "@colyseus/core";
+import { ITEMS, VENDOR_DAILY_CAP, isBagPlace, type ClientMessage, type ItemView, type VendorId } from "@talesreach/shared";
+import { getAccountStore } from "../services.js";
+import type { Account } from "../db/store.js";
+import { SUPPLY_RECOVER_MS, VENDOR_DEFS, vendorBuyPrice } from "../world/vendors.js";
+
+export interface VendorHooks {
+  account(sessionId: string): Account | undefined;
+  reject(client: Client, reason: string): void;
+  /** Is the player standing next to that NPC? */
+  nearNpc(client: Client, npc: string): boolean;
+  sendWallet(client: Client): Promise<unknown>;
+  refreshInventory(sessionId: string): Promise<ItemView[]>;
+}
+
+/** Start of today (UTC) — the daily selling cap resets then. */
+export const dayStart = (now: number) => Math.floor(now / 86_400_000) * 86_400_000;
+
+/**
+ * NPC shops (task 2.9). The client asks to see the shop, buy N of something or sell N of one
+ * of its items; the server checks you're at the stall, sets every price, and does the swap in
+ * one transaction (coins and items, both logged). Selling is capped per day and pays less the
+ * more of a thing the vendor has been sold lately.
+ */
+export class Vendors {
+  /** Recently sold units per vendor and item kind (they "use them up" over time). */
+  private readonly supply = new Map<string, { units: number; at: number }>();
+  private readonly inFlight = new Set<string>();
+
+  constructor(private readonly h: VendorHooks) {}
+
+  private supplyOf(vendor: VendorId, def: string, now: number): number {
+    const s = this.supply.get(`${vendor}:${def}`);
+    if (!s) return 0;
+    const recovered = Math.floor((now - s.at) / SUPPLY_RECOVER_MS);
+    return Math.max(0, s.units - recovered);
+  }
+
+  private addSupply(vendor: VendorId, def: string, units: number, now: number) {
+    this.supply.set(`${vendor}:${def}`, { units: this.supplyOf(vendor, def, now) + units, at: now });
+  }
+
+  /** What the vendor pays for one more of this kind right now. */
+  buyPrice(vendor: VendorId, def: string, now = Date.now()): number {
+    const d = ITEMS[def];
+    return d ? vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, this.supplyOf(vendor, def, now)) : 0;
+  }
+
+  /** Total for selling `qty` (each unit sold lowers the price of the next). */
+  saleTotal(vendor: VendorId, def: string, qty: number, now = Date.now()): number {
+    const d = ITEMS[def];
+    if (!d) return 0;
+    const base = this.supplyOf(vendor, def, now);
+    let total = 0;
+    for (let i = 0; i < qty; i++) total += vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, base + i);
+    return total;
+  }
+
+  async open(client: Client, msg: ClientMessage<"shopOpen">, items?: ItemView[]) {
+    const account = this.h.account(client.sessionId);
+    const v = VENDOR_DEFS[msg.vendor];
+    if (!account || !v) return;
+    if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
+    const now = Date.now();
+    const bag = items ?? (await getAccountStore().inventory(account.id));
+    const earned = await getAccountStore().vendorEarnings(account.id, dayStart(now));
+    const offers: Record<string, number> = {};
+    for (const it of bag) if (isBagPlace(it.place) && (ITEMS[it.def]?.value ?? 0) > 0) offers[it.id] = this.buyPrice(msg.vendor, it.def, now);
+    client.send("shop", {
+      vendor: msg.vendor,
+      name: v.name,
+      stock: Object.entries(v.stock).map(([def, price]) => ({ def, price })),
+      offers,
+      earned,
+      cap: VENDOR_DAILY_CAP,
+    });
+  }
+
+  async buy(client: Client, msg: ClientMessage<"buy">) {
+    const sid = client.sessionId;
+    const account = this.h.account(sid);
+    const v = VENDOR_DEFS[msg.vendor];
+    if (!account || !v) return;
+    if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
+    const price = v.stock[msg.def];
+    if (!price) return this.h.reject(client, "not sold here");
+    if (this.inFlight.has(sid)) return this.h.reject(client, "busy");
+    this.inFlight.add(sid);
+    try {
+      const total = price * msg.qty;
+      const result = await getAccountStore().exchange(account.id, { give: [{ def: msg.def, qty: msg.qty }], coins: -total, reason: `buy:${msg.def}` });
+      if (result !== "ok") return this.h.reject(client, result === "poor" ? "not enough coins" : result === "full" ? "bags full" : result);
+      client.send("bought", { def: msg.def, qty: msg.qty, total });
+      client.send("sound", { name: "coins" });
+      await this.h.sendWallet(client);
+      const items = await this.h.refreshInventory(sid);
+      await this.open(client, { vendor: msg.vendor }, items);
+    } finally {
+      this.inFlight.delete(sid);
+    }
+  }
+
+  async sell(client: Client, msg: ClientMessage<"sell">) {
+    const sid = client.sessionId;
+    const account = this.h.account(sid);
+    const v = VENDOR_DEFS[msg.vendor];
+    if (!account || !v) return;
+    if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
+    if (this.inFlight.has(sid)) return this.h.reject(client, "busy");
+    this.inFlight.add(sid);
+    try {
+      const store = getAccountStore();
+      const item = (await store.inventory(account.id)).find((i) => i.id === msg.id);
+      if (!item || !isBagPlace(item.place)) return this.h.reject(client, "missing");
+      if (msg.qty > item.qty) return this.h.reject(client, "too many");
+      if ((ITEMS[item.def]?.value ?? 0) <= 0) return this.h.reject(client, "worthless");
+      const now = Date.now();
+      const room = VENDOR_DAILY_CAP - (await store.vendorEarnings(account.id, dayStart(now)));
+      // Sell as many as fit under today's cap.
+      let qty = msg.qty;
+      while (qty > 0 && this.saleTotal(msg.vendor, item.def, qty, now) > room) qty -= 1;
+      if (qty <= 0) return this.h.reject(client, "vendor cap");
+      const total = this.saleTotal(msg.vendor, item.def, qty, now);
+      const result = await store.exchange(account.id, { takeItem: { id: item.id, qty }, coins: total, reason: `sell:${item.def}` });
+      if (result !== "ok") return this.h.reject(client, result);
+      this.addSupply(msg.vendor, item.def, qty, now);
+      client.send("sold", { def: item.def, qty, total, capped: qty < msg.qty });
+      client.send("sound", { name: "coins2" });
+      await this.h.sendWallet(client);
+      const items = await this.h.refreshInventory(sid);
+      await this.open(client, { vendor: msg.vendor }, items);
+    } finally {
+      this.inFlight.delete(sid);
+    }
+  }
+}

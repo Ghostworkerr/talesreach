@@ -261,5 +261,37 @@ for (let y = 1; y < H - 1; y++) {
   }
 }
 
+// Gathering spots (task 2.9), drawn by the game: herb patches, berry bushes, mushrooms, fallen
+// logs and iron rocks. Their own random numbers, so the rest of the map stays exactly the same.
+// (What each spot gives is a secret kept on the server.)
+const nrand = makeRandom(2909);
+const nodes = [];
+const freeTile = (x, y) =>
+  x > 2 && y > 2 && x < W - 3 && y < H - 3 && !m.isSolid(x, y) && !m.isSolid(x, y - 1) && !roadMask(x, y) && !pathMask(x, y) &&
+  !inTown(x, y) && !inField(x, y) && !inClearing(x, y) && !isWater(x, y) && !m.get("walls", x, y) && !m.get("above", x, y);
+function placeNodes(kind, count, where, solid) {
+  let placed = 0;
+  for (let tries = 0; tries < 6000 && placed < count; tries++) {
+    const x = Math.floor(nrand() * W), y = Math.floor(nrand() * H);
+    if (!where(x, y) || !freeTile(x, y) || nodes.some((n) => Math.abs(n.x - x) + Math.abs(n.y - y) < 5)) continue;
+    for (const layer of ["decor", "furniture"]) m.put(layer, x, y, 0);
+    nodes.push({ x, y });
+    m.point(`node_${kind}_${++placed}`, `node_${kind}`, x, y);
+    if (solid) m.solid(x, y);
+  }
+}
+const forestish = (x, y) => y < 42 && !inGrove(x, y);
+placeNodes("herb", 14, (x, y) => forestish(x, y) || isMarsh(x, y) || inGrove(x, y), false);
+placeNodes("mushroom", 10, forestish, false);
+placeNodes("log", 10, (x, y) => y < 46, true);
+placeNodes("berry", 12, (x, y) => !forestish(x, y) && !isMarsh(x, y), true);
+placeNodes("ore", 7, (x, y) => (x > 100 && y < 50) || (x < 26 && y > 40 && y < 82), true);
+
+// The trader's stall on the market square (task 2.9): Bram sells basics and buys what you find.
+m.point("trader", "npc", 65, 80);
+m.point("trader_stall_1", "npc_spot", 65, 80);
+m.point("trader_stall_2", "npc_spot", 68, 80);
+m.point("trader_rest", "npc_spot", 69, 82);
+
 writeMap(m, OUT, "The Crossroads");
 console.log(`wrote ${OUT} (${W}x${H}, ${m.objects.length} objects)`);

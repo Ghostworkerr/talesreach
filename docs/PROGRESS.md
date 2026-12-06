@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.8** is finished, tested (229 tests) and on `main`.
-**Next task: 2.9 (gathering + basic crafting: cooking, smithing; one vendor NPC)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.9** is finished, tested (244 tests) and on `main`.
+**Next task: 2.10 (quest board + 5 hand-written quests, NPC memory, NPC bounty board)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -163,6 +163,24 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   give a link to try it on the phone, don't ask permission to continue.
 - Render free plan has 512 MB memory — don't add heavy in-memory things (PGlite pushed it over once).
 
+- Gathering, crafting and the trader (from 2.9): rules in `shared/src/crafting.ts` (`NODE_KINDS`
+  herb/berry/mushroom/log/ore, `nodeKind("node_<kind>_<n>")`, `RECIPES` at a `fire` or the `anvil`
+  with a skill level, `failChance`, `VENDORS`, `VENDOR_DAILY_CAP` 150, schemas `craft`, `shopOpen`,
+  `buy`, `sell`). Node points are placed by `tools/maps/build-region.mjs` (own seed 2909); yields,
+  charges, regrow times, fishing odds and vendor stock/prices are server-only
+  (`server/src/world/gathering.ts`, `server/src/world/vendors.ts`). Server `rooms/crafting.ts`
+  (`Crafting`: `NodeState` in `state.nodes` (@view), gather/fish/craft as timed jobs; a hit, falling
+  or changing map interrupts with nothing lost; a botched craft ruins one input) and `rooms/vendor.ts`
+  (`Vendors`: shop, buy, sell; must stand by Bram; selling pays less the more he has bought lately
+  and is capped per day by summing `sell:` rows in the economy log). Every swap goes through
+  `store.exchange` (one transaction, row lock, coins + items logged). Bram (`trader`, crossroads map,
+  stall on the market square) has a dialog option `trade:trader` → hud sends `shopOpen`. `interact`
+  routes: `anvil*` → `openCraft` {station}, nodes → gather, `water_N` → fish, fires → `openCraft`
+  fire. Client: `client/src/gatherView.ts` (nodes drawn in code, shake/pick/chop/mine/fish/smith
+  animations), `client/src/ui/craftPanel.ts`, `client/src/ui/shopPanel.ts`; WorldScene shows
+  "Pick berries"/"🎣 Fish"/"🔥 Cook at the fire"/"Anvil (smith & mend)" on the action button.
+  The client now removes NPCs that leave view (needed once NPCs live on more than one map).
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -202,7 +220,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.6 Monsters | done | 10 monsters with behaviours, spawn areas, drops (coins now, items in 2.7), Hollow Stag boss with 2 phases, graveyard/goblin camp/bandit hideout |
 | 2.7 Inventory + equipment | done | bags (24) + 4 gear slots, unique item ids, item log, armour, durability + anvil repairs, loot into bags, starter kit |
 | 2.8 Survival | done | hunger/thirst/warmth with gentle effects, eating, well + ponds, cooking at fires, camping kit (tent + fire + wake point), needs saved |
-| 2.9–2.12 | not started | next: 2.9 gathering + crafting + vendor |
+| 2.9 Gathering + crafting + vendor | done | herbs/berries/mushrooms/logs/ore regrow, fishing, cooking + smelting + smithing recipes with skill levels, Bram's stall (buy/sell, daily cap, falling prices) |
+| 2.10–2.12 | not started | next: 2.10 quest board + quests |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -240,3 +259,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.6 done — monsters. Ten kinds live around the Crossroads: field rats in the farms at night, wild boars on the forest edge (they only fight back when hurt, and charge), grey wolf packs, goblin scouts that hide by the forest road and jump out, a goblin camp with shamans who heal their friends (hit them to interrupt), bog lurkers hiding in the marsh, a troll in the deep forest that heals itself unless burned, ghouls rising from a new graveyard at night, bandits at a new hideout, and the Hollow Stag in the Ancient Grove at night — a boss with a health bar across the screen and a second, angrier phase. Every attack shows a red warning on the ground first. They walk around trees, give up and go home if you run far, and never enter town. Beating one gives the top fighter coins (logged) and Hunting practice. All drawn in code with walk, attack, charge, ambush and death animations. 194 tests.
 - 2026-12-06: 2.7 done — bags and equipment. Every item now exists once with its own id and every change is logged. New 🎒 Bags screen (I key): 24 spaces plus Weapon/Head/Body/Feet slots; tap to look, move, wear, take off or throw away. New characters get a traveller's coat, worn boots and three loaves of bread. Armour makes hits hurt less; weapons and armour wear out in real fights and break at zero, and the new anvil by the inn mends them for coins. Monster drops (pelts, tusks, fangs, the Stag's antler...) now fly into your bags. 209 tests.
 - 2026-12-06: 2.8 done — survival. Three small bars under your health: hunger, thirst and warmth. They run down slowly while you play (and pause while you're away); going without makes you slower and stops you healing, but never kills you, and being well fed makes you heal faster. Eat from your bag (new Eat button), drink at the new well on the market square or at any pond (a Drink button appears — F on PC), and keep warm by fires, indoors or in your coat; night, rain and snow make you cold (you shiver and your breath steams). Everyone now carries a camping kit: pitch a tent with a fire out in the wilds to warm up, cook raw meat into roast meat, and wake there if you fall. 229 tests.
+- 2026-12-06: 2.9 done — gathering, crafting and a shop. Around the Crossroads you can now pick herbs, berries and mushrooms, chop fallen logs and mine iron rocks (they look picked-over when used up and grow back), and fish at any pond. Cook at any fire (a panel lists recipes, like mushroom stew) and use the anvil to smelt ore into iron and forge an iron helm or sword once your Smithing is high enough — beginners sometimes botch it and lose a little. Bram the trader has a stall on the market square: buy bread, apples, camping kits, logs and basic gear, and sell him what you find (he pays less for things he already has lots of, and only so much per day). Animations for picking, chopping, mining, casting a line, reeling in and hammering at the anvil. 244 tests.

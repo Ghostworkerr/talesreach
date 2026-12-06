@@ -3,7 +3,7 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { ITEMS, SAVE_CODE_ALPHABET, isBagPlace, STARTING_COINS, WORLD_DAY_MS, repairCost, type EquipSlot, type ItemView, type Needs, type Wallet } from "@talesreach/shared";
 import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, reports, sessions } from "./schema.js";
-import { KIT_VERSION, planGrant, planKit, planMove, type Grant, type MoveResult } from "./inventory.js";
+import { KIT_VERSION, planExchange, planGrant, planKit, planMove, type ExchangeRequest, type ExchangeResult, type Grant, type MoveResult } from "./inventory.js";
 
 export type Account = typeof accounts.$inferSelect;
 export type Report = typeof reports.$inferSelect;
@@ -99,6 +99,10 @@ export interface AccountStore {
   /** Saved hunger/thirst/warmth (or null for a fresh, full character). */
   needs(accountId: string): Promise<Needs | null>;
   saveNeeds(accountId: string, needs: Needs): Promise<void>;
+  /** Take/give items and coins in one transaction (crafting, gathering, shops). Logged. */
+  exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult>;
+  /** Coins earned selling to NPC shops since then (the daily cap). */
+  vendorEarnings(accountId: string, sinceMs: number): Promise<number>;
 }
 
 const toView = (r: { id: string; def: string; qty: number; dur: number; place: string }): ItemView => ({ id: r.id, def: r.def, qty: r.qty, dur: r.dur, place: r.place });
@@ -353,6 +357,46 @@ export class SqlAccountStore implements AccountStore {
       }
       return { result: "ok" as const, def: row.def };
     });
+  }
+
+  async exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult> {
+    const coins = req.coins ?? 0;
+    if (!Number.isInteger(coins) || Math.abs(coins) > MAX_REWARD) return "poor";
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      if (!a) return "missing" as const;
+      if (a.coins + coins < 0) return "poor" as const;
+      const have = (await tx.select().from(items).where(eq(items.accountId, accountId))).map(toView);
+      const plan = planExchange(have, req);
+      if (plan.result !== "ok") return plan.result;
+      for (const s of plan.shrink) {
+        if (s.qty <= 0) await tx.delete(items).where(and(eq(items.id, s.id), eq(items.accountId, accountId)));
+        else await tx.update(items).set({ qty: s.qty }).where(and(eq(items.id, s.id), eq(items.accountId, accountId)));
+        await tx.insert(itemLog).values({ accountId, itemId: s.id, def: s.def, qtyDelta: s.delta, reason: req.reason });
+      }
+      for (const g of plan.grant.grow) {
+        await tx.update(items).set({ qty: g.qty }).where(and(eq(items.id, g.id), eq(items.accountId, accountId)));
+        await tx.insert(itemLog).values({ accountId, itemId: g.id, def: g.def, qtyDelta: g.add, reason: req.reason });
+      }
+      for (const c of plan.grant.create) {
+        const id = randomUUID();
+        await tx.insert(items).values({ id, accountId, ...c });
+        await tx.insert(itemLog).values({ accountId, itemId: id, def: c.def, qtyDelta: c.qty, reason: req.reason });
+      }
+      if (coins) {
+        await tx.update(accounts).set({ coins: a.coins + coins }).where(eq(accounts.id, accountId));
+        await tx.insert(economyLog).values({ accountId, coinsDelta: coins, chestDelta: 0, coinsAfter: a.coins + coins, chestAfter: a.chestCoins, reason: req.reason });
+      }
+      return "ok" as const;
+    });
+  }
+
+  async vendorEarnings(accountId: string, sinceMs: number): Promise<number> {
+    const [row] = await this.db
+      .select({ total: sql<string>`coalesce(sum(${economyLog.coinsDelta}), 0)` })
+      .from(economyLog)
+      .where(and(eq(economyLog.accountId, accountId), sql`${economyLog.reason} like 'sell:%'`, sql`${economyLog.createdAt} >= ${new Date(sinceMs).toISOString()}`));
+    return Number(row?.total ?? 0);
   }
 
   async needs(accountId: string): Promise<Needs | null> {
@@ -709,6 +753,39 @@ export class MemoryAccountStore implements AccountStore {
 
   async needs(accountId: string) {
     return parseNeeds(this.accounts.get(accountId)?.needs);
+  }
+
+  async exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult> {
+    const coins = req.coins ?? 0;
+    if (!Number.isInteger(coins) || Math.abs(coins) > MAX_REWARD) return "poor";
+    const a = this.accounts.get(accountId);
+    if (!a) return "missing";
+    if (a.coins + coins < 0) return "poor";
+    const plan = planExchange(this.owned(accountId), req);
+    if (plan.result !== "ok") return plan.result;
+    for (const s of plan.shrink) {
+      if (s.qty <= 0) this.items.delete(s.id);
+      else this.items.get(s.id)!.qty = s.qty;
+      this.logItem(accountId, s.id, s.def, s.delta, req.reason);
+    }
+    for (const g of plan.grant.grow) {
+      this.items.get(g.id)!.qty = g.qty;
+      this.logItem(accountId, g.id, g.def, g.add, req.reason);
+    }
+    for (const c of plan.grant.create) {
+      const id = randomUUID();
+      this.items.set(id, { id, accountId, ...c });
+      this.logItem(accountId, id, c.def, c.qty, req.reason);
+    }
+    if (coins) {
+      a.coins += coins;
+      this.addLog(a, coins, 0, req.reason);
+    }
+    return "ok";
+  }
+
+  async vendorEarnings(accountId: string, sinceMs: number) {
+    return this.log.filter((e) => e.accountId === accountId && e.reason.startsWith("sell:") && e.createdAt.getTime() >= sinceMs).reduce((n, e) => n + e.coinsDelta, 0);
   }
 
   async saveNeeds(accountId: string, needs: Needs) {

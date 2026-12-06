@@ -146,3 +146,64 @@ export function planKit(items: ItemView[], given: number): { def: string; qty: n
   }
   return out;
 }
+
+/**
+ * A swap with the world (task 2.9): take some things (by kind from your bags, or one particular
+ * item), give some things, and change your coins. Used for crafting, gathering, buying and
+ * selling. All or nothing: missing inputs, full bags or too few coins refuse the lot.
+ */
+export interface ExchangeRequest {
+  /** Things used up, by kind (taken from bag stacks, smallest first). */
+  take?: Grant[];
+  /** One particular item (selling): its id and how many. */
+  takeItem?: { id: string; qty: number };
+  /** Things received. */
+  give?: Grant[];
+  /** Coins gained (positive) or paid (negative). */
+  coins?: number;
+  reason: string;
+}
+export type ExchangeResult = "ok" | "missing" | "full" | "poor";
+export interface ExchangePlan {
+  result: ExchangeResult;
+  /** Rows that shrink (qty = what's left; 0 = delete). */
+  shrink: { id: string; def: string; qty: number; delta: number }[];
+  grant: GrantPlan;
+}
+
+export function planExchange(items: ItemView[], req: ExchangeRequest): ExchangePlan {
+  const none: GrantPlan = { grow: [], create: [], lost: [] };
+  const fail = (result: ExchangeResult): ExchangePlan => ({ result, shrink: [], grant: none });
+  const left = new Map(items.map((i) => [i.id, i.qty]));
+  const shrink = new Map<string, { id: string; def: string; qty: number; delta: number }>();
+  const use = (it: ItemView, n: number) => {
+    const now = left.get(it.id)!;
+    left.set(it.id, now - n);
+    const s = shrink.get(it.id) ?? { id: it.id, def: it.def, qty: now, delta: 0 };
+    s.qty = now - n;
+    s.delta -= n;
+    shrink.set(it.id, s);
+  };
+  if (req.takeItem) {
+    const it = items.find((i) => i.id === req.takeItem!.id);
+    const n = req.takeItem.qty;
+    if (!it || !isBagPlace(it.place) || !Number.isInteger(n) || n <= 0 || n > it.qty) return fail("missing");
+    use(it, n);
+  }
+  for (const t of req.take ?? []) {
+    if (!Number.isInteger(t.qty) || t.qty <= 0) return fail("missing");
+    let need = t.qty;
+    const stacks = items.filter((i) => i.def === t.def && isBagPlace(i.place)).sort((a, b) => (left.get(a.id) ?? 0) - (left.get(b.id) ?? 0));
+    for (const s of stacks) {
+      if (need <= 0) break;
+      const n = Math.min(need, left.get(s.id) ?? 0);
+      if (n > 0) use(s, n);
+      need -= n;
+    }
+    if (need > 0) return fail("missing");
+  }
+  const after = items.filter((i) => (left.get(i.id) ?? 0) > 0).map((i) => ({ ...i, qty: left.get(i.id)! }));
+  const grant = req.give?.length ? planGrant(after, req.give) : none;
+  if (grant.lost.length) return fail("full");
+  return { result: "ok", shrink: [...shrink.values()], grant };
+}

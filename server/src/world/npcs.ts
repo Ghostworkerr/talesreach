@@ -20,6 +20,8 @@ export interface NpcDef {
   title: string;
   /** Ready-made character frame from the Kenney character sheet. */
   frame: number;
+  /** Which map they live on (default: the inn). */
+  map?: string;
   start: string;
   routines: Routine[];
 }
@@ -57,6 +59,19 @@ export const NPC_DEFS: NpcDef[] = [
       { from: 18, to: 2, activity: "performing", spots: ["bard_stage"], pause: [60, 120] },
       { from: 2, to: 9, activity: "sleeping", spots: ["bard_room"], pause: [60, 120] },
       { from: 9, to: 18, activity: "wandering", spots: ["bard_practice_1", "bard_practice_2", "bard_practice_3", "bard_practice_2"], pause: [6, 14] },
+    ],
+  },
+  {
+    // Task 2.9: the market trader on the square outside. Sells basics, buys what you find.
+    id: "trader",
+    name: "Bram",
+    title: "Trader",
+    frame: 271,
+    map: "crossroads",
+    start: "trader",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["trader_stall_1", "trader_stall_2"], pause: [8, 20] },
+      { from: 21, to: 6, activity: "resting", spots: ["trader_rest"], pause: [60, 120] },
     ],
   },
 ];

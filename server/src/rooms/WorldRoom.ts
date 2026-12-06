@@ -1,6 +1,7 @@
 import { Room, ServerError, type Client, type Deferred } from "@colyseus/core";
 import { StateView } from "@colyseus/schema";
 import {
+  FIRE_WARM_RANGE,
   INDOOR_MAPS,
   START_MAP,
   VIEW_RANGE,
@@ -19,7 +20,7 @@ import {
   type ClientMessageType,
   type PendingInput,
 } from "@talesreach/shared";
-import { CampState, MobState, NpcState, PlayerState, WorldState } from "./WorldState.js";
+import { CampState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
 import { getAccountStore } from "../services.js";
@@ -31,6 +32,8 @@ import { Npcs } from "./npcRoom.js";
 import { Combat } from "./combat.js";
 import { Inventory } from "./inventory.js";
 import { Survival } from "./survival.js";
+import { Crafting } from "./crafting.js";
+import { Vendors } from "./vendor.js";
 
 /** How often changed skills are written to the database. */
 const SKILL_SAVE_MS = 20_000;
@@ -111,6 +114,16 @@ export class WorldRoom extends Room<{ state: WorldState }> {
 
   /** Hunger, thirst, warmth, cooking and camps (task 2.8). */
   survival!: Survival;
+  /** Gathering spots, fishing and recipes (task 2.9). */
+  crafting!: Crafting;
+  /** NPC shops (task 2.9). */
+  private readonly vendors = new Vendors({
+    account: (sid) => this.accountBySession.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    nearNpc: (client, npc) => this.npcs?.isNear(client, npc) ?? false,
+    sendWallet: (client) => this.inn.sendWallet(client),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+  });
 
   override onCreate() {
     this.state = new WorldState();
@@ -125,10 +138,22 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       refreshInventory: (sid) => this.inventory.refresh(sid),
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
+    this.crafting = new Crafting({
+      state: this.state,
+      maps: this.maps,
+      account: (sid) => this.accountBySession.get(sid),
+      client: (sid) => this.clients.find((c) => c.sessionId === sid),
+      reject: (client, reason) => this.reject(client, reason),
+      combat: () => this.combat,
+      fireNear: (map, x, y) => this.survival.fireNear(map, x, y, FIRE_WARM_RANGE) !== null,
+      refreshInventory: (sid) => this.inventory.refresh(sid),
+      notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
+    });
     this.publishWeather();
     this.npcs = new Npcs({
       map: this.map,
       mapName: START_MAP,
+      maps: this.maps,
       state: this.state,
       position: (sid) => this.state.players.get(sid),
       account: (sid) => this.accountBySession.get(sid),
@@ -176,6 +201,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("useItem", (client, msg) => void this.survival.useItem(client, msg).catch(() => undefined));
     this.handle("drink", (client) => this.survival.drink(client));
     this.handle("cook", (client, msg) => void this.survival.cook(client, msg).catch(() => undefined));
+    this.handle("craft", (client, msg) => void this.crafting.craft(client, msg).catch(() => undefined));
+    this.handle("shopOpen", (client, msg) => void this.vendors.open(client, msg).catch(() => undefined));
+    this.handle("buy", (client, msg) => void this.vendors.buy(client, msg).catch(() => undefined));
+    this.handle("sell", (client, msg) => void this.vendors.sell(client, msg).catch(() => undefined));
 
     this.handle("ping", (client, msg) => {
       client.send("pong", { n: msg.n });
@@ -200,7 +229,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("interact", (client, msg) => {
       if (this.npcs?.has(msg.target)) void this.npcs.talk(client, msg.target);
       else if (msg.target.startsWith("weapon_rack")) this.combat?.openRack(client, msg.target);
-      else if (msg.target.startsWith("anvil")) client.send("openInventory", {});
+      else if (msg.target.startsWith("anvil")) client.send("openCraft", { station: "anvil" });
+      else if (this.crafting.isNode(msg.target)) this.crafting.gather(client, msg.target);
+      else if (this.crafting.isFishingSpot(msg.target)) this.crafting.fish(client, msg.target);
+      else if (this.isFire(client, msg.target)) client.send("openCraft", { station: "fire" });
       else void this.inn.useRoom(client, msg.target);
     });
     this.handle("requestSong", (client, msg) => void this.npcs?.requestSong(client, msg));
@@ -296,6 +328,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.social.remove(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
+    this.crafting.cancel(client.sessionId);
     const needs = this.survival.leave(client.sessionId);
     if (account && needs) void getAccountStore().saveNeeds(account.id, needs).catch(() => undefined);
     this.combat?.removePlayer(client.sessionId);
@@ -311,6 +344,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.npcs?.update(1 / TICK_RATE);
     this.combat?.update(now, 1 / TICK_RATE);
     this.survival.update(now);
+    this.crafting.update(now);
     this.state.players.forEach((player, sessionId) => {
       const input = this.queues.get(sessionId)?.shift();
       if (!input) return;
@@ -378,6 +412,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     player.y = spot.y;
     this.queues.set(sessionId, []); // inputs typed on the old map are dropped
     this.combat?.onTravel(sessionId);
+    this.crafting.cancel(sessionId);
     const client = this.clients.find((c) => c.sessionId === sessionId);
     if (client) {
       client.send("travel", { map: mapName, x: spot.x, y: spot.y, ack: player.ack });
@@ -403,7 +438,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const d = Math.hypot(o.x - me.x, o.y - me.y);
       return view.has(o as never) ? d <= VIEW_RANGE_LEAVE * sight : d <= VIEW_RANGE * sight;
     };
-    const apply = (o: PlayerState | NpcState | MobState | CampState, visible: boolean) => {
+    const apply = (o: PlayerState | NpcState | MobState | CampState | NodeState, visible: boolean) => {
       if (visible && !view.has(o)) view.add(o);
       else if (!visible && view.has(o)) view.remove(o);
     };
@@ -411,6 +446,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.npcs.forEach((n) => apply(n, sees(n)));
     this.state.mobs.forEach((m) => apply(m, sees(m) && (this.combat?.mobVisible(m) ?? true)));
     this.state.camps.forEach((c) => apply(c, sees(c)));
+    this.state.nodes.forEach((n) => apply(n, sees(n)));
   }
 
   /** The room is closing (server restart): save what changed. */
@@ -454,6 +490,15 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       if (!parsed.ok) return this.reject(client, parsed.reason);
       fn(client, parsed.data as ClientMessage<T>);
     });
+  }
+
+  /** A fire you can cook at: a campfire point, the inn's hearth or a camp — and you're beside it. */
+  private isFire(client: Client, target: string): boolean {
+    const p = this.state.players.get(client.sessionId);
+    if (!p) return false;
+    const map = this.maps[p.map];
+    const named = map?.points.some((pt) => pt.name === target && (pt.type === "campfire" || pt.name === "fireplace")) || this.state.camps.has(target);
+    return !!named && this.survival.fireNear(p.map, p.x, p.y, FIRE_WARM_RANGE) !== null;
   }
 
   /** Tell the client its message was refused. */
