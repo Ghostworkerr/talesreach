@@ -70,6 +70,7 @@ import { QuestArrow } from "../ui/questArrow";
 import { FurnitureView } from "../furnitureView";
 import { HomeUi } from "../ui/buildPanel";
 import { DishesView } from "../dishView";
+import { TargetLock, type LockInfo, type LockKind } from "../targetLock";
 import { FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
@@ -226,6 +227,8 @@ export class WorldScene extends Phaser.Scene {
   private bardSongSeq = -1;
   /** Fighting: mobs, danger markers, swings and hits (the server decides; we show). */
   private combat: CombatView | null = null;
+  /** Tap a character to lock onto them (owner request). */
+  private lock: TargetLock | null = null;
   private combatUi: CombatUi | null = null;
   private survival: SurvivalView | null = null;
   private gather: GatherView | null = null;
@@ -270,6 +273,7 @@ export class WorldScene extends Phaser.Scene {
   /** Show another map (a door, or the opening scene). Its chunks stream in around `around`. */
   private async switchMap(name: string, around?: { x: number; y: number }) {
     if (this.world?.name === name) return;
+    this.lock?.clear();
     const next = await StreamedMap.load(this, name, DEPTH, around);
     this.world?.destroy();
     this.world = next;
@@ -322,12 +326,19 @@ export class WorldScene extends Phaser.Scene {
       const p = this.cameras.main.getWorldPoint(sx, sy);
       // Build mode (and the storage barrel) at home come first.
       if (this.homeUi?.tap(p)) return;
-      // Tapped another player: open their menu instead of walking there.
+      // Tapping a monster locks onto it, and swings at it if it's in reach (else you walk there).
+      const mob = this.combat?.mobAt(p);
+      if (mob) this.lock?.set("mob", mob);
       if (this.combat?.tapAttack(p)) return;
+      // Tapped another player: lock onto them and open their menu instead of walking there.
       const other = this.playerAt(p.x, p.y);
+      const otherId = other ? [...this.avatars].find(([, a]) => a === other)?.[0] : undefined;
+      if (otherId) this.lock?.set("player", otherId);
+      // A villager: lock onto them too (you still walk over to talk).
+      const npc = !mob && !other ? this.npcAt(p.x, p.y) : undefined;
+      if (npc) this.lock?.set("npc", npc);
       if (other && this.social) {
-        const id = [...this.avatars].find(([, a]) => a === other)?.[0];
-        const st = id ? this.room?.state.players?.get(id) : undefined;
+        const st = otherId ? this.room?.state.players?.get(otherId) : undefined;
         this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0, guildTag: st.guildTag ?? "" } : undefined);
       }
       else if (this.dishes?.tapAt(p)) return;
@@ -337,6 +348,38 @@ export class WorldScene extends Phaser.Scene {
         this.walkTo(p);
       }
     });
+  }
+
+  /** A villager under a world point. */
+  private npcAt(x: number, y: number): string | undefined {
+    for (const [id, a] of this.npcs) {
+      const f = a.view.feet;
+      if (Math.abs(x - f.x) <= 9 && y >= f.y - 16 && y <= f.y + 5) return id;
+    }
+    return undefined;
+  }
+
+  /** What the lock-on shows for a character (null once they've gone). */
+  private lockInfo(kind: LockKind, id: string): LockInfo | null {
+    if (kind === "mob") {
+      const m = this.combat?.mobInfo(id);
+      if (!m || m.map !== this.world?.name) return null;
+      return { name: m.name, sub: "Hostile", hp: m.hp, maxHp: m.maxHp, pos: m.pos, hurtable: true, down: m.down };
+    }
+    if (kind === "player") {
+      const view = this.avatars.get(id)?.view;
+      const st = this.room?.state.players?.get(id);
+      if (!view || !st || st.map !== this.world?.name) return null;
+      const pos = view.feet;
+      const hurtable = !!this.combat?.canHurt(pos);
+      const stars = st.wanted ? ` · ${"★".repeat(st.wanted)} Wanted` : "";
+      const sub = hurtable ? "⚔ Lawless land: you can fight" : `${st.guildTag ? `[${st.guildTag}] ` : ""}Traveller${stars}`;
+      return { name: st.name || "Traveller", sub, hp: st.hp, maxHp: st.maxHp, pos, hurtable, down: st.downedUntil > 0 };
+    }
+    const a = this.npcs.get(id);
+    if (!a) return null;
+    const n = this.room?.state.npcs?.get?.(id) as NpcView | undefined;
+    return { name: a.name, sub: n?.title ?? "", pos: a.view.feet, hurtable: false };
   }
 
   /** Another player's avatar under a world point (sprite area above their feet). */
@@ -775,6 +818,12 @@ export class WorldScene extends Phaser.Scene {
           avatar: (id) => this.avatars.get(id)?.view,
           serverNow: () => Date.now() + this.serverOffset,
         }, combatUi);
+        this.lock = new TargetLock(this, uiRoot, {
+          myPosition: () => this.predictor?.position ?? null,
+          enemiesNear: (me, range) => this.combat?.enemiesNear(me, range) ?? [],
+          resolve: (kind, id) => this.lockInfo(kind, id),
+        });
+        this.combat.lockedAim = () => this.lock?.aim() ?? null;
       }
       // Phone locked or signal lost: the game reconnects by itself (the server keeps your place).
       room.onDrop(() => say("Connection lost — reconnecting…"));
@@ -942,6 +991,7 @@ export class WorldScene extends Phaser.Scene {
     this.checkPendingStone();
     this.draw(room, deltaMs);
     this.combat?.update(deltaMs);
+    this.lock?.update(deltaMs);
     this.survival?.update(deltaMs);
     this.gather?.update(deltaMs);
     this.questView?.update(deltaMs);

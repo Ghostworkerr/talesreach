@@ -142,6 +142,8 @@ export class CombatView {
     return this.facing;
   }
   private lockUntil = 0;
+  /** Lock-on (owner request): where the character you locked onto is, if you can hurt them. */
+  lockedAim: (() => Vec2 | null) | null = null;
   /** Just swung: walk slower until the server's state catches up. */
   private slowUntil = 0;
   private guarding = false;
@@ -259,7 +261,7 @@ export class CombatView {
     const me = this.host.myPosition();
     if (!me || this.isDownedMe()) return;
     const ranged = WEAPONS[this.myWeapon()].combo[0]!.kind === "projectile";
-    const target = at ?? this.nearestTarget(me, ranged ? 170 : AUTO_AIM_RANGE)?.pos;
+    const target = at ?? this.lockedAim?.() ?? this.nearestTarget(me, ranged ? 170 : AUTO_AIM_RANGE)?.pos;
     const aim = target ? aimDirection({ x: target.x - me.x, y: target.y - me.y }, this.facing) : this.facing;
     this.facing = aim;
     this.host.room.send("attack", { aim: { x: round2(aim.x), y: round2(aim.y) } });
@@ -271,7 +273,7 @@ export class CombatView {
     const me = this.host.myPosition();
     if (!me || this.isDownedMe()) return;
     const ranged = WEAPONS[this.myWeapon()].specials[slot - 1]!.kind === "projectile";
-    const target = this.nearestTarget(me, ranged ? 170 : AUTO_AIM_RANGE)?.pos;
+    const target = this.lockedAim?.() ?? this.nearestTarget(me, ranged ? 170 : AUTO_AIM_RANGE)?.pos;
     const aim = target ? aimDirection({ x: target.x - me.x, y: target.y - me.y }, this.facing) : this.facing;
     this.facing = aim;
     this.host.room.send("special", { slot, aim: { x: round2(aim.x), y: round2(aim.y) } });
@@ -308,6 +310,40 @@ export class CombatView {
 
   respawn() {
     this.host.room.send("respawn", {});
+  }
+
+  /** The monster under a tapped point, if any. */
+  mobAt(p: Vec2): string | null {
+    for (const m of this.mobs.values()) {
+      if (m.state.map !== this.host.mapName() || m.action === "down") continue;
+      if (Math.abs(p.x - m.state.x) <= 9 && p.y >= m.state.y - 22 && p.y <= m.state.y + 5) return m.id;
+    }
+    return null;
+  }
+
+  /** A monster's name, health and where it's drawn (for the lock-on card); null once it's gone. */
+  mobInfo(id: string): { name: string; hp: number; maxHp: number; down: boolean; pos: Vec2; map: string } | null {
+    const m = this.mobs.get(id);
+    if (!m || m.leaving) return null;
+    return { name: m.state.name || m.kind, hp: m.hp, maxHp: m.maxHp, down: m.action === "down", pos: { x: m.root.x, y: m.root.y }, map: m.state.map };
+  }
+
+  /** Monsters on this map within range, nearest first (Tab cycles through these). */
+  enemiesNear(me: Vec2, range: number): string[] {
+    const mapName = this.host.mapName();
+    return [...this.mobs.values()]
+      .filter((m) => m.state.map === mapName && m.action !== "down" && !m.leaving && Math.hypot(m.state.x - me.x, m.state.y - me.y) <= range)
+      .sort((a, b) => Math.hypot(a.state.x - me.x, a.state.y - me.y) - Math.hypot(b.state.x - me.x, b.state.y - me.y))
+      .map((m) => m.id);
+  }
+
+  /** Could I hurt that player right now (both of us in lawless land)? */
+  canHurt(p: Vec2): boolean {
+    const me = this.host.myPosition();
+    if (!me) return false;
+    const map = this.host.map();
+    const mine = dangerAt(map, me.x, me.y);
+    return mine === "lawless" && canHurtPlayer(mine, dangerAt(map, p.x, p.y));
   }
 
   /** Tapped/clicked the world: if it's an enemy, attack it (true) instead of walking. */

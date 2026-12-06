@@ -853,3 +853,25 @@
   position: absolute; left: calc(10px + var(--safe-left)); top: calc(176px + var(--safe-top)); padding: 2px 8px; border-radius: 10px;
   background: #b08a2e; color: #fff8e0; font: 600 11px system-ui, sans-serif; animation: pop-in 200ms ease-out;
 }
+
+/* Lock-on card (owner request): who you've tapped, with their health. */
+.target-card {
+  position: absolute; top: calc(88px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  min-width: 150px; max-width: min(240px, calc(100vw - 200px)); padding: 5px 8px 6px;
+  background: rgba(16, 12, 8, 0.82); border: 2px solid #ffd34d; border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); color: #fff4d6; pointer-events: auto;
+}
+.target-card.friendly { border-color: #9fd8ff; }
+.target-card .row { display: flex; align-items: center; gap: 6px; }
+.target-card .tname { flex: 1; font: 700 13px Georgia, serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.target-card .tname::before { content: "◎ "; color: #ffd34d; }
+.target-card.friendly .tname::before { color: #9fd8ff; }
+.target-card .tclose {
+  min-width: 32px; min-height: 28px; border: none; border-radius: 6px; background: rgba(255, 255, 255, 0.12);
+  color: #fff; font-size: 14px; cursor: pointer;
+}
+.target-card .tsub { font-size: 11px; color: #d9c9a3; margin-top: 1px; }
+.target-card .tsub:empty { display: none; }
+.target-card .ttrack { height: 7px; margin-top: 4px; background: rgba(0, 0, 0, 0.6); border-radius: 4px; overflow: hidden; }
+.target-card .tfill { height: 100%; width: 100%; background: linear-gradient(#ff8a7a, #c2392b); transition: width 180ms ease-out; }
+.target-card.friendly .tfill { background: linear-gradient(#9fe39a, #3d9a46); }
