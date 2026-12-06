@@ -38,7 +38,11 @@ import {
   computeDamage,
   dangerAt,
   feetBlocked,
+  findPath,
   inArc,
+  isNight,
+  worldTime,
+  zoneAt,
   type ClientMessage,
   type Move,
   type SkillId,
@@ -53,6 +57,7 @@ import {
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { MobState, type PlayerState, type WorldState } from "./WorldState.js";
+import { MONSTERS, SPAWNS, isFullMoon, spawnRate, type MonsterAttack, type MonsterDef, type MonsterKind, type SpawnArea } from "../world/monsters.js";
 
 interface Status {
   name: StatusName;
@@ -98,17 +103,63 @@ interface PlayerFighter extends Fighter {
   revive: { target: string; start: number; from: Vec } | null;
 }
 
-type MobKind = "dummy" | "scarecrow";
+type MobKind = "dummy" | "scarecrow" | MonsterKind;
 interface MobFighter extends Fighter {
   mob: true;
   kind: MobKind;
   state: MobState;
   home: Vec;
   nextAttackAt: number;
-  windup: { shape: "circle" | "cone"; reach: number; arc: number; at: number; aim: Vec } | null;
+  windup: { shape: string; reach: number; arc: number; at: number; aim: Vec } | null;
   alternate: number;
   knockedUntil: number;
+  /** Real monsters (task 2.6): what they are and what they're thinking. */
+  def?: MonsterDef;
+  brain?: Brain;
 }
+
+type Mode = "idle" | "hidden" | "chase" | "windup" | "recover" | "flee" | "return" | "dead";
+interface Brain {
+  area: AreaState;
+  mode: Mode;
+  target: string | null;
+  /** Damage taken from each player (session id) and their account, for the loot. */
+  threat: Map<string, number>;
+  accounts: Map<string, string>;
+  wanderTo: Vec | null;
+  wanderAt: number;
+  attack: MonsterAttack | null;
+  cooldowns: Record<string, number>;
+  until: number;
+  dash: { dir: Vec; left: number; speed: number; hit: Set<string>; attack: MonsterAttack } | null;
+  stuck: number;
+  /** A route around trees and walls (when the straight way is blocked). */
+  path: Vec[] | null;
+  pathGoal: Vec | null;
+  pathAt: number;
+  side: Vec | null;
+  sideUntil: number;
+  /** Fire stops regeneration until then. */
+  noRegenUntil: number;
+  phase2: boolean;
+  /** Stronger (full-moon stag). */
+  mult: number;
+  diedAt: number;
+}
+
+interface AreaState {
+  def: SpawnArea;
+  alive: Set<string>;
+  /** When each fallen monster's replacement comes. */
+  waits: number[];
+}
+
+/** A fallen monster lies there this long before it fades away. */
+const CORPSE_MS = 1600;
+/** Monsters can't follow you into town. */
+const MONSTER_FREE_ZONES = new Set(["town"]);
+/** Fire (and burning) stops a troll healing for this long. */
+const FIRE_STOPS_REGEN_MS = 6000;
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */
 const SCARECROW = {
@@ -147,6 +198,8 @@ interface Projectile {
   special: boolean;
   /** Targets already hit (piercing shots hit each one once). */
   hit: Set<string>;
+  /** Thrown or cast by a monster (hits players only). */
+  fromMob?: MobFighter;
 }
 
 export interface CombatHooks {
@@ -167,6 +220,12 @@ export interface CombatHooks {
   skillsChanged?(sessionId: string): void;
   /** A player chose a title (the room saves it). */
   titleChanged?(sessionId: string, title: string): void;
+  /** Is it night (night-only monsters)? Defaults to the world clock. */
+  isNight?(now: number): boolean;
+  /** Items a monster dropped for this player (inventory, task 2.7). */
+  onLoot?(sessionId: string, accountId: string, items: string[]): void;
+  /** Turn wandering monsters off (some tests). */
+  noMonsters?: boolean;
 }
 
 const toHundredths = (v: number) => Math.max(-100, Math.min(100, Math.round(v * 100)));
@@ -183,6 +242,11 @@ export class Combat {
   private readonly projectiles = new Map<number, Projectile>();
   private nextProjectile = 1;
   private readonly random: () => number;
+  /** Monster spawn areas (server-only tables) and hidden ambushers. */
+  private readonly areas: AreaState[] = [];
+  private readonly hiddenMobs = new WeakSet<MobState>();
+  private nextSpawnCheck = 0;
+  private nextMonsterId = 1;
 
   constructor(
     private readonly room: CombatHooks,
@@ -195,6 +259,7 @@ export class Combat {
         if (kind) this.addMob(p.name, kind, mapName, p);
       }
     }
+    if (!room.noMonsters) for (const a of SPAWNS) if (room.maps[a.map]) this.areas.push({ def: a, alive: new Set(), waits: [] });
   }
 
   private addMob(id: string, kind: MobKind, map: string, at: Vec) {
@@ -529,7 +594,14 @@ export class Combat {
   // ---------- the clock ----------
   update(now = Date.now(), dtSeconds = 0.05) {
     for (const [sid, f] of this.players) this.updatePlayer(sid, f, now, dtSeconds);
-    for (const m of this.mobs.values()) this.updateMob(m, now, dtSeconds);
+    if (now >= this.nextSpawnCheck) {
+      this.nextSpawnCheck = now + 1000;
+      this.spawner(now);
+    }
+    for (const m of this.mobs.values()) {
+      if (m.brain) this.updateMonster(m, now, dtSeconds);
+      else this.updateMob(m, now, dtSeconds);
+    }
     if (this.projectiles.size) this.updateProjectiles(now, dtSeconds);
   }
 
@@ -602,8 +674,8 @@ export class Combat {
     const arc = move.kind === "nova" ? 360 : move.arc;
     let landed = false;
     for (const m of this.mobs.values()) {
-      if (m.state.map !== p.map || m.knockedUntil > now) continue;
-      if (!inArc(p, hit.aim, m.state, move.reach + 6, arc)) continue;
+      if (m.state.map !== p.map || !this.targetable(m, now)) continue;
+      if (!inArc(p, hit.aim, m.state, move.reach + (m.def?.size ?? 6), arc)) continue;
       landed = true;
       this.hurtMob(m, this.power(f, move), move.type, f, now, this.rollStatus(move), sid, move);
     }
@@ -682,9 +754,18 @@ export class Combat {
   /** The first thing (mob, or player in lawless land) the shot is touching. */
   private projectileTarget(pr: Projectile, radius: number, now: number): { mob?: MobFighter; sid?: string } | null {
     for (const m of this.mobs.values()) {
-      if (m.state.map !== pr.map || m.knockedUntil > now || pr.hit.has(m.id)) continue;
+      if (pr.fromMob) break; // monsters' shots don't hurt monsters
+      if (m.state.map !== pr.map || !this.targetable(m, now) || pr.hit.has(m.id)) continue;
       // Aim at the body (a little above the feet).
-      if (Math.hypot(m.state.x - pr.x, m.state.y - 6 - pr.y) <= radius + 4) return { mob: m };
+      if (Math.hypot(m.state.x - pr.x, m.state.y - 6 - pr.y) <= radius + (m.def?.size ?? 4)) return { mob: m };
+    }
+    if (pr.fromMob) {
+      for (const [tsid, t] of this.players) {
+        if (t.downedUntil > 0 || pr.hit.has(tsid)) continue;
+        const tp = this.player(tsid);
+        if (tp && tp.map === pr.map && Math.hypot(tp.x - pr.x, tp.y - 6 - pr.y) <= radius + 3) return { sid: tsid };
+      }
+      return null;
     }
     const map = this.room.maps[pr.map];
     const owner = this.player(pr.owner);
@@ -701,6 +782,15 @@ export class Combat {
   }
 
   private projectileHit(pr: Projectile, target: { mob?: MobFighter; sid?: string }, now: number) {
+    if (pr.fromMob) {
+      const t = target.sid ? this.players.get(target.sid) : undefined;
+      const tp = target.sid ? this.player(target.sid) : undefined;
+      if (!t || !tp || !target.sid) return;
+      pr.hit.add(target.sid);
+      const from = { x: pr.x - pr.dir.x * 20, y: pr.y - pr.dir.y * 20 };
+      this.hurtPlayer(target.sid, t, tp, pr.move.damage * (pr.fromMob.brain?.mult ?? 1), pr.move.type, { mob: pr.fromMob, p: from }, now, this.rollStatus(pr.move));
+      return;
+    }
     const f = this.players.get(pr.owner);
     if (!f) return;
     const damage = this.power(f, pr.move);
@@ -719,8 +809,8 @@ export class Combat {
 
   private explode(pr: Projectile, radius: number, now: number) {
     for (const m of this.mobs.values()) {
-      if (m.state.map !== pr.map || m.knockedUntil > now) continue;
-      if (Math.hypot(m.state.x - pr.x, m.state.y - pr.y) <= radius + 4) this.projectileHit(pr, { mob: m }, now);
+      if (m.state.map !== pr.map || !this.targetable(m, now)) continue;
+      if (Math.hypot(m.state.x - pr.x, m.state.y - pr.y) <= radius + (m.def?.size ?? 4)) this.projectileHit(pr, { mob: m }, now);
     }
     const map = this.room.maps[pr.map];
     const owner = this.player(pr.owner);
@@ -735,6 +825,7 @@ export class Combat {
   }
 
   private hurtMob(m: MobFighter, base: number, type: DamageType, by: PlayerFighter, now: number, status: StatusName | null, bySid: string, move?: Move) {
+    if (m.brain) return this.hurtMonster(m, base, type, by, now, status, bySid, move);
     if (move) this.trainOnHit(bySid, by, move, TRAINING_KINDS.has(m.kind));
     const amount = computeDamage(base, { type, resist: m.resist, weakened: this.has(by, "weakened", now), weatherFire: this.room.weatherFire(m.state.map) });
     m.hp = Math.max(0, m.hp - amount);
@@ -966,6 +1057,597 @@ export class Combat {
     m.state.teleAt = 0;
   }
 
+  // ---------- monsters (task 2.6) ----------
+  /** Can players hit it right now (not knocked down, dead or hiding)? */
+  private targetable(m: MobFighter, now: number): boolean {
+    if (m.knockedUntil > now) return false;
+    return !m.brain || (m.brain.mode !== "dead" && m.brain.mode !== "hidden");
+  }
+
+  /** Hidden ambushers are left out of every client's view (interest management). */
+  mobVisible(s: MobState): boolean {
+    return !this.hiddenMobs.has(s);
+  }
+
+  private night(now: number): boolean {
+    return this.room.isNight ? this.room.isNight(now) : isNight(now);
+  }
+
+  /** Once a second: fill spawn areas, bring back the fallen, send night creatures away at dawn. */
+  private spawner(now: number) {
+    const rate = spawnRate();
+    const night = this.night(now);
+    for (const a of this.areas) {
+      const active = a.def.when === "always" || (a.def.when === "night") === night;
+      const want = active ? Math.round(a.def.count * rate) : 0;
+      if (!active) {
+        a.waits = [];
+        // Daylight: night creatures still idling slink away (ones in a fight stay till it ends).
+        for (const id of a.alive) {
+          const m = this.mobs.get(id);
+          if (m?.brain && (m.brain.mode === "idle" || m.brain.mode === "hidden" || m.brain.mode === "return")) this.despawn(m, true);
+        }
+        continue;
+      }
+      // Fresh areas (server start, nightfall) fill at once; the fallen come back after a wait.
+      let owed = want - a.alive.size - a.waits.length;
+      const due = a.waits.filter((t) => t <= now).length;
+      a.waits = a.waits.filter((t) => t > now);
+      owed += due;
+      for (let i = 0; i < owed && a.alive.size < want; i++) this.spawnMonster(a, now);
+    }
+  }
+
+  private spawnMonster(a: AreaState, now: number) {
+    const map = this.room.maps[a.def.map];
+    if (!map) return;
+    const { x0, y0, x1, y1 } = a.def.area;
+    const tile = map.grid.tile;
+    let at: Vec | null = null;
+    for (let i = 0; i < 24 && !at; i++) {
+      const tx = x0 + Math.floor(this.random() * (x1 - x0 + 1));
+      const ty = y0 + Math.floor(this.random() * (y1 - y0 + 1));
+      const p = { x: tx * tile + tile / 2, y: ty * tile + tile / 2 };
+      if (!feetBlocked(map.grid, p.x, p.y)) at = p;
+    }
+    if (!at) return;
+    const n = a.alive.size + a.waits.length;
+    const kind: MonsterKind = a.def.mix && n % a.def.mix.every === a.def.mix.every - 1 ? a.def.mix.kind : a.def.kind;
+    const def = MONSTERS[kind];
+    const moon = kind === "hollow_stag" && isFullMoon(worldTime(now).day);
+    const maxHp = Math.round(def.hp * (moon ? 1.5 : 1));
+    const id = `${a.def.id}_${this.nextMonsterId++}`;
+    const s = new MobState();
+    Object.assign(s, { kind, name: moon ? `${def.name} (moonlit)` : def.name, map: a.def.map, x: at.x, y: at.y, hp: maxHp, maxHp });
+    const brain: Brain = {
+      area: a, mode: def.ambush ? "hidden" : "idle", target: null, threat: new Map(), accounts: new Map(),
+      wanderTo: null, wanderAt: now + 1000 + this.random() * 3000, attack: null, cooldowns: {}, until: 0, dash: null,
+      stuck: 0, path: null, pathGoal: null, pathAt: 0, side: null, sideUntil: 0, noRegenUntil: 0, phase2: false, mult: moon ? 1.25 : 1, diedAt: 0,
+    };
+    if (def.ambush) this.hiddenMobs.add(s);
+    this.mobs.set(id, {
+      id, mob: true, kind, state: s, home: { ...at }, hp: maxHp, maxHp, statuses: [], lastHitAt: 0, resist: def.resist,
+      nextAttackAt: 0, windup: null, alternate: 0, knockedUntil: 0, def, brain,
+    });
+    this.room.state.mobs.set(id, s);
+    a.alive.add(id);
+  }
+
+  /** Take a monster out of the world (it faded after dying, or slunk away at dawn). */
+  private despawn(m: MobFighter, fade = false) {
+    if (fade) this.room.notifyNear(m.state.map, m.state.x, m.state.y, "mobGone", { id: m.id });
+    m.brain?.area.alive.delete(m.id);
+    this.mobs.delete(m.id);
+    this.hiddenMobs.delete(m.state);
+    this.room.state.mobs.delete(m.id);
+  }
+
+  private updateMonster(m: MobFighter, now: number, dt: number) {
+    const b = m.brain!;
+    const def = m.def!;
+    if (b.mode === "dead") {
+      if (now - b.diedAt >= CORPSE_MS) this.despawn(m);
+      return;
+    }
+    this.expire(m, now);
+    this.damageOverTime(m, now, dt, m.state.map, null);
+    if (m.hp <= 0) return this.die(m, now);
+    // Trolls knit their wounds back together, unless fire has touched them lately.
+    if (def.regen && m.hp < m.maxHp && now >= b.noRegenUntil) m.hp = Math.min(m.maxHp, m.hp + def.regen * dt);
+    if (b.mode === "hidden") return this.lurk(m, now);
+    if (b.dash) {
+      this.updateDash(m, now, dt);
+      this.syncMob(m, now);
+      return;
+    }
+    if (this.has(m, "stun", now)) {
+      if (m.windup) {
+        this.cancelWindup(m);
+        b.mode = "chase";
+      }
+      if (m.state.action !== "stunned") this.actMob(m, "stunned");
+      this.syncMob(m, now);
+      return;
+    }
+    if (m.state.action === "stunned") this.actMob(m, "");
+    // Led too far from home: it gives up (even mid-swing).
+    if ((b.mode === "windup" || b.mode === "recover" || b.mode === "chase") && Math.hypot(m.state.x - m.home.x, m.state.y - m.home.y) > def.leash) this.startReturn(m);
+    switch (b.mode) {
+      case "idle":
+        this.idle(m, now, dt);
+        break;
+      case "chase":
+        this.chase(m, now, dt);
+        break;
+      case "windup":
+        if (m.windup && now >= m.windup.at) this.strike(m, now);
+        break;
+      case "recover":
+        if (now >= b.until) b.mode = "chase";
+        break;
+      case "flee": {
+        const t = b.target ? this.player(b.target) : undefined;
+        if (!t || now >= b.until) {
+          b.mode = "return";
+          break;
+        }
+        const away = aimDirection({ x: m.state.x - t.x, y: m.state.y - t.y });
+        this.walkMob(m, { x: m.state.x + away.x * 40, y: m.state.y + away.y * 40 }, def.chaseSpeed, now, dt);
+        break;
+      }
+      case "return":
+        this.goHome(m, now, dt);
+        break;
+    }
+    this.syncMob(m, now);
+  }
+
+  /** Ambushers wait unseen until someone walks too close, then leap out. */
+  private lurk(m: MobFighter, now: number) {
+    const def = m.def!;
+    const near = this.nearestPlayer(m, def.ambush ?? 0);
+    if (!near) return;
+    this.hiddenMobs.delete(m.state);
+    this.actMob(m, "emerge");
+    this.room.notifyNear(m.state.map, m.state.x, m.state.y, "ambush", { id: m.id });
+    this.aggro(m, near, now);
+    // A short moment to react before its first attack.
+    m.brain!.until = now + 500;
+    m.brain!.mode = "recover";
+  }
+
+  private idle(m: MobFighter, now: number, dt: number) {
+    const b = m.brain!;
+    const def = m.def!;
+    if (!def.passive) {
+      const near = this.nearestPlayer(m, def.aggro);
+      if (near) return this.aggro(m, near, now);
+    }
+    if (b.wanderTo) {
+      const d = Math.hypot(b.wanderTo.x - m.state.x, b.wanderTo.y - m.state.y);
+      const moved = this.walkMob(m, b.wanderTo, def.speed, now, dt);
+      if (d < 3 || moved === 0) {
+        b.wanderTo = null;
+        b.wanderAt = now + 2000 + this.random() * 4000;
+      }
+    } else if (now >= b.wanderAt) {
+      const a = this.random() * Math.PI * 2;
+      const r = this.random() * def.wander;
+      b.wanderTo = { x: m.home.x + Math.cos(a) * r, y: m.home.y + Math.sin(a) * r };
+    }
+  }
+
+  /** Start fighting `sid` (and call the rest of the pack). */
+  private aggro(m: MobFighter, sid: string, now: number, fromPack = false) {
+    const b = m.brain!;
+    if (b.mode === "dead" || b.mode === "return") return;
+    if (b.mode === "hidden") {
+      this.hiddenMobs.delete(m.state);
+      this.actMob(m, "emerge");
+    }
+    const wasCalm = b.mode === "idle" || b.mode === "hidden";
+    b.target = sid;
+    if (wasCalm) {
+      b.mode = "chase";
+      this.room.notifyNear(m.state.map, m.state.x, m.state.y, "aggro", { id: m.id });
+    }
+    if (m.def!.pack && !fromPack) {
+      for (const o of this.mobs.values()) {
+        if (o === m || o.brain?.area !== b.area) continue;
+        if (Math.hypot(o.state.x - m.state.x, o.state.y - m.state.y) <= 170) this.aggro(o, sid, now, true);
+      }
+    }
+  }
+
+  private chase(m: MobFighter, now: number, dt: number) {
+    const b = m.brain!;
+    const def = m.def!;
+    // The target fell, left or went indoors: anyone else who hurt us, or anyone near, else home.
+    let tp = b.target ? this.player(b.target) : undefined;
+    if (!tp || !this.fightable(b.target!, tp, m)) {
+      b.target = null;
+      for (const sid of [...b.threat.keys()].sort((x, y) => (b.threat.get(y) ?? 0) - (b.threat.get(x) ?? 0))) {
+        const p = this.player(sid);
+        if (p && this.fightable(sid, p, m) && Math.hypot(p.x - m.state.x, p.y - m.state.y) < def.leash) {
+          b.target = sid;
+          break;
+        }
+      }
+      b.target ??= this.nearestPlayer(m, def.passive ? 0 : def.aggro);
+      tp = b.target ? this.player(b.target) : undefined;
+      if (!tp) return this.startReturn(m);
+    }
+    if (Math.hypot(m.state.x - m.home.x, m.state.y - m.home.y) > def.leash) return this.startReturn(m);
+    if (def.fleeBelow && m.hp < m.maxHp * def.fleeBelow && !b.cooldowns.flee) {
+      b.cooldowns.flee = now; // flee once
+      b.mode = "flee";
+      b.until = now + 2500;
+      this.actMob(m, "flee");
+      return;
+    }
+    const dx = tp.x - m.state.x;
+    const dy = tp.y - m.state.y;
+    const d = Math.hypot(dx, dy);
+    this.faceMob(m, { x: dx, y: dy });
+    // No attacking through trees: get round them first.
+    const grid = this.room.maps[m.state.map]?.grid;
+    const clear = !grid || !lineBlocked(grid, m.state, tp);
+    if (now >= b.until && clear) {
+      const choice = this.pickAttack(m, d, now);
+      if (choice) return this.startWindup(m, choice, { x: dx, y: dy }, now);
+    }
+    // Close in until something can reach (stop a little short so it doesn't stand on you).
+    const reach = Math.min(...def.attacks.filter((a) => a.shape !== "heal").map((a) => a.range[1]));
+    if (d > reach * 0.8 || !clear) this.walkMob(m, tp, def.chaseSpeed * (b.phase2 ? 1.15 : 1), now, dt);
+  }
+
+  /** Can this monster fight that player (same map, up, not inside town)? */
+  private fightable(sid: string, p: PlayerState, m: MobFighter): boolean {
+    const f = this.players.get(sid);
+    if (!f || f.downedUntil > 0 || p.map !== m.state.map) return false;
+    const map = this.room.maps[p.map];
+    return !map || !MONSTER_FREE_ZONES.has(zoneAt(map, p.x, p.y)?.name ?? "");
+  }
+
+  private nearestPlayer(m: MobFighter, range: number): string | null {
+    let best: string | null = null;
+    let bestD = range;
+    for (const sid of this.players.keys()) {
+      const p = this.player(sid);
+      if (!p || !this.fightable(sid, p, m)) continue;
+      const d = Math.hypot(p.x - m.state.x, p.y - m.state.y);
+      if (d <= bestD) {
+        bestD = d;
+        best = sid;
+      }
+    }
+    return best;
+  }
+
+  private pickAttack(m: MobFighter, distance: number, now: number): MonsterAttack | null {
+    const b = m.brain!;
+    const options = m.def!.attacks.filter((a) => {
+      if (a.phase2 && !b.phase2) return false;
+      if ((b.cooldowns[a.id] ?? 0) > now) return false;
+      // Healers only mend when someone (it or a friend) is hurt.
+      if (a.shape === "heal") return this.hurtFriends(m, a.reach) > 0;
+      return distance >= a.range[0] && distance <= a.range[1];
+    });
+    if (!options.length) return null;
+    const total = options.reduce((s, a) => s + (a.weight ?? 1), 0);
+    let r = this.random() * total;
+    for (const a of options) {
+      r -= a.weight ?? 1;
+      if (r <= 0) return a;
+    }
+    return options[options.length - 1]!;
+  }
+
+  /** How many monsters near this one (itself included) are missing a fair bit of health. */
+  private hurtFriends(m: MobFighter, reach: number): number {
+    let n = 0;
+    for (const o of this.mobs.values()) {
+      if (!o.brain || o.brain.mode === "dead" || o.state.map !== m.state.map) continue;
+      if (Math.hypot(o.state.x - m.state.x, o.state.y - m.state.y) <= reach && o.hp < o.maxHp * 0.7) n++;
+    }
+    return n;
+  }
+
+  private startWindup(m: MobFighter, a: MonsterAttack, toward: Vec, now: number) {
+    const b = m.brain!;
+    const aim = aimDirection(toward, this.mobFacing(m));
+    // Chilled monsters wind up slower; an angry boss faster.
+    const slow = (this.has(m, "chill", now) ? CHILL_WINDUP : 1) * (b.phase2 ? 0.8 : 1);
+    const ms = Math.round(a.windupMs * slow);
+    b.attack = a;
+    b.mode = "windup";
+    b.cooldowns[a.id] = now + a.cooldownMs;
+    const reach = a.shape === "heal" ? a.reach : a.reach;
+    m.windup = { shape: a.shape, reach, arc: a.arc, at: now + ms, aim };
+    Object.assign(m.state, { telegraph: a.shape, teleReach: Math.min(255, reach), teleArc: Math.min(255, a.arc), teleStart: now, teleAt: now + ms });
+    this.faceMob(m, aim);
+    this.actMob(m, `windup_${a.shape}`);
+  }
+
+  /** The wind-up is over: the attack lands (or the heal happens). */
+  private strike(m: MobFighter, now: number) {
+    const b = m.brain!;
+    const a = b.attack!;
+    const w = m.windup!;
+    this.cancelWindup(m);
+    b.attack = null;
+    b.mode = "recover";
+    // A breather after each attack (more for the weak ones): a window to hit back.
+    b.until = now + a.recoverMs + (250 + this.random() * 500) * (m.def!.danger <= 2 ? 1.5 : 1);
+    const damage = a.damage * b.mult;
+    const roll = () => (a.status && this.random() < (a.statusChance ?? 1) ? a.status : null);
+    if (a.shape === "heal") {
+      for (const o of this.mobs.values()) {
+        if (!o.brain || o.brain.mode === "dead" || o.state.map !== m.state.map) continue;
+        if (Math.hypot(o.state.x - m.state.x, o.state.y - m.state.y) > a.reach || o.hp >= o.maxHp) continue;
+        const amount = Math.min(o.maxHp - o.hp, a.heal ?? 0);
+        o.hp += amount;
+        this.syncMob(o, now);
+        this.room.notifyNear(o.state.map, o.state.x, o.state.y, "healed", { id: o.id, amount: Math.round(amount) });
+      }
+      this.actMob(m, "swing_heal");
+      return;
+    }
+    if (a.shape === "bolt" && a.bolt) {
+      this.mobLaunch(m, a, w.aim);
+      this.actMob(m, "swing_bolt");
+      return;
+    }
+    if (a.shape === "line" && a.dash) {
+      b.dash = { dir: w.aim, left: a.reach, speed: Math.max(220, a.reach / 0.3), hit: new Set(), attack: a };
+      this.actMob(m, "dash");
+      return;
+    }
+    for (const [sid, t] of this.players) {
+      const tp = this.player(sid);
+      if (!tp || !this.fightable(sid, tp, m)) continue;
+      const inside = a.shape === "line" ? inLine(m.state, w.aim, tp, a.reach, a.arc / 2 + 4) : inArc(m.state, w.aim, tp, a.reach + 4, a.shape === "circle" ? 360 : a.arc);
+      if (inside) this.hurtPlayer(sid, t, tp, damage, a.type, { mob: m }, now, roll());
+    }
+    this.actMob(m, `swing_${a.shape}`);
+  }
+
+  /** A charge: the monster rushes along the marked line, hurting whoever it runs into. */
+  private updateDash(m: MobFighter, now: number, dt: number) {
+    const b = m.brain!;
+    const d = b.dash!;
+    const step = Math.min(d.left, d.speed * dt);
+    const grid = this.room.maps[m.state.map]?.grid;
+    const next = slide(m.state, d.dir.x * step, d.dir.y * step, grid);
+    const moved = Math.hypot(next.x - m.state.x, next.y - m.state.y);
+    if (!this.monsterMayStand(m, next)) d.left = 0;
+    else {
+      m.state.x = next.x;
+      m.state.y = next.y;
+      d.left -= step;
+    }
+    for (const [sid, t] of this.players) {
+      if (d.hit.has(sid)) continue;
+      const tp = this.player(sid);
+      if (!tp || !this.fightable(sid, tp, m)) continue;
+      if (Math.hypot(tp.x - m.state.x, tp.y - m.state.y) > (m.def?.size ?? 8) + 6) continue;
+      d.hit.add(sid);
+      const status = d.attack.status && this.random() < (d.attack.statusChance ?? 1) ? d.attack.status : null;
+      this.hurtPlayer(sid, t, tp, d.attack.damage * b.mult, d.attack.type, { mob: m }, now, status);
+    }
+    if (d.left <= 0 || moved < step * 0.3) {
+      b.dash = null;
+      this.actMob(m, "swing_line");
+    }
+  }
+
+  private mobLaunch(m: MobFighter, a: MonsterAttack, aim: Vec) {
+    const spec = a.bolt!;
+    const move = this.boltMove(a);
+    const count = spec.count ?? 1;
+    const spread = ((spec.spread ?? 0) * Math.PI) / 180;
+    const base = Math.atan2(aim.y, aim.x);
+    for (let i = 0; i < count; i++) {
+      const ang = count === 1 ? base : base - spread / 2 + (spread * i) / (count - 1);
+      const dir = { x: Math.cos(ang), y: Math.sin(ang) };
+      const id = this.nextProjectile++;
+      const pr: Projectile = { id, owner: m.id, map: m.state.map, x: m.state.x + dir.x * 8, y: m.state.y - 6 + dir.y * 8, dir, left: a.reach, move, special: false, hit: new Set(), fromMob: m };
+      this.projectiles.set(id, pr);
+      this.room.notifyNear(pr.map, pr.x, pr.y, "shot", { id, by: m.id, x: pr.x, y: pr.y, dx: dir.x, dy: dir.y, speed: spec.speed, range: a.reach, look: spec.look });
+    }
+  }
+
+  private readonly boltMoves = new Map<MonsterAttack, Move>();
+  /** A monster's throw or spell as a flying move (so it shares the arrow code). */
+  private boltMove(a: MonsterAttack): Move {
+    let mv = this.boltMoves.get(a);
+    if (!mv) {
+      mv = {
+        id: a.id, name: a.id, kind: "projectile", windupMs: a.windupMs, recoverMs: a.recoverMs, stamina: 0, damage: a.damage, type: a.type,
+        reach: 0, arc: 0, status: a.status, statusChance: a.statusChance, icon: "",
+        projectile: { look: a.bolt!.look, speed: a.bolt!.speed, range: a.reach, radius: a.bolt!.radius },
+      };
+      this.boltMoves.set(a, mv);
+    }
+    return mv;
+  }
+
+  private startReturn(m: MobFighter) {
+    const b = m.brain!;
+    this.cancelWindup(m);
+    b.mode = "return";
+    b.target = null;
+    b.threat.clear();
+    b.accounts.clear();
+    b.stuck = 0;
+    this.actMob(m, "");
+  }
+
+  /** Walk home, mending as it goes; it ignores everyone until it's back. */
+  private goHome(m: MobFighter, now: number, dt: number) {
+    const b = m.brain!;
+    m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.25 * dt);
+    m.statuses = [];
+    const d = Math.hypot(m.home.x - m.state.x, m.home.y - m.state.y);
+    this.walkMob(m, m.home, m.def!.chaseSpeed, now, dt);
+    // Stuck behind trees for too long: it slips back home through the undergrowth.
+    if (b.stuck > 2.5) {
+      m.state.x = m.home.x;
+      m.state.y = m.home.y;
+    }
+    if (d < 4 || b.stuck > 2.5) {
+      m.hp = m.maxHp;
+      b.stuck = 0;
+      b.phase2 = false;
+      if (m.def!.ambush) {
+        b.mode = "hidden";
+        this.hiddenMobs.add(m.state);
+        this.actMob(m, "hide");
+      } else b.mode = "idle";
+    }
+  }
+
+  /** Monsters stay out of town (they won't follow you to safety there). */
+  private monsterMayStand(m: MobFighter, at: Vec): boolean {
+    const map = this.room.maps[m.state.map];
+    return !map || !MONSTER_FREE_ZONES.has(zoneAt(map, at.x, at.y)?.name ?? "");
+  }
+
+  /** Step toward `to`, sliding along walls and side-stepping when stuck. Returns px moved. */
+  private walkMob(m: MobFighter, to: Vec, speed: number, now: number, dt: number): number {
+    const b = m.brain!;
+    const dist = Math.hypot(to.x - m.state.x, to.y - m.state.y);
+    if (dist < 0.5) return 0;
+    const grid0 = this.room.maps[m.state.map]?.grid;
+    // Trees in the way: find a route around them (re-planned now and then as the target moves).
+    if (grid0 && (lineBlocked(grid0, m.state, to) || b.stuck > 0.4)) {
+      const stale = !b.path || !b.pathGoal || Math.hypot(b.pathGoal.x - to.x, b.pathGoal.y - to.y) > 16;
+      if (stale && now - b.pathAt > 600) {
+        b.pathAt = now;
+        b.pathGoal = { ...to };
+        b.path = findPath(grid0, m.state, to, 1200);
+        if (!b.path.length) b.path = null;
+      }
+    } else if (b.stuck <= 0.4) b.path = null;
+    let goal = to;
+    if (b.path) {
+      while (b.path.length && Math.hypot(b.path[0]!.x - m.state.x, b.path[0]!.y - m.state.y) < 4) b.path.shift();
+      if (b.path.length) goal = b.path[0]!;
+      else b.path = null;
+    }
+    let dir = aimDirection({ x: goal.x - m.state.x, y: goal.y - m.state.y });
+    if (b.side && now < b.sideUntil) dir = aimDirection({ x: dir.x * 0.3 + b.side.x, y: dir.y * 0.3 + b.side.y });
+    const step = Math.min(dist, speed * dt);
+    const grid = this.room.maps[m.state.map]?.grid;
+    const next = slide(m.state, dir.x * step, dir.y * step, grid);
+    if (!this.monsterMayStand(m, next)) return 0;
+    const moved = Math.hypot(next.x - m.state.x, next.y - m.state.y);
+    m.state.x = next.x;
+    m.state.y = next.y;
+    if (moved < step * 0.3) {
+      b.stuck += dt;
+      if (now >= b.sideUntil) {
+        const sign = this.random() < 0.5 ? 1 : -1;
+        b.side = { x: -dir.y * sign, y: dir.x * sign };
+        b.sideUntil = now + 700;
+      }
+    } else if (now >= b.sideUntil) b.stuck = Math.max(0, b.stuck - dt);
+    if (moved > 0.1 && b.mode !== "windup") this.faceMob(m, dir);
+    return moved;
+  }
+
+  private faceMob(m: MobFighter, dir: Vec) {
+    const d = aimDirection(dir, this.mobFacing(m));
+    m.state.faceX = toHundredths(d.x);
+    m.state.faceY = toHundredths(d.y);
+  }
+
+  private mobFacing(m: MobFighter): Vec {
+    return aimDirection({ x: m.state.faceX / 100, y: m.state.faceY / 100 });
+  }
+
+  private hurtMonster(m: MobFighter, base: number, type: DamageType, by: PlayerFighter, now: number, status: StatusName | null, bySid: string, move?: Move) {
+    const b = m.brain!;
+    const def = m.def!;
+    if (b.mode === "dead" || b.mode === "hidden") return;
+    // Walking home after giving up: it shrugs everything off (no luring it away and back).
+    if (b.mode === "return") {
+      this.room.notifyNear(m.state.map, m.state.x, m.state.y, "evade", { id: m.id });
+      return;
+    }
+    if (move) this.trainOnHit(bySid, by, move, false);
+    const amount = computeDamage(base, { type, resist: m.resist, weakened: this.has(by, "weakened", now), weatherFire: this.room.weatherFire(m.state.map) });
+    m.hp = Math.max(0, m.hp - amount);
+    m.lastHitAt = now;
+    if (type === "fire") b.noRegenUntil = now + FIRE_STOPS_REGEN_MS;
+    if (status) addStatus(m.statuses, status, now);
+    b.threat.set(bySid, (b.threat.get(bySid) ?? 0) + amount);
+    const acc = this.room.account(bySid);
+    if (acc) b.accounts.set(bySid, acc.id);
+    this.room.notifyNear(m.state.map, m.state.x, m.state.y, "hit", { id: m.id, mob: true, amount, type, status, by: bySid });
+    // Interrupt a heal by hitting the caster (the shaman's weakness).
+    if (b.mode === "windup" && b.attack?.shape === "heal") {
+      this.cancelWindup(m);
+      b.attack = null;
+      b.mode = "recover";
+      b.until = now + 700;
+      this.actMob(m, "interrupted");
+      this.room.notifyNear(m.state.map, m.state.x, m.state.y, "interrupted", { id: m.id });
+    }
+    if (status === "stun" && m.windup) {
+      this.cancelWindup(m);
+      b.mode = "chase";
+    }
+    if (m.hp <= 0) return this.die(m, now);
+    if (b.mode === "idle" || !b.target) this.aggro(m, bySid, now);
+    // The boss's second phase.
+    if (def.phase2Below && !b.phase2 && m.hp < m.maxHp * def.phase2Below) {
+      b.phase2 = true;
+      this.cancelWindup(m);
+      b.mode = "recover";
+      b.until = now + 1200;
+      this.actMob(m, "roar");
+      this.room.notifyNear(m.state.map, m.state.x, m.state.y, "phase", { id: m.id, text: `${def.name} blazes with moonlight!` });
+    }
+    this.syncMob(m, now);
+  }
+
+  /** It falls: loot for whoever did the most damage, then it fades and another comes later. */
+  private die(m: MobFighter, now: number) {
+    const b = m.brain!;
+    const def = m.def!;
+    if (b.mode === "dead") return;
+    this.cancelWindup(m);
+    b.mode = "dead";
+    b.dash = null;
+    b.diedAt = now;
+    m.hp = 0;
+    m.statuses = [];
+    this.actMob(m, "die");
+    this.syncMob(m, now);
+    b.area.alive.delete(m.id);
+    if (b.area.def.when === "always" || (b.area.def.when === "night") === this.night(now)) {
+      b.area.waits.push(now + b.area.def.respawnMs / Math.max(0.25, spawnRate()));
+    }
+    let top: string | null = null;
+    for (const [sid, dmg] of b.threat) if (!top || dmg > (b.threat.get(top) ?? 0)) top = sid;
+    const accountId = top ? b.accounts.get(top) : undefined;
+    if (!top || !accountId) return;
+    const coins = def.coins[0] + Math.floor(this.random() * (def.coins[1] - def.coins[0] + 1));
+    const items = def.drops.filter((d) => this.random() < d.chance).map((d) => d.item);
+    const f = this.players.get(top);
+    if (f && def.huntingXp) this.practise(top, f, "hunting", def.huntingXp, false);
+    if (items.length) this.room.onLoot?.(top, accountId, items);
+    const sid = top;
+    void (async () => {
+      const after = coins > 0 ? await getAccountStore().reward(accountId, coins, `loot:${def.kind}`) : null;
+      const client = this.room.client(sid);
+      if (!client) return;
+      client.send("loot", { id: m.id, name: def.name, coins: after !== null ? coins : 0, items });
+      if (after !== null) await this.room.sendWallet(client);
+    })();
+  }
+
   // ---------- helpers ----------
   private player(sid: string): PlayerState | undefined {
     return this.room.state.players.get(sid);
@@ -984,7 +1666,9 @@ export class Combat {
       const def = STATUS_DEFS[s.name];
       if (!def.dps) continue;
       const fire = def.dotType === "fire" ? this.room.weatherFire(map) : 1;
-      f.hp = Math.max(p ? 0 : 1, f.hp - def.dps * s.stacks * fire * dt);
+      const monster = (f as MobFighter).brain;
+      f.hp = Math.max(p || monster ? 0 : 1, f.hp - def.dps * s.stacks * fire * dt);
+      if (monster && def.dotType === "fire") monster.noRegenUntil = now + FIRE_STOPS_REGEN_MS;
       f.lastHitAt = now; // still in combat: no healing while it burns or bleeds
     }
     if (p && f.hp <= 0 && !(f as PlayerFighter).downedUntil) this.down(f.id, f as PlayerFighter, p, now);
@@ -1032,10 +1716,35 @@ export class Combat {
     m.state.statuses = this.statusText(m, now);
   }
 
+  /** For tests: a mob's server-side numbers. */
+  debugMob(id: string) {
+    return this.mobs.get(id);
+  }
+
   /** For tests: the server-side numbers of a player. */
   debugPlayer(sid: string) {
     return this.players.get(sid);
   }
+}
+
+/** Is there a wall or tree tile between a and b (checked every few px)? */
+function lineBlocked(grid: GameMap["grid"], a: Vec, b: Vec): boolean {
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  const steps = Math.ceil(d / 6);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    if (isBlockedTile(grid, Math.floor((a.x + (b.x - a.x) * t) / grid.tile), Math.floor((a.y + (b.y - a.y) * t) / grid.tile))) return true;
+  }
+  return false;
+}
+
+/** Is `p` inside the strip `length` long and `halfWidth` either side, starting at `from` along `dir`? */
+function inLine(from: Vec, dir: Vec, p: Vec, length: number, halfWidth: number): boolean {
+  const dx = p.x - from.x;
+  const dy = p.y - from.y;
+  const along = dx * dir.x + dy * dir.y;
+  if (along < -4 || along > length + 4) return false;
+  return Math.abs(dx * dir.y - dy * dir.x) <= halfWidth;
 }
 
 /** Move by (dx, dy) with wall sliding (each axis on its own), like walking. */

@@ -352,7 +352,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     };
     this.state.players.forEach((p) => apply(p, p === me || sees(p)));
     this.state.npcs.forEach((n) => apply(n, sees(n)));
-    this.state.mobs.forEach((m) => apply(m, sees(m)));
+    this.state.mobs.forEach((m) => apply(m, sees(m) && (this.combat?.mobVisible(m) ?? true)));
   }
 
   /** The room is closing (server restart): save what changed. */

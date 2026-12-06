@@ -59,6 +59,8 @@ export interface AccountStore {
   economyLog(accountId: string): Promise<EconomyEntry[]>;
   /** Pay coins for something (a song, a drink...). Never goes below zero. */
   spend(accountId: string, amount: number, reason: string): Promise<CoinResult>;
+  /** The world pays you (monster loot, wages...): a whole number 1..10,000. Returns the new purse or null. */
+  reward(accountId: string, amount: number, reason: string): Promise<number | null>;
   /**
    * Falling in a dangerous place: lose `share` (0..1) of carried coins (never the chest).
    * If `killerId` is given (lawless PvP) they receive it. Returns the amount lost.
@@ -69,6 +71,9 @@ export interface AccountStore {
   saveSkills(accountId: string, xp: Record<string, number>): Promise<void>;
   setTitle(accountId: string, title: string): Promise<void>;
 }
+
+/** The most the world pays in one go (anything bigger is a bug, refused). */
+export const MAX_REWARD = 10_000;
 
 const toWallet = (a: Account): Wallet => ({
   coins: a.coins,
@@ -169,6 +174,18 @@ export class SqlAccountStore implements AccountStore {
       await tx.update(accounts).set({ coins }).where(eq(accounts.id, accountId));
       await tx.insert(economyLog).values({ accountId, coinsDelta: -amount, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason });
       return "ok";
+    });
+  }
+
+  async reward(accountId: string, amount: number, reason: string): Promise<number | null> {
+    if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_REWARD) return null;
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      if (!a) return null;
+      const coins = a.coins + amount;
+      await tx.update(accounts).set({ coins }).where(eq(accounts.id, accountId));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: amount, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason });
+      return coins;
     });
   }
 
@@ -379,6 +396,15 @@ export class MemoryAccountStore implements AccountStore {
     a.coins -= amount;
     this.addLog(a, -amount, 0, reason);
     return "ok";
+  }
+
+  async reward(accountId: string, amount: number, reason: string) {
+    if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_REWARD) return null;
+    const a = this.accounts.get(accountId);
+    if (!a) return null;
+    a.coins += amount;
+    this.addLog(a, amount, 0, reason);
+    return a.coins;
   }
 
   async deathLoss(victimId: string, share: number, killerId: string | null) {

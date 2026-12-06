@@ -190,7 +190,42 @@ export class CombatUi {
     if (!any) clearInterval(this.cooldownTimer);
   }
 
-  private toast(text: string) {
+  /** A big line across the screen (a boss changing phase). */
+  announce(text: string) {
+    const t = el("div", "combat-announce");
+    t.textContent = text;
+    this.root.append(t);
+    setTimeout(() => {
+      t.classList.add("leaving");
+      setTimeout(() => t.remove(), 600);
+    }, 3000);
+  }
+
+  private boss: HTMLElement | null = null;
+  /** A boss's health bar along the top while you're near it (null hides it). */
+  setBoss(b: { name: string; hp: number; maxHp: number } | null) {
+    if (!b) {
+      if (this.boss && !this.boss.classList.contains("leaving")) {
+        const old = this.boss;
+        old.classList.add("leaving");
+        setTimeout(() => old.remove(), 400);
+        this.boss = null;
+      }
+      return;
+    }
+    if (!this.boss) {
+      this.boss = el("div", "boss-bar");
+      this.boss.innerHTML = `<span class="name"></span><div class="track" role="meter"><div class="fill"></div><div class="half" title="Half health: it grows angrier"></div></div>`;
+      this.root.append(this.boss);
+    }
+    const name = this.boss.querySelector<HTMLElement>(".name")!;
+    if (name.textContent !== b.name) name.textContent = b.name;
+    const pct = Math.max(0, Math.min(100, (b.hp / Math.max(1, b.maxHp)) * 100));
+    this.boss.querySelector<HTMLElement>(".fill")!.style.width = `${pct}%`;
+    this.boss.querySelector(".track")!.setAttribute("aria-valuenow", String(Math.round(pct)));
+  }
+
+  toast(text: string) {
     const t = el("div", "combat-toast");
     t.textContent = text;
     this.root.append(t);

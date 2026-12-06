@@ -1,0 +1,246 @@
+/**
+ * Monsters of the first region (GAME_SPEC §5, task 2.6). SERVER ONLY: stats, attacks,
+ * drop tables and spawn tables never reach the client — it only sees a monster's kind,
+ * name, health and the red warning marker of an attack that is about to land.
+ *
+ * Every monster has clear telegraphs (a wind-up with a marker on the ground) and a
+ * counter-play: roll out of the marker, block or parry, interrupt a heal, burn a troll.
+ */
+import type { DamageType, Resistances, StatusName } from "@talesreach/shared";
+
+export type MonsterKind =
+  | "field_rat"
+  | "wild_boar"
+  | "grey_wolf"
+  | "goblin_scout"
+  | "goblin_shaman"
+  | "bog_lurker"
+  | "forest_troll"
+  | "ghoul"
+  | "bandit"
+  | "hollow_stag";
+
+export interface MonsterAttack {
+  id: string;
+  /**
+   * cone: a swipe in front; circle: all around; line: a straight strip (with `dash` the
+   * monster charges along it); bolt: something thrown or cast that flies; heal: mends
+   * itself and friends nearby (interrupt it by hitting the caster).
+   */
+  shape: "cone" | "circle" | "line" | "bolt" | "heal";
+  /** Length / radius in px. */
+  reach: number;
+  /** Cone: degrees. Line: width in px. */
+  arc: number;
+  windupMs: number;
+  recoverMs: number;
+  damage: number;
+  type: DamageType;
+  status?: StatusName;
+  statusChance?: number;
+  /** Used when the target is between these distances (px). */
+  range: [number, number];
+  cooldownMs: number;
+  /** Line attacks: the monster rushes along the line. */
+  dash?: boolean;
+  bolt?: { look: "spear" | "firebolt" | "wisp" | "dagger"; speed: number; radius: number; count?: number; spread?: number };
+  /** Heal: how much it mends. */
+  heal?: number;
+  /** How often it is picked compared with the others (default 1). */
+  weight?: number;
+  /** Only in the second phase of a boss fight. */
+  phase2?: boolean;
+}
+
+export interface MonsterDef {
+  kind: MonsterKind;
+  name: string;
+  /** 1–5, how dangerous (GAME_SPEC §5). */
+  danger: number;
+  hp: number;
+  /** Walking about / chasing (px per second; a player walks at 96). */
+  speed: number;
+  chaseSpeed: number;
+  /** Notices players this close (px). */
+  aggro: number;
+  /** Gives up and goes home this far from home (px). */
+  leash: number;
+  /** How far from home it ambles about when idle (px). */
+  wander: number;
+  /** How big its body is (px): reach of hits against it. */
+  size: number;
+  resist: Resistances;
+  attacks: MonsterAttack[];
+  /** Grazers only fight back once hurt. */
+  passive?: boolean;
+  /** Pack hunters: when one notices you, the others of its pack join in. */
+  pack?: boolean;
+  /** Ambushers hide (invisible) until a player comes this close. */
+  ambush?: number;
+  /** Health mended per second; stopped for a while by fire. */
+  regen?: number;
+  /** Runs away below this share of health. */
+  fleeBelow?: number;
+  /** Boss: second phase below this share of health (faster, new attacks). */
+  phase2Below?: number;
+  /** Practice for the Hunting skill when it falls (beasts only). */
+  huntingXp?: number;
+  coins: [number, number];
+  /** Items it can drop (they go into your bags once inventory exists, task 2.7). */
+  drops: { item: string; chance: number }[];
+}
+
+const bite = (damage: number, extra: Partial<MonsterAttack> = {}): MonsterAttack => ({
+  id: "bite", shape: "cone", reach: 22, arc: 90, windupMs: 450, recoverMs: 500, damage, type: "pierce", range: [0, 24], cooldownMs: 0, ...extra,
+});
+
+export const MONSTERS: Record<MonsterKind, MonsterDef> = {
+  field_rat: {
+    kind: "field_rat", name: "Field rat", danger: 1, hp: 22, speed: 40, chaseSpeed: 78, aggro: 70, leash: 260, wander: 48, size: 6,
+    // Weak to anything (GAME_SPEC: "any"): small and soft.
+    resist: { slash: 1.25, pierce: 1.25, blunt: 1.25, fire: 1.25 }, attacks: [bite(4, { windupMs: 380, reach: 18, range: [0, 20] })],
+    fleeBelow: 0.3, huntingXp: 1, coins: [0, 2], drops: [{ item: "hide_scraps", chance: 0.5 }],
+  },
+  wild_boar: {
+    kind: "wild_boar", name: "Wild boar", danger: 1, hp: 70, speed: 26, chaseSpeed: 70, aggro: 0, leash: 300, wander: 64, size: 9,
+    resist: { pierce: 1.4, blunt: 0.85 }, passive: true, huntingXp: 3,
+    attacks: [
+      { id: "charge", shape: "line", reach: 90, arc: 16, windupMs: 900, recoverMs: 900, damage: 14, type: "blunt", status: "stun", range: [30, 90], cooldownMs: 3500, dash: true, weight: 2 },
+      { id: "gore", shape: "cone", reach: 24, arc: 100, windupMs: 550, recoverMs: 600, damage: 9, type: "pierce", range: [0, 26], cooldownMs: 0 },
+    ],
+    coins: [0, 3], drops: [{ item: "raw_meat", chance: 0.9 }, { item: "boar_tusk", chance: 0.4 }, { item: "leather", chance: 0.6 }],
+  },
+  grey_wolf: {
+    kind: "grey_wolf", name: "Grey wolf", danger: 2, hp: 55, speed: 36, chaseSpeed: 92, aggro: 110, leash: 360, wander: 80, size: 8,
+    resist: { fire: 1.5, frost: 0.8 }, pack: true, huntingXp: 3,
+    attacks: [
+      bite(8, { status: "bleed", statusChance: 0.4 }),
+      { id: "pounce", shape: "line", reach: 64, arc: 14, windupMs: 700, recoverMs: 700, damage: 10, type: "pierce", range: [32, 64], cooldownMs: 5000, dash: true },
+    ],
+    coins: [0, 2], drops: [{ item: "wolf_pelt", chance: 0.7 }, { item: "wolf_fang", chance: 0.35 }, { item: "raw_meat", chance: 0.5 }],
+  },
+  goblin_scout: {
+    kind: "goblin_scout", name: "Goblin scout", danger: 2, hp: 48, speed: 34, chaseSpeed: 84, aggro: 130, leash: 340, wander: 40, size: 7,
+    resist: { blunt: 1.4, pierce: 0.9 }, ambush: 70,
+    attacks: [
+      { id: "stab", shape: "cone", reach: 22, arc: 80, windupMs: 420, recoverMs: 500, damage: 7, type: "pierce", range: [0, 24], cooldownMs: 0 },
+      { id: "spear", shape: "bolt", reach: 150, arc: 10, windupMs: 750, recoverMs: 650, damage: 9, type: "pierce", range: [40, 150], cooldownMs: 3000, bolt: { look: "spear", speed: 230, radius: 7 } },
+    ],
+    coins: [3, 9], drops: [{ item: "scrap_metal", chance: 0.5 }],
+  },
+  goblin_shaman: {
+    kind: "goblin_shaman", name: "Goblin shaman", danger: 3, hp: 60, speed: 30, chaseSpeed: 62, aggro: 140, leash: 260, wander: 32, size: 7,
+    resist: { blunt: 1.2, fire: 0.7 },
+    attacks: [
+      { id: "firebolt", shape: "bolt", reach: 140, arc: 10, windupMs: 800, recoverMs: 700, damage: 10, type: "fire", status: "burn", statusChance: 0.5, range: [0, 140], cooldownMs: 1500, bolt: { look: "firebolt", speed: 180, radius: 8 }, weight: 2 },
+      { id: "mend", shape: "heal", reach: 90, arc: 360, windupMs: 1600, recoverMs: 600, damage: 0, type: "holy", heal: 30, range: [0, 200], cooldownMs: 9000, weight: 3 },
+    ],
+    coins: [5, 14], drops: [{ item: "herbs", chance: 0.7 }, { item: "goblin_totem", chance: 0.15 }],
+  },
+  bog_lurker: {
+    kind: "bog_lurker", name: "Bog lurker", danger: 3, hp: 90, speed: 22, chaseSpeed: 64, aggro: 90, leash: 220, wander: 24, size: 9,
+    resist: { fire: 1.6, frost: 1.2, poison: 0, slash: 0.9 }, ambush: 50,
+    attacks: [
+      { id: "lunge", shape: "line", reach: 52, arc: 18, windupMs: 650, recoverMs: 800, damage: 12, type: "poison", status: "poison", range: [0, 52], cooldownMs: 2500, dash: true },
+      { id: "spit", shape: "circle", reach: 34, arc: 360, windupMs: 1000, recoverMs: 800, damage: 9, type: "poison", status: "poison", range: [0, 30], cooldownMs: 6000 },
+    ],
+    coins: [2, 8], drops: [{ item: "venom_sac", chance: 0.5 }, { item: "bog_moss", chance: 0.8 }],
+  },
+  forest_troll: {
+    kind: "forest_troll", name: "Forest troll", danger: 4, hp: 320, speed: 22, chaseSpeed: 58, aggro: 120, leash: 300, wander: 40, size: 13,
+    resist: { fire: 1.5, blunt: 0.8, slash: 0.9 }, regen: 6, huntingXp: 6,
+    attacks: [
+      { id: "slam", shape: "circle", reach: 42, arc: 360, windupMs: 1300, recoverMs: 1100, damage: 24, type: "blunt", status: "stun", range: [0, 40], cooldownMs: 5000 },
+      { id: "sweep", shape: "cone", reach: 38, arc: 140, windupMs: 950, recoverMs: 900, damage: 16, type: "blunt", range: [0, 36], cooldownMs: 0, weight: 2 },
+      { id: "boulder", shape: "bolt", reach: 160, arc: 12, windupMs: 1200, recoverMs: 1000, damage: 18, type: "blunt", status: "stun", range: [60, 160], cooldownMs: 7000, bolt: { look: "spear", speed: 150, radius: 10 } },
+    ],
+    coins: [20, 45], drops: [{ item: "troll_hide", chance: 0.8 }, { item: "troll_club", chance: 0.05 }],
+  },
+  ghoul: {
+    kind: "ghoul", name: "Ghoul", danger: 3, hp: 50, speed: 30, chaseSpeed: 74, aggro: 120, leash: 260, wander: 36, size: 7,
+    resist: { holy: 2, fire: 1.5, poison: 0, frost: 0.6 }, pack: true,
+    attacks: [
+      { id: "claw", shape: "cone", reach: 22, arc: 110, windupMs: 500, recoverMs: 550, damage: 9, type: "slash", status: "weakened", statusChance: 0.3, range: [0, 24], cooldownMs: 0 },
+      { id: "shriek", shape: "circle", reach: 46, arc: 360, windupMs: 1100, recoverMs: 900, damage: 6, type: "frost", status: "chill", range: [0, 40], cooldownMs: 8000 },
+    ],
+    coins: [1, 6], drops: [{ item: "bone_dust", chance: 0.7 }, { item: "grave_ring", chance: 0.06 }],
+  },
+  bandit: {
+    kind: "bandit", name: "Bandit", danger: 3, hp: 80, speed: 34, chaseSpeed: 86, aggro: 130, leash: 300, wander: 40, size: 7,
+    // Leather jerkins: arrows go through.
+    resist: { pierce: 1.2 }, pack: true, fleeBelow: 0.2,
+    attacks: [
+      { id: "slash", shape: "cone", reach: 26, arc: 110, windupMs: 450, recoverMs: 500, damage: 9, type: "slash", status: "bleed", statusChance: 0.3, range: [0, 26], cooldownMs: 0, weight: 2 },
+      { id: "knife", shape: "bolt", reach: 130, arc: 10, windupMs: 650, recoverMs: 600, damage: 8, type: "pierce", range: [50, 130], cooldownMs: 4000, bolt: { look: "dagger", speed: 260, radius: 7 } },
+      { id: "kick", shape: "cone", reach: 22, arc: 70, windupMs: 600, recoverMs: 700, damage: 6, type: "blunt", status: "stun", range: [0, 22], cooldownMs: 7000 },
+    ],
+    coins: [8, 25], drops: [{ item: "stolen_goods", chance: 0.4 }],
+  },
+  hollow_stag: {
+    kind: "hollow_stag", name: "The Hollow Stag", danger: 5, hp: 900, speed: 30, chaseSpeed: 76, aggro: 150, leash: 140, wander: 40, size: 15,
+    // A spirit beast: steel barely bites (silver weapons come with smithing); holy light and fire hurt it.
+    resist: { slash: 0.75, pierce: 0.75, blunt: 0.75, holy: 1.8, fire: 1.2, frost: 0.5, poison: 0 },
+    phase2Below: 0.5, huntingXp: 20,
+    attacks: [
+      { id: "antlers", shape: "cone", reach: 40, arc: 120, windupMs: 900, recoverMs: 800, damage: 18, type: "pierce", status: "bleed", range: [0, 38], cooldownMs: 0, weight: 2 },
+      { id: "charge", shape: "line", reach: 130, arc: 22, windupMs: 1100, recoverMs: 1100, damage: 24, type: "blunt", status: "stun", range: [40, 130], cooldownMs: 6000, dash: true, weight: 2 },
+      { id: "stomp", shape: "circle", reach: 52, arc: 360, windupMs: 1200, recoverMs: 1000, damage: 20, type: "frost", status: "chill", range: [0, 46], cooldownMs: 7000 },
+      { id: "wisps", shape: "bolt", reach: 160, arc: 60, windupMs: 1000, recoverMs: 900, damage: 10, type: "frost", status: "chill", statusChance: 0.5, range: [30, 160], cooldownMs: 8000, phase2: true, bolt: { look: "wisp", speed: 140, radius: 8, count: 5, spread: 70 } },
+      { id: "moonburst", shape: "circle", reach: 80, arc: 360, windupMs: 1700, recoverMs: 1300, damage: 28, type: "holy", status: "weakened", range: [0, 70], cooldownMs: 14_000, phase2: true },
+    ],
+    coins: [80, 160], drops: [{ item: "spirit_antler", chance: 1 }, { item: "moonsilver_shard", chance: 0.3 }],
+  },
+};
+
+/** When a spawn area is active. */
+export type SpawnTime = "always" | "night" | "day";
+
+export interface SpawnArea {
+  id: string;
+  kind: MonsterKind;
+  map: string;
+  /** Tiles (inclusive). */
+  area: { x0: number; y0: number; x1: number; y1: number };
+  count: number;
+  respawnMs: number;
+  when: SpawnTime;
+  /** Mixed gangs: some of the slots are this kind instead. */
+  mix?: { kind: MonsterKind; every: number };
+}
+
+/** Where monsters live in the Crossroads region (tiles of crossroads.tmj). */
+export const SPAWNS: SpawnArea[] = [
+  // Rats swarm the farm fields at night.
+  { id: "rats_fields", kind: "field_rat", map: "crossroads", area: { x0: 89, y0: 53, x1: 122, y1: 88 }, count: 8, respawnMs: 40_000, when: "night" },
+  // Boars graze along the forest edge.
+  { id: "boars_edge", kind: "wild_boar", map: "crossroads", area: { x0: 70, y0: 34, x1: 120, y1: 45 }, count: 4, respawnMs: 60_000, when: "always" },
+  { id: "boars_west", kind: "wild_boar", map: "crossroads", area: { x0: 6, y0: 40, x1: 40, y1: 52 }, count: 3, respawnMs: 60_000, when: "always" },
+  // A wolf pack in the forest.
+  { id: "wolves_west", kind: "grey_wolf", map: "crossroads", area: { x0: 40, y0: 22, x1: 58, y1: 34 }, count: 3, respawnMs: 90_000, when: "always" },
+  { id: "wolves_east", kind: "grey_wolf", map: "crossroads", area: { x0: 104, y0: 4, x1: 122, y1: 16 }, count: 4, respawnMs: 90_000, when: "always" },
+  // Goblin scouts hide by the forest road; the camp has shamans with them.
+  { id: "goblins_road", kind: "goblin_scout", map: "crossroads", area: { x0: 60, y0: 10, x1: 67, y1: 38 }, count: 3, respawnMs: 80_000, when: "always" },
+  { id: "goblin_camp", kind: "goblin_scout", map: "crossroads", area: { x0: 92, y0: 17, x1: 101, y1: 26 }, count: 5, respawnMs: 90_000, when: "always", mix: { kind: "goblin_shaman", every: 3 } },
+  // Bog lurkers lie in wait in the marsh.
+  { id: "lurkers", kind: "bog_lurker", map: "crossroads", area: { x0: 4, y0: 86, x1: 40, y1: 122 }, count: 6, respawnMs: 80_000, when: "always" },
+  // A troll in the deep forest.
+  { id: "troll", kind: "forest_troll", map: "crossroads", area: { x0: 70, y0: 4, x1: 86, y1: 12 }, count: 1, respawnMs: 240_000, when: "always" },
+  // Ghouls rise from the graveyard at night.
+  { id: "ghouls", kind: "ghoul", map: "crossroads", area: { x0: 30, y0: 58, x1: 39, y1: 67 }, count: 5, respawnMs: 45_000, when: "night" },
+  // Bandits at their hideout.
+  { id: "bandits", kind: "bandit", map: "crossroads", area: { x0: 13, y0: 62, x1: 22, y1: 69 }, count: 4, respawnMs: 120_000, when: "always" },
+  // The Hollow Stag walks the ancient grove at night.
+  { id: "stag", kind: "hollow_stag", map: "crossroads", area: { x0: 27, y0: 15, x1: 33, y1: 21 }, count: 1, respawnMs: 600_000, when: "night" },
+];
+
+/**
+ * Server-tunable spawn rate (GAME_SPEC §5): MONSTER_SPAWN_RATE=2 doubles how many
+ * monsters there are and halves the wait before they come back; 0 turns them off.
+ */
+export function spawnRate(): number {
+  const v = Number(process.env.MONSTER_SPAWN_RATE ?? "1");
+  return Number.isFinite(v) && v >= 0 ? Math.min(v, 4) : 1;
+}
+
+/** Full moon every 8th world day: the Hollow Stag is stronger under it. */
+export const isFullMoon = (day: number) => day % 8 === 0;

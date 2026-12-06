@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.5** is finished, tested (178 tests) and on `main`.
-**Next task: 2.6 (monsters + the Hollow Stag)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.6** is finished, tested (194 tests) and on `main`.
+**Next task: 2.7 (inventory, equipment, durability, items with unique IDs)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -84,6 +84,28 @@ the owner asked for work to continue past gates.
   lock + cooldown sweep (keys 1/2), weapon badge with skill level + XP bar under the health bar.
   Sounds for bows/fire reuse existing effects with pitch changes (polish pass: find real bow/fire
   sounds).
+- Monsters (from 2.6): **server-only** table `server/src/world/monsters.ts` (`MONSTERS`: stats, attacks,
+  resistances, behaviour flags, coins + drop tables; `SPAWNS`: spawn areas in tiles, counts, respawn
+  times, night/day; `MONSTER_SPAWN_RATE` env var 0–4 scales counts and respawn speed). The brains live in
+  `combat.ts` (section "monsters"): modes idle/hidden/chase/windup/recover/flee/return/dead; attacks are
+  cone/circle/line (with `dash` = charge)/bolt (monster projectiles reuse the arrow code, `fromMob`)/heal;
+  every attack is telegraphed via the `telegraph` fields (client draws red cones/circles/strips and a
+  green ring for heals). Pack hunters call their area-mates; grazers only fight when hurt; ambushers
+  (goblin scouts, bog lurkers) are left out of every client's StateView until they leap out
+  (`combat.mobVisible`); trolls regenerate unless fire/burn hit them in the last 6 s; shamans' heals are
+  interrupted by any hit; leashing: too far from home → walks back immune and heals; monsters never
+  enter the `town` zone; A* (`findPath`) when trees block the straight line. The Hollow Stag (grove,
+  nights only) has a second phase below 50% (faster, wisps + moonburst), ×1.5 HP and ×1.25 damage on
+  full-moon nights (every 8th world day). Death: whoever did the most damage gets coins through
+  `store.reward` (transaction + economy log, reason `loot:<kind>`) and Hunting practice for beasts;
+  item drops are rolled and handed to the `onLoot` hook — **2.7 must wire that hook into the new
+  inventory** (WorldRoom doesn't set it yet, so items are dropped on the floor for now). Map: new
+  clearings + dirt paths for an Old Barrow Graveyard (30–39 × 58–67), Goblin Camp (92–101 × 17–26),
+  Bandit Hideout (13–22 × 62–69, lawless) and a path to the Ancient Grove; props are map points
+  (`grave`, `tent_goblin`, `tent_bandit`, `campfire`, `totem`) drawn in code by
+  `client/src/monsterArt.ts`, which also draws all 10 monsters. Client animations: walk/trot cycle,
+  smoothed movement, lunges, charges with dust, slams with screen shake, emerge from hiding, death
+  topple/crumble/dissolve, boss bar + phase announcement, coin burst on loot.
 - Testing tip: when the app window isn't on screen the browser pane pauses the game loop; call
   `game.loop.sleep()` and step frames yourself with `game.step(now, delta)` from a timer — never both
   at once, or the doubled inputs trip the 30-messages-per-second kick (close code 4002).
@@ -140,7 +162,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.3 Combat core | done | stamina, combo, dodge, guard/parry, telegraphs, damage types, statuses, downed/revive, zone death rules, training yard |
 | 2.4 Weapons | done | sword+shield, bow, fire staff (+fists): combos, 8 specials unlocked by skill level, arrows/spells, weapon rack |
 | 2.5 Skill system | done | 31 skills saved per account, use-based levels, total cap, training cap, milestones + titles, skills panel, lowering |
-| 2.6–2.12 | not started | next: 2.6 monsters |
+| 2.6 Monsters | done | 10 monsters with behaviours, spawn areas, drops (coins now, items in 2.7), Hollow Stag boss with 2 phases, graveyard/goblin camp/bandit hideout |
+| 2.7–2.12 | not started | next: 2.7 inventory |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -175,3 +198,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.3 done — combat. Stamina bar (attacks, rolls and blocking spend it), a 3-punch combo (jab, cross, haymaker that stuns), roll with a moment of invulnerability, guard (hold) that softens frontal hits and a parry if you guard right before a hit lands. Enemies show red danger markers before they strike. 8 damage types and 6 status effects (bleed, burn, chill, stun, poison, weakened); fire is weaker in the rain. At 0 health you're knocked down for 30 s: a friend can help you up, or you wake at the inn (or your rented bed). Land is safe (town, farms: nothing lost), dangerous (wilds: drop 10% of carried coins) or lawless (Fenmarsh: players can fight, the winner takes 15%). Training yard east of the inn with 3 straw dummies and a sparring scarecrow. Phone buttons ⚔️💨🛡️, PC keys J/Space/Shift or click an enemy. Animations for everything: swings, lunges, rolls, shields, hit flashes, damage numbers, straw bursts, parry sparks, toppling dummies, stun stars, lying down. 150 tests (including abuse tests for every combat message).
 - 2026-12-06: 2.4 done — weapons. A weapon rack in the training yard lends a sword & shield, a hunting bow or a fire staff (or go back to fists). Each has its own combo (sword: slash, backslash, bleeding thrust; bow: arrows that fly and can miss; staff: firebolts that set foes burning, weaker in rain) and two special moves that unlock as its skill rises with use (level 5 and 15): Shield Bash, Whirlwind, Power Shot (pierces), Volley (5 arrows), Frost Nova, Fireball (bursts), Leg Sweep, Iron Fist. Special buttons show a lock until learned and a cooldown sweep after use. Skills level up with a golden "Bows 3!" and a jingle; straw targets teach only up to level 10. A shield blocks far better than bare hands. Animations: weapons drawn in hand, slashes, thrusts, spins, shield bash, bow draw, staff raise, glowing charge-ups, flying arrows/firebolts with ember trails, bursts and frost rings. 166 tests.
 - 2026-12-06: 2.5 done — the skill system. All 31 skills from the spec (combat, magic, survival, craft, land, social) go from 1 to 100 by use, each level needing a bit more practice; a total cap of 1,200 makes you specialise, and you can let a skill drop a level to make room. Skills are saved with your account. Milestones at 25/50/75/100 give titles like "Journeyman Archer" that you can show above your name (with a golden burst and fanfare when you earn one). Higher weapon skill hits harder (skill beats gear); blocking with a shield trains Shields and makes it block better. New 📜 Skills panel (L key) shows levels, progress bars, which special moves each skill unlocks, the total, and title choice. 178 tests.
+- 2026-12-06: 2.6 done — monsters. Ten kinds live around the Crossroads: field rats in the farms at night, wild boars on the forest edge (they only fight back when hurt, and charge), grey wolf packs, goblin scouts that hide by the forest road and jump out, a goblin camp with shamans who heal their friends (hit them to interrupt), bog lurkers hiding in the marsh, a troll in the deep forest that heals itself unless burned, ghouls rising from a new graveyard at night, bandits at a new hideout, and the Hollow Stag in the Ancient Grove at night — a boss with a health bar across the screen and a second, angrier phase. Every attack shows a red warning on the ground first. They walk around trees, give up and go home if you run far, and never enter town. Beating one gives the top fighter coins (logged) and Hunting practice. All drawn in code with walk, attack, charge, ambush and death animations. 194 tests.

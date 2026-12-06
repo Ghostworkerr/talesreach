@@ -56,7 +56,20 @@ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isWater(x, y)) m.sol
 // Roads and the market square (dirt), with proper edges.
 const isSquare = (x, y) => x >= 58 && x <= 70 && y >= 76 && y <= 84;
 const roadMask = (x, y) => ROAD_X.includes(x) || ROAD_Y.includes(y) || isSquare(x, y) || (x >= 51 && x <= 54 && y >= 63 && y <= 74);
-paintTerrain(m, (x, y) => roadMask(x, y) && !isWater(x, y), DIRT);
+// Monster places (task 2.6): clearings for a graveyard, a goblin camp and a bandit hideout,
+// and dirt paths through the forest to them and to the ancient grove.
+const CLEARINGS = {
+  graveyard: { x0: 30, y0: 58, x1: 39, y1: 67 },
+  goblins: { x0: 92, y0: 17, x1: 101, y1: 26 },
+  bandits: { x0: 13, y0: 62, x1: 22, y1: 69 },
+};
+const inClearing = (x, y) => Object.values(CLEARINGS).some((c) => x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1);
+const pathMask = (x, y) =>
+  ((y === 17 || y === 18) && x >= 36 && x <= 62) || // to the grove
+  ((y === 21 || y === 22) && x >= 65 && x <= 92) || // to the goblin camp
+  ((x === 17 || x === 18) && y >= 70 && y <= 73) || // to the bandit hideout
+  ((x === 34 || x === 35) && y >= 68 && y <= 73); // to the graveyard
+paintTerrain(m, (x, y) => (roadMask(x, y) || pathMask(x, y)) && !isWater(x, y), DIRT);
 
 // Farm fields (east): tilled dirt plots with crops, hedges between them.
 const FIELDS = [];
@@ -139,6 +152,7 @@ m.put("furniture", 66, 72, rpg(T.signpost), true);
 // ---- trees, forest, marsh plants ----
 function tree(x, y, kind) {
   if (m.isSolid(x, y) || m.isSolid(x, y - 1) || roadMask(x, y) || roadMask(x, y - 1) || inField(x, y)) return;
+  if (pathMask(x, y) || pathMask(x, y - 1) || pathMask(x, y + 1) || inClearing(x, y) || inClearing(x, y - 1)) return;
   if (m.get("walls", x, y - 1) || m.get("walls", x, y)) return;
   const [top, trunk] = kind === "pine" ? [T.pineTop, T.pineTrunk] : kind === "fruit" ? [T.fruitTop, T.fruitTrunk] : kind === "dead" ? [T.deadTop, T.deadTrunk] : [T.treeTop, T.treeTrunk];
   m.put("furniture", x, y, rpg(trunk), true);
@@ -194,6 +208,9 @@ m.zone("inn_door", "door", inn.x, inn.y, 2, 1, { to: "inn", spot: "inn_entry" })
 m.point("inn_front", "arrival", inn.x, inn.y + 2);
 // Areas: music, ambience and footsteps.
 m.zone("grove", "zone", GROVE.x - GROVE.r, GROVE.y - GROVE.r, GROVE.r * 2 + 1, GROVE.r * 2 + 1, { mood: "forest", ambience: "forest", surface: "grass", name: "Ancient Grove", danger: "dangerous" });
+m.zone("graveyard", "zone", 30, 58, 10, 10, { mood: "night", ambience: "forest", surface: "grass", name: "Old Barrow Graveyard", danger: "dangerous" });
+m.zone("goblin_camp", "zone", 92, 17, 10, 10, { mood: "forest", ambience: "forest", surface: "grass", name: "Goblin Camp", danger: "dangerous" });
+m.zone("bandit_hideout", "zone", 13, 62, 10, 8, { mood: "night", ambience: "forest", surface: "grass", name: "Bandit Hideout", danger: "lawless" });
 m.zone("forest", "zone", 0, 0, W, 40, { mood: "forest", ambience: "forest", surface: "grass", name: "Whisperwood", danger: "dangerous" });
 m.zone("marsh", "zone", 0, 83, 44, H - 83, { mood: "night", ambience: "forest", surface: "grass", name: "Fenmarsh Edge", danger: "lawless" });
 m.zone("farms", "zone", 86, 46, W - 86, 50, { mood: "day", ambience: "forest", surface: "grass", name: "Brightfield Farms", danger: "safe" });
@@ -209,6 +226,21 @@ m.point("sparring_1", "sparring", 70, 69);
 // A weapon rack (task 2.4): borrow a sword and shield, a bow or a fire staff (drawn by the game; solid).
 m.point("weapon_rack_1", "weapon_rack", 66, 64);
 m.solid(66, 64);
+// Monster places (task 2.6), drawn by the game: gravestones, tents, campfires, a goblin totem.
+// (Which monsters live where, how many and when is a secret kept on the server.)
+const prop = (name, type, x, y, solid = true) => {
+  m.point(name, type, x, y);
+  if (solid) m.solid(x, y);
+};
+let n = 0;
+for (let gy = 59; gy <= 65; gy += 3) for (let gx = 31; gx <= 38; gx += 2) if ((gx + gy) % 4 !== 0) prop(`grave_${++n}`, "grave", gx, gy);
+prop("goblin_tent_1", "tent_goblin", 94, 19);
+prop("goblin_tent_2", "tent_goblin", 99, 20);
+prop("goblin_fire", "campfire", 96, 23);
+prop("goblin_totem", "totem", 100, 24);
+prop("bandit_tent_1", "tent_bandit", 15, 63);
+prop("bandit_fire", "campfire", 18, 66);
+for (const [x, y] of [[21, 63], [21, 64], [14, 68]]) m.put("furniture", x, y, rpg(pick([T.barrel, T.crate, T.crate2])), true);
 
 writeMap(m, OUT, "The Crossroads");
 console.log(`wrote ${OUT} (${W}x${H}, ${m.objects.length} objects)`);

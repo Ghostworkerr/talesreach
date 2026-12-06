@@ -17,6 +17,7 @@ import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
 import { audio, type SfxName } from "./audio";
 import type { CombatUi } from "./ui/combatUi";
+import { drawCampfire, drawGrave, drawMonster, drawTent, drawTotem, monsterLook, type MonsterLook } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
 export interface FighterView {
@@ -74,6 +75,12 @@ interface MobAvatar {
   kind: string;
   root: Phaser.GameObjects.Container;
   body: Phaser.GameObjects.Container;
+  /** Real monsters: their look, the drawing (flipped to face), smoothed position and walk cycle. */
+  monster: MonsterLook | null;
+  art: Phaser.GameObjects.Graphics | null;
+  disp: Vec2;
+  walk: number;
+  leaving: boolean;
   hpBar: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   tele: Phaser.GameObjects.Graphics;
@@ -146,6 +153,47 @@ export class CombatView {
     room.onMessage("shot", (m: { id: number; by: string; x: number; y: number; dx: number; dy: number; speed: number; range: number; look: string }) => this.onShot(m));
     room.onMessage("shotEnd", (m: { id: number; x: number; y: number; burst: number }) => this.onShotEnd(m));
     room.onMessage("levelUp", (m: { id: string; name: string; level: number }) => this.onLevelUp(m));
+    // Monsters (task 2.6).
+    room.onMessage("ambush", (m: { id: string }) => {
+      this.floatText(m.id, "!", "#ff6a5a", 16);
+      audio.play("hitHeavy", { volume: 0.4, detune: -700 });
+    });
+    room.onMessage("aggro", (m: { id: string }) => {
+      const a = this.mobs.get(m.id);
+      const me = this.host.myPosition();
+      if (a && me && Math.hypot(a.state.x - me.x, a.state.y - me.y) < 160) this.floatText(m.id, "!", "#ffd84a", 13);
+    });
+    room.onMessage("healed", (m: { id: string; amount: number }) => {
+      const a = this.mobs.get(m.id);
+      if (!a) return;
+      this.damageNumber(a.root.x, a.root.y - (a.monster?.height ?? 16) - 4, m.amount, "#8fe38a", false);
+      this.sparkles(a.root.x, a.root.y - 8, 0x8fe38a, 10);
+    });
+    room.onMessage("evade", (m: { id: string }) => this.floatText(m.id, "Evade", "#c9d6e3", 9));
+    room.onMessage("interrupted", (m: { id: string }) => {
+      this.floatText(m.id, "Interrupted!", "#fff3c4", 11);
+      audio.play("parry", { volume: 0.5, detune: -300 });
+    });
+    room.onMessage("phase", (m: { id: string; text: string }) => {
+      const a = this.mobs.get(m.id);
+      this.ui.announce(m.text);
+      this.scene.cameras.main.flash(300, 200, 230, 255, false);
+      this.scene.cameras.main.shake(300, 0.006);
+      audio.play("thunderFar", { volume: 0.6 });
+      if (a) this.sparkles(a.root.x, a.root.y - 20, 0xbfefff, 30);
+    });
+    room.onMessage("mobGone", (m: { id: string }) => {
+      const a = this.mobs.get(m.id);
+      if (a) a.leaving = true;
+    });
+    room.onMessage("loot", (m: { id: string; name: string; coins: number }) => {
+      if (m.coins > 0) {
+        const me = this.host.myPosition();
+        if (me) this.coinBurst(me.x, me.y - 10, m.coins);
+        audio.play("coins", { volume: 0.6 });
+        this.ui.toast(`${m.name}: +${m.coins} coins`);
+      }
+    });
     room.onMessage("milestone", (m: { id: string; title: string }) => {
       this.floatText(m.id, `« ${m.title} »`, "#fff3c4", 12);
       const view = this.host.avatar(m.id);
@@ -286,10 +334,14 @@ export class CombatView {
     });
     for (const [id, a] of this.mobs) {
       if (seen.has(id)) continue;
-      a.root.destroy();
+      this.mobs.delete(id);
       a.tele.destroy();
       a.label.destroy();
-      this.mobs.delete(id);
+      if (a.monster && (a.leaving || a.action === "die")) {
+        // Slinks off at dawn / its body fades away.
+        if (a.leaving) this.sparkles(a.root.x, a.root.y - 6, a.monster.fade, 8);
+        this.scene.tweens.add({ targets: a.root, alpha: 0, duration: 400, onComplete: () => a.root.destroy() });
+      } else a.root.destroy();
     }
 
     const alive = new Set<string>();
@@ -333,24 +385,38 @@ export class CombatView {
     if (this.racksMap !== this.host.mapName()) this.drawRacks();
     for (const s of this.shots.values()) {
       s.trail -= deltaMs;
-      if (s.trail <= 0 && s.look !== "arrow") {
+      if (s.trail <= 0 && s.look !== "arrow" && s.look !== "spear" && s.look !== "dagger") {
         s.trail = 35;
-        const ember = this.scene.add.circle(s.obj.x, s.obj.y, s.look === "fireball" ? 2 : 1.3, 0xff8a2a, 0.7).setDepth(DEPTH_FX - 3);
+        const ember = this.scene.add.circle(s.obj.x, s.obj.y, s.look === "fireball" ? 2 : 1.3, s.look === "wisp" ? 0xbfefff : 0xff8a2a, 0.7).setDepth(DEPTH_FX - 3);
         this.scene.tweens.add({ targets: ember, alpha: 0, scale: 0.3, y: ember.y - 3, duration: 300, onComplete: () => ember.destroy() });
       }
     }
     const now = this.host.serverNow();
+    // Only the nearest monster shows its name (a swarm would bury you in labels).
+    let nearest: MobAvatar | null = null;
+    if (me) {
+      let best = 90;
+      for (const a of this.mobs.values()) {
+        const d = Math.hypot(a.state.x - me.x, a.state.y - me.y);
+        if (d < best && a.action !== "die") {
+          best = d;
+          nearest = a;
+        }
+      }
+    }
     for (const a of this.mobs.values()) {
-      a.root.setPosition(snap(a.state.x), snap(a.state.y)).setDepth(a.state.y);
-      a.label.setPosition(snap(a.state.x), snap(a.state.y - 30));
+      if (a.monster) this.moveMonster(a, deltaMs);
+      else a.root.setPosition(snap(a.state.x), snap(a.state.y)).setDepth(a.state.y);
+      a.label.setPosition(snap(a.root.x), snap(a.root.y - (a.monster ? a.monster.height + 10 : 30)));
       this.drawTelegraph(a, now);
       // Health bar: shows when hurt, fades after a while.
       a.barAlpha = Math.max(a.hp < a.maxHp ? 0.35 : 0, a.barAlpha - deltaMs / 2500);
       this.drawHpBar(a);
-      const near = me ? Math.hypot(a.state.x - me.x, a.state.y - me.y) < 90 : false;
+      const near = a === nearest;
       a.label.setAlpha(Phaser.Math.Linear(a.label.alpha, near ? 1 : 0, 0.15));
-      if (a.action === "stunned" || a.state.statuses.includes("stun")) this.stunStars(a, a.root.x, a.root.y - 26, deltaMs);
+      if (a.action === "stunned" || a.state.statuses.includes("stun")) this.stunStars(a, a.root.x, a.root.y - (a.monster ? a.monster.height + 4 : 26), deltaMs);
     }
+    this.updateBoss(me);
     for (const [id, fx] of this.fx) {
       const view = this.host.avatar(id);
       if (!view) continue;
@@ -427,7 +493,16 @@ export class CombatView {
 
   private onShot(m: { id: number; by: string; x: number; y: number; dx: number; dy: number; speed: number; range: number; look: string }) {
     const g = this.scene.add.graphics();
-    if (m.look === "arrow") {
+    if (m.look === "spear") {
+      g.lineStyle(1, 0x8a6a42, 1).lineBetween(-9, 0, 4, 0);
+      g.fillStyle(0xbfc6cc, 1).fillTriangle(4, -1.5, 4, 1.5, 7.5, 0);
+    } else if (m.look === "dagger") {
+      g.fillStyle(0xdfe6ee, 1).fillTriangle(-1, -1, -1, 1, 4, 0);
+      g.fillStyle(0x6e4a2c, 1).fillRect(-3, -0.8, 2, 1.6);
+    } else if (m.look === "wisp") {
+      g.fillStyle(0x9fd8ff, 0.35).fillCircle(0, 0, 4.5);
+      g.fillStyle(0xdff2ff, 1).fillCircle(0, 0, 2);
+    } else if (m.look === "arrow") {
       g.lineStyle(1, 0x8a5a2c, 1).lineBetween(-5, 0, 2, 0);
       g.fillStyle(0xdfe6ee, 1).fillTriangle(2, -1.3, 2, 1.3, 4.5, 0);
       g.fillStyle(0xf3e6c8, 1).fillTriangle(-5, 0, -7, -1.5, -6, 0).fillTriangle(-5, 0, -7, 1.5, -6, 0);
@@ -438,7 +513,9 @@ export class CombatView {
       g.fillStyle(0xfff3c4, 1).fillCircle(0, 0, r * 0.45);
     }
     const obj = this.scene.add.container(m.x, m.y - 6, [g]).setDepth(DEPTH_FX - 2).setRotation(Math.atan2(m.dy, m.dx));
-    if (m.look !== "arrow") this.scene.tweens.add({ targets: g, scale: 1.25, duration: 120, yoyo: true, repeat: -1 });
+    if (m.look === "dagger") this.scene.tweens.add({ targets: g, angle: 360, duration: 220, repeat: -1 });
+    else if (m.look !== "arrow" && m.look !== "spear") this.scene.tweens.add({ targets: g, scale: 1.25, duration: 120, yoyo: true, repeat: -1 });
+    if (this.mobs.has(m.by)) audio.play("swing", { volume: 0.35, detune: 400 });
     const tween = this.scene.tweens.add({
       targets: obj,
       x: m.x + m.dx * m.range,
@@ -457,7 +534,12 @@ export class CombatView {
     s.obj.destroy();
     const x = m.x;
     const y = m.y - 6;
-    if (s.look === "arrow") {
+    if (s.look === "wisp") {
+      this.sparkles(x, y, 0xbfefff, 6);
+      audio.play("parry", { volume: 0.25, detune: 1400 });
+      return;
+    }
+    if (s.look === "arrow" || s.look === "spear" || s.look === "dagger") {
       this.spark(x, y, 0xd9c7a0, 4);
       audio.play("thud", { volume: 0.3, detune: 500 });
       return;
@@ -508,7 +590,13 @@ export class CombatView {
     for (const r of this.racks) r.destroy();
     this.racks = [];
     this.racksMap = this.host.mapName();
+    let graves = 0;
     for (const pt of this.host.map().points) {
+      // Monster places (task 2.6).
+      if (pt.type === "grave") this.racks.push(drawGrave(this.scene, pt.x, pt.y + 6, graves++));
+      else if (pt.type === "tent_goblin" || pt.type === "tent_bandit") this.racks.push(drawTent(this.scene, pt.x, pt.y + 7, pt.type === "tent_goblin"));
+      else if (pt.type === "campfire") this.racks.push(drawCampfire(this.scene, pt.x, pt.y + 4));
+      else if (pt.type === "totem") this.racks.push(drawTotem(this.scene, pt.x, pt.y + 6));
       if (pt.type !== "weapon_rack") continue;
       const g = this.scene.add.graphics().setDepth(pt.y + 4);
       const x = pt.x;
@@ -541,11 +629,23 @@ export class CombatView {
     this.damageNumber(pos.x, pos.y - 20, m.amount, m.guarded ? "#c9d6e3" : meHurt ? "#ff8a7a" : colour, m.amount >= 12);
     if (m.mob) {
       const a = this.mobs.get(m.id);
-      if (a) {
-        this.scene.tweens.add({ targets: a.body, angle: (from && from.x > pos.x ? -1 : 1) * 14, duration: 70, yoyo: true, ease: "Quad.easeOut" });
-        this.straw(pos.x, pos.y - 10, 7);
+      if (a?.monster) {
+        // Flinch away from the blow, flash white, and bits fly.
+        const away = from && from.x > pos.x ? -1 : 1;
+        if (a.art) {
+          this.scene.tweens.add({ targets: a.art, x: away * (a.monster.heavy ? 1.5 : 3), duration: 60, yoyo: true, ease: "Quad.easeOut" });
+          a.art.setAlpha(0.55);
+          this.scene.time.delayedCall(70, () => a.art?.setAlpha(1));
+        }
+        this.spark(pos.x, pos.y - a.monster.height / 2, a.monster.bits, 6);
+        audio.play((m.amount >= 12 ? "hitHeavy" : "hit") as SfxName, { volume: 0.55, detune: a.monster.heavy ? -400 : 0 });
+      } else {
+        if (a) {
+          this.scene.tweens.add({ targets: a.body, angle: (from && from.x > pos.x ? -1 : 1) * 14, duration: 70, yoyo: true, ease: "Quad.easeOut" });
+          this.straw(pos.x, pos.y - 10, 7);
+        }
+        audio.play((m.amount >= 12 ? "hitHeavy" : "hitStraw") as SfxName, { volume: 0.6 });
       }
-      audio.play((m.amount >= 12 ? "hitHeavy" : "hitStraw") as SfxName, { volume: 0.6 });
     } else {
       const view = this.host.avatar(m.id);
       if (m.guarded) {
@@ -584,8 +684,11 @@ export class CombatView {
 
   // ------------------------------------------------------------------ mobs
   private createMob(id: string, m: MobView): MobAvatar {
-    const body = this.scene.add.container(0, 0, [m.kind === "scarecrow" ? drawScarecrow(this.scene) : drawDummy(this.scene)]);
-    const shadow = this.scene.add.ellipse(0, 2, 14, 5, 0x000000, 0.3);
+    const training = m.kind === "scarecrow" || m.kind === "dummy";
+    const look = training ? null : monsterLook(m.kind);
+    const art = look ? drawMonster(this.scene, m.kind) : null;
+    const body = this.scene.add.container(0, 0, [art ?? (m.kind === "scarecrow" ? drawScarecrow(this.scene) : drawDummy(this.scene))]);
+    const shadow = this.scene.add.ellipse(0, look ? 0.5 : 2, look?.shadow ?? 14, look ? Math.max(4, look.shadow / 3) : 5, 0x000000, 0.3);
     const hpBar = this.scene.add.graphics();
     const root = this.scene.add.container(snap(m.x), snap(m.y), [shadow, body, hpBar]).setDepth(m.y);
     const label = this.scene.add
@@ -595,12 +698,223 @@ export class CombatView {
       .setResolution(WORLD_ZOOM)
       .setAlpha(0);
     const tele = this.scene.add.graphics().setDepth(DEPTH_TELE);
-    return { id, kind: m.kind, root, body, hpBar, label, tele, seq: m.actionSeq, action: m.action, hp: m.hp, maxHp: m.maxHp, barAlpha: 0, stars: 0, state: m };
+    const a: MobAvatar = {
+      id, kind: m.kind, root, body, hpBar, label, tele, seq: m.actionSeq, action: m.action, hp: m.hp, maxHp: m.maxHp, barAlpha: 0, stars: 0, state: m,
+      monster: look, art, disp: { x: m.x, y: m.y }, walk: 0, leaving: false,
+    };
+    if (look?.spirit) {
+      // The Hollow Stag glows and leaves drifting motes of light.
+      const glow = this.scene.add.circle(0, -18, 22, 0x9fd8ff, 0.12).setBlendMode(Phaser.BlendModes.ADD);
+      root.addAt(glow, 0);
+      this.scene.tweens.add({ targets: glow, alpha: 0.3, scale: 1.15, duration: 1400, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    }
+    if (look && m.action === "emerge") this.monsterAction(a, "emerge", "");
+    else if (look) {
+      // Appearing (spawned, or came into view): fade in.
+      root.setAlpha(0);
+      this.scene.tweens.add({ targets: root, alpha: 1, duration: 300 });
+      if (m.action === "die") this.monsterAction(a, "die", "");
+    }
+    return a;
+  }
+
+  /** Smooth movement between server updates, facing, and a walk/trot cycle. */
+  private moveMonster(a: MobAvatar, deltaMs: number) {
+    const s = a.state;
+    const dx = s.x - a.disp.x;
+    const dy = s.y - a.disp.y;
+    const far = Math.hypot(dx, dy);
+    if (far > 64) a.disp = { x: s.x, y: s.y };
+    else {
+      const k = 1 - Math.exp(-deltaMs / 55);
+      a.disp.x += dx * k;
+      a.disp.y += dy * k;
+    }
+    a.root.setPosition(snap(a.disp.x), snap(a.disp.y)).setDepth(a.disp.y);
+    const moving = far > 0.6 && a.action !== "die";
+    const look = a.monster!;
+    if (a.art) {
+      // Face the way it's looking (drawn facing right).
+      const fx = s.faceX / 100;
+      if (Math.abs(fx) > 0.15) a.art.scaleX = Math.abs(a.art.scaleX) * (fx < 0 ? -1 : 1);
+      if (moving) {
+        a.walk += deltaMs * (look.heavy ? 0.009 : look.beast ? 0.022 : 0.016);
+        a.art.y = -Math.abs(Math.sin(a.walk)) * (look.heavy ? 1.2 : 1.6);
+        a.art.angle = Math.sin(a.walk) * (look.beast ? 2 : 4);
+      } else if (a.action === "") {
+        // Breathing while standing.
+        a.walk += deltaMs * 0.003;
+        a.art.y = Phaser.Math.Linear(a.art.y, 0, 0.2);
+        a.art.angle = Phaser.Math.Linear(a.art.angle, 0, 0.2);
+        a.art.scaleY = 1 + Math.sin(a.walk) * 0.025;
+      }
+    }
+    // A charge kicks up dust behind it.
+    if (a.action === "dash" && Math.random() < deltaMs / 40) {
+      const d = this.scene.add.circle(a.root.x, a.root.y, 2, 0xd9c7a0, 0.6).setDepth(a.root.depth - 1);
+      this.scene.tweens.add({ targets: d, alpha: 0, scale: 2.2, duration: 380, onComplete: () => d.destroy() });
+    }
+  }
+
+  /** Monster animations for each thing the server says it's doing. */
+  private monsterAction(a: MobAvatar, action: string, prev: string) {
+    const look = a.monster!;
+    const art = a.art!;
+    const tw = this.scene.tweens;
+    tw.killTweensOf(art);
+    tw.killTweensOf(a.body);
+    const face = aimDirection({ x: a.state.faceX / 100, y: a.state.faceY / 100 });
+    const x = a.root.x;
+    const y = a.root.y;
+    const heavyVol = look.heavy ? 0.7 : 0.45;
+    if (action.startsWith("windup")) {
+      const shape = action.slice(7);
+      if (shape === "heal") {
+        // Hands raised, a green glow gathering: hit it to interrupt!
+        const glow = this.scene.add.circle(x, y - look.height, 2, 0x8fe38a, 0.8).setDepth(DEPTH_FX - 2).setBlendMode(Phaser.BlendModes.ADD);
+        tw.add({ targets: glow, radius: 8, alpha: 0.25, duration: 1500, ease: "Sine.easeIn", onComplete: () => glow.destroy() });
+        tw.add({ targets: art, scaleY: 1.1, duration: 400, yoyo: true, repeat: 1 });
+        audio.play("page", { volume: 0.4, detune: 600 });
+      } else if (shape === "circle") {
+        // Rears up / crouches to slam.
+        tw.add({ targets: art, scaleY: 0.82, scaleX: art.scaleX * 1.12, duration: 600, ease: "Sine.easeOut" });
+      } else if (shape === "bolt") {
+        // Draws back to throw / gathers a spell.
+        tw.add({ targets: art, angle: art.scaleX > 0 ? -14 : 14, duration: 500, ease: "Sine.easeOut" });
+        if (a.kind === "goblin_shaman" || a.kind === "hollow_stag") {
+          const glow = this.scene.add.circle(x + face.x * 6, y - look.height * 0.7, 1, a.kind === "hollow_stag" ? 0x9fd8ff : 0xffa63c, 0.9).setDepth(DEPTH_FX - 2).setBlendMode(Phaser.BlendModes.ADD);
+          tw.add({ targets: glow, radius: 5, alpha: 0.3, duration: 700, onComplete: () => glow.destroy() });
+        }
+      } else {
+        // Cone / charge: leans back, pawing the ground.
+        tw.add({ targets: art, x: -face.x * 2.5, angle: art.scaleX > 0 ? -10 : 10, duration: 450, ease: "Sine.easeOut" });
+        if (shape === "line") {
+          for (let i = 0; i < 3; i++) this.scene.time.delayedCall(i * 220, () => this.dustRing(a.root.x - face.x * 4, a.root.y));
+          audio.play("dodge", { volume: 0.35, detune: -800 });
+        }
+      }
+      tw.add({ targets: a.body, x: 0.8, duration: 50, yoyo: true, repeat: 6, delay: 200 });
+      if (look.heavy) audio.play("thud", { volume: 0.35, detune: -900 });
+    } else if (action === "dash") {
+      art.setAngle(0);
+      tw.add({ targets: art, scaleX: art.scaleX * 1.18, scaleY: 0.9, duration: 90 });
+      audio.play("dodge", { volume: heavyVol, detune: -500 });
+    } else if (action.startsWith("swing")) {
+      const shape = action.slice(6);
+      art.setAngle(0).setScale(art.scaleX < 0 ? -1 : 1, 1).setPosition(0, 0);
+      if (shape === "circle") {
+        tw.add({ targets: art, y: -4, duration: 90, yoyo: true, ease: "Quad.easeOut" });
+        this.dustRing(x, y);
+        this.scene.time.delayedCall(60, () => this.dustRing(x, y));
+        if (look.heavy) {
+          const me = this.host.myPosition();
+          if (me && Math.hypot(me.x - x, me.y - y) < 150) this.scene.cameras.main.shake(180, 0.006);
+        }
+        audio.play("thud", { volume: heavyVol + 0.1, detune: look.heavy ? -600 : 0 });
+      } else if (shape === "heal") {
+        tw.add({ targets: art, scaleY: 1.15, duration: 120, yoyo: true });
+        audio.play("confirm", { volume: 0.35, detune: -300 });
+      } else if (shape === "bolt") {
+        tw.add({ targets: art, x: face.x * 3, angle: art.scaleX > 0 ? 10 : -10, duration: 90, yoyo: true, ease: "Quad.easeOut" });
+        audio.play("swing", { volume: 0.4, detune: 300 });
+      } else {
+        // Bite / claw / slash: a quick lunge.
+        tw.add({ targets: art, x: face.x * 6, y: face.y * 3, duration: 80, yoyo: true, hold: 50, ease: "Quad.easeOut" });
+        audio.play("swing", { volume: heavyVol, detune: look.heavy ? -700 : -200 });
+      }
+    } else if (action === "die") {
+      a.label.setAlpha(0);
+      if (look.spirit) {
+        // The stag dissolves into light.
+        this.sparkles(x, y - 16, 0xbfefff, 40);
+        tw.add({ targets: a.root, alpha: 0, duration: 1400, ease: "Sine.easeIn" });
+        tw.add({ targets: art, y: -10, duration: 1400 });
+        audio.play("jingleWelcome", { volume: 0.5 });
+      } else if (a.kind === "ghoul") {
+        // Crumbles to dust.
+        tw.add({ targets: art, scaleY: 0.1, alpha: 0, duration: 700, ease: "Quad.easeIn" });
+        this.spark(x, y - 6, look.fade, 14);
+      } else {
+        // Topples over.
+        tw.add({ targets: art, angle: art.scaleX > 0 ? (look.beast ? 180 : -90) : look.beast ? -180 : 90, y: look.beast ? -look.height * 0.4 : -2, duration: 380, ease: "Bounce.easeOut" });
+        tw.add({ targets: a.root, alpha: 0.6, delay: 600, duration: 700 });
+        this.spark(x, y - 6, look.bits, 8);
+        this.dustRing(x, y);
+      }
+      audio.play(look.heavy ? "hitHeavy" : "thud", { volume: 0.6, detune: look.heavy ? -800 : -200 });
+    } else if (action === "emerge") {
+      // Bursts out of hiding: from the mud, or out of the bushes.
+      art.setScale(art.scaleX < 0 ? -1 : 1, 0.1);
+      tw.add({ targets: art, scaleY: 1, duration: 260, ease: "Back.easeOut" });
+      const muddy = a.kind === "bog_lurker";
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2;
+        const p = this.scene.add.circle(x, y - 2, 1.4, muddy ? 0x4a5a2a : 0x5a8a3a).setDepth(DEPTH_FX - 1);
+        tw.add({ targets: p, x: x + Math.cos(ang) * 14, y: y - 6 + Math.sin(ang) * 6, alpha: 0, duration: 420, ease: "Quad.easeOut", onComplete: () => p.destroy() });
+      }
+      audio.play(muddy ? "hitStraw" : "cloth", { volume: 0.6, detune: -600 });
+    } else if (action === "hide") {
+      tw.add({ targets: a.root, alpha: 0, duration: 400 });
+    } else if (action === "roar") {
+      tw.add({ targets: art, scaleY: 1.2, duration: 180, yoyo: true, repeat: 2 });
+      const ring = this.scene.add.circle(x, y - 10, 6).setStrokeStyle(2, 0xbfefff, 0.9).setDepth(DEPTH_TELE + 0.1);
+      tw.add({ targets: ring, radius: 70, alpha: 0, duration: 700, ease: "Quad.easeOut", onComplete: () => ring.destroy() });
+    } else if (action === "interrupted") {
+      tw.add({ targets: art, angle: art.scaleX > 0 ? 12 : -12, duration: 80, yoyo: true, repeat: 1 });
+    } else if (action === "flee") {
+      this.floatText(a.id, "…!", "#e9d8b4", 9);
+    } else {
+      // Back to normal.
+      tw.add({ targets: art, x: 0, y: 0, angle: 0, scaleY: 1, duration: prev === "dash" ? 160 : 200, ease: "Back.easeOut" });
+      art.scaleX = art.scaleX < 0 ? -1 : 1;
+      if (prev === "hide" || a.root.alpha < 1) tw.add({ targets: a.root, alpha: 1, duration: 250 });
+    }
+  }
+
+  /** The Hollow Stag's health across the top of the screen while you're near it. */
+  private updateBoss(me: Vec2 | null) {
+    let boss: MobAvatar | null = null;
+    if (me) {
+      for (const a of this.mobs.values()) {
+        if (a.kind !== "hollow_stag" || a.action === "die") continue;
+        if (Math.hypot(a.state.x - me.x, a.state.y - me.y) < 220) boss = a;
+      }
+    }
+    this.ui.setBoss(boss ? { name: boss.state.name, hp: boss.hp, maxHp: boss.maxHp } : null);
+  }
+
+  /** Coins pop out and fly into your purse. */
+  private coinBurst(x: number, y: number, coins: number) {
+    const n = Math.min(10, 2 + Math.floor(coins / 4));
+    for (let i = 0; i < n; i++) {
+      const c = this.scene.add.circle(x, y, 1.6, 0xffd84a).setStrokeStyle(0.6, 0xa07a20).setDepth(DEPTH_FX);
+      const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2;
+      this.scene.tweens.add({
+        targets: c,
+        x: x + Math.cos(ang) * (8 + Math.random() * 8),
+        y: y + Math.sin(ang) * (8 + Math.random() * 6),
+        duration: 220,
+        delay: i * 30,
+        ease: "Quad.easeOut",
+        onComplete: () => this.scene.tweens.add({ targets: c, y: c.y + 10, alpha: 0, duration: 380, ease: "Quad.easeIn", onComplete: () => c.destroy() }),
+      });
+    }
+    this.floatTextAt(x, y - 8, `+${coins}`, "#ffd84a", 11);
+  }
+
+  private floatTextAt(x: number, y: number, text: string, colour: string, size = 10) {
+    const t = this.scene.add
+      .text(snap(x), snap(y), text, { fontFamily: "system-ui, sans-serif", fontSize: `${size}px`, fontStyle: "bold", color: colour, stroke: "#000000", strokeThickness: 3 })
+      .setOrigin(0.5)
+      .setDepth(DEPTH_FX)
+      .setResolution(WORLD_ZOOM);
+    this.scene.tweens.add({ targets: t, y: y - 14, alpha: 0, delay: 600, duration: 600, onComplete: () => t.destroy() });
   }
 
   private mobAction(a: MobAvatar, action: string) {
     const prev = a.action;
     a.action = action;
+    if (a.monster) return this.monsterAction(a, action, prev);
     const face = aimDirection({ x: a.state.faceX / 100, y: a.state.faceY / 100 });
     const tw = this.scene.tweens;
     tw.killTweensOf(a.body);
@@ -642,10 +956,39 @@ export class CombatView {
     const face = aimDirection({ x: s.faceX / 100, y: s.faceY / 100 });
     const angle = Math.atan2(face.y, face.x);
     const half = ((s.telegraph === "cone" ? s.teleArc : 360) / 2) * (Math.PI / 180);
-    const x = s.x;
-    const y = s.y;
+    const x = a.monster ? a.root.x : s.x;
+    const y = a.monster ? a.root.y : s.y;
+    if (s.telegraph === "heal") {
+      // A heal winding up: a green ring around the caster (hit it to interrupt).
+      g.lineStyle(1, 0x8fe38a, 0.6 + 0.3 * pulse);
+      g.strokeCircle(x, y, s.teleReach * (0.3 + 0.7 * t));
+      return;
+    }
     g.lineStyle(1, 0xff4a3a, 0.65 + 0.3 * pulse);
     g.fillStyle(0xff2a1a, 0.14);
+    if (s.telegraph === "line" || s.telegraph === "bolt") {
+      // A strip along the charge / throw: fills up as it's about to come.
+      const w = s.telegraph === "bolt" ? 6 : Math.max(8, s.teleArc);
+      const corners = (len: number) => {
+        const nx = -face.y * (w / 2);
+        const ny = face.x * (w / 2);
+        return [
+          new Phaser.Math.Vector2(x + nx, y + ny),
+          new Phaser.Math.Vector2(x + face.x * len + nx, y + face.y * len + ny),
+          new Phaser.Math.Vector2(x + face.x * len - nx, y + face.y * len - ny),
+          new Phaser.Math.Vector2(x - nx, y - ny),
+        ];
+      };
+      g.fillPoints(corners(s.teleReach), true);
+      g.strokePoints(corners(s.teleReach), true);
+      g.fillStyle(0xff3a20, 0.32);
+      g.fillPoints(corners(s.teleReach * t), true);
+      // Arrowhead at the far end.
+      const tip = { x: x + face.x * s.teleReach, y: y + face.y * s.teleReach };
+      g.fillStyle(0xff4a3a, 0.5 + 0.4 * pulse);
+      g.fillTriangle(tip.x + face.x * 4, tip.y + face.y * 4, tip.x - face.y * 3, tip.y + face.x * 3, tip.x + face.y * 3, tip.y - face.x * 3);
+      return;
+    }
     if (s.telegraph === "circle") {
       g.fillCircle(x, y, s.teleReach);
       g.strokeCircle(x, y, s.teleReach);

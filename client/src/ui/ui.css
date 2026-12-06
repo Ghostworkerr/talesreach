@@ -394,6 +394,24 @@
 }
 .combat-toast.leaving { opacity: 0; transition: opacity 400ms ease-in; }
 
+/* Monsters (task 2.6): a boss's health bar and big announcements */
+.boss-bar {
+  position: absolute; top: calc(52px + var(--safe-top)); left: 50%; transform: translateX(-50%); pointer-events: none;
+  width: min(360px, calc(100vw - 160px)); text-align: center; animation: pop-in 220ms ease-out;
+}
+.boss-bar .name { font: 700 14px Georgia, serif; color: #dff2ff; text-shadow: 0 0 6px #6fb8ff, 0 1px 2px #000; letter-spacing: 0.04em; }
+.boss-bar .track { position: relative; height: 10px; margin-top: 3px; background: rgba(10, 14, 20, 0.8); border: 2px solid #9fb8c8; border-radius: 6px; overflow: hidden; }
+.boss-bar .fill { height: 100%; background: linear-gradient(#cfeeff, #6fb8ff); transition: width 200ms ease-out; }
+.boss-bar .half { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: rgba(255, 255, 255, 0.55); }
+.boss-bar.leaving { opacity: 0; transition: opacity 400ms ease-in; }
+.combat-announce {
+  position: absolute; top: 34%; left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+  font: 700 clamp(16px, 4vw, 26px) Georgia, serif; color: #dff2ff; text-shadow: 0 0 10px #6fb8ff, 0 2px 3px #000;
+  animation: announce-in 500ms ease-out;
+}
+.combat-announce.leaving { opacity: 0; transition: opacity 600ms ease-in; }
+@keyframes announce-in { from { opacity: 0; transform: translateX(-50%) scale(1.3); letter-spacing: 0.3em; } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+
 /* Skills panel (task 2.5) */
 .skills-btn { right: calc(66px + var(--safe-right)); }
 .skills-panel {

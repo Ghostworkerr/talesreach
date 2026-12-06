@@ -12,7 +12,7 @@ export type WeaponId = (typeof WEAPON_IDS)[number];
 
 export interface ProjectileSpec {
   /** Look on screen. */
-  look: "arrow" | "firebolt" | "fireball";
+  look: "arrow" | "firebolt" | "fireball" | "spear" | "wisp" | "dagger";
   speed: number;
   range: number;
   /** How close (px) it must pass to hit. */

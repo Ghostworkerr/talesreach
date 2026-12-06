@@ -1,0 +1,223 @@
+import Phaser from "phaser";
+
+/**
+ * Monsters drawn in code (task 2.6) until real sprites arrive: small, readable shapes in the
+ * world's palette. Each faces right with its feet at (0, 0); the view flips it to face left.
+ */
+export interface MonsterLook {
+  /** Shadow width. */
+  shadow: number;
+  /** Height of the body (health bar and name sit above it). */
+  height: number;
+  /** What flies off when it's hit. */
+  bits: number;
+  /** Colour of its fading-away effect when it falls. */
+  fade: number;
+  /** Bigger, slower animations. */
+  heavy?: boolean;
+  /** Four-legged (trots instead of walking upright). */
+  beast?: boolean;
+  /** A spirit: glows and fades to light. */
+  spirit?: boolean;
+}
+
+export const MONSTER_LOOKS: Record<string, MonsterLook> = {
+  field_rat: { shadow: 9, height: 8, bits: 0x8a7462, fade: 0x8a7462, beast: true },
+  wild_boar: { shadow: 16, height: 13, bits: 0x7a4e32, fade: 0x7a4e32, beast: true },
+  grey_wolf: { shadow: 16, height: 14, bits: 0x9a9aa2, fade: 0x9a9aa2, beast: true },
+  goblin_scout: { shadow: 10, height: 17, bits: 0x6e9a4a, fade: 0x6e9a4a },
+  goblin_shaman: { shadow: 10, height: 20, bits: 0x6e9a4a, fade: 0xc9a2ff },
+  bog_lurker: { shadow: 17, height: 12, bits: 0x5f7a3a, fade: 0x5f7a3a },
+  forest_troll: { shadow: 22, height: 30, bits: 0x6f7f5a, fade: 0x6f7f5a, heavy: true },
+  ghoul: { shadow: 10, height: 17, bits: 0xb8c4b0, fade: 0xb8c4b0 },
+  bandit: { shadow: 10, height: 21, bits: 0x8a2b1a, fade: 0x8a2b1a },
+  hollow_stag: { shadow: 26, height: 36, bits: 0xcfe8ff, fade: 0xcfe8ff, heavy: true, beast: true, spirit: true },
+};
+
+export function monsterLook(kind: string): MonsterLook {
+  return MONSTER_LOOKS[kind] ?? { shadow: 12, height: 16, bits: 0xd8b45a, fade: 0xd8b45a };
+}
+
+type G = Phaser.GameObjects.Graphics;
+
+export function drawMonster(scene: Phaser.Scene, kind: string): G {
+  const g = scene.add.graphics();
+  const draw = DRAW[kind];
+  if (draw) draw(g);
+  else g.fillStyle(0x8a2b1a, 1).fillCircle(0, -6, 6);
+  return g;
+}
+
+const DRAW: Record<string, (g: G) => void> = {
+  field_rat(g) {
+    g.fillStyle(0xc9a28a, 1).fillRect(-8, -2, 4, 0.8); // tail
+    g.fillStyle(0x7a6452, 1).fillEllipse(0, -3, 9, 5); // body
+    g.fillStyle(0x8a7462, 1).fillEllipse(4, -3.5, 5, 4); // head
+    g.fillStyle(0xd9a0a0, 1).fillCircle(2.5, -5.5, 1.1); // ear
+    g.fillStyle(0x1a1410, 1).fillCircle(5.2, -4, 0.6); // eye
+    g.fillStyle(0xd9a0a0, 1).fillCircle(6.6, -3.2, 0.6); // nose
+    g.fillStyle(0x5a4636, 1).fillRect(-2.5, -1, 1, 1.4).fillRect(2, -1, 1, 1.4); // feet
+  },
+  wild_boar(g) {
+    g.fillStyle(0x4a2e1c, 1).fillRect(-6, -3, 2, 3.5).fillRect(-2, -3, 2, 3.5).fillRect(2, -3, 2, 3.5).fillRect(5, -3, 2, 3.5); // legs
+    g.fillStyle(0x6e4630, 1).fillEllipse(0, -6.5, 16, 9); // body
+    g.fillStyle(0x4a2e1c, 1).fillRect(-6, -11, 9, 1.5); // bristly ridge
+    g.fillStyle(0x7a4e32, 1).fillEllipse(7, -6, 7, 6.5); // head
+    g.fillStyle(0xd9a8a0, 1).fillEllipse(10.5, -5, 2.5, 3); // snout
+    g.fillStyle(0xf3ead8, 1).fillTriangle(9, -4, 10, -4, 9.5, -7); // tusk
+    g.fillStyle(0x1a1410, 1).fillCircle(7.5, -7.5, 0.7); // eye
+    g.fillStyle(0x4a2e1c, 1).fillTriangle(5, -10, 7, -9, 5.5, -12); // ear
+  },
+  grey_wolf(g) {
+    g.fillStyle(0x6e6e76, 1).fillTriangle(-7, -7, -12, -10, -11, -6); // tail
+    g.fillStyle(0x5a5a62, 1).fillRect(-6, -3.5, 1.8, 4).fillRect(-2.5, -3.5, 1.8, 4).fillRect(2.5, -3.5, 1.8, 4).fillRect(5.5, -3.5, 1.8, 4); // legs
+    g.fillStyle(0x8a8a94, 1).fillEllipse(0, -7, 15, 7); // body
+    g.fillStyle(0xc9c9cf, 1).fillEllipse(1, -5, 9, 3); // pale belly
+    g.fillStyle(0x8a8a94, 1).fillEllipse(7.5, -9, 6, 5); // head
+    g.fillStyle(0x7a7a84, 1).fillTriangle(9, -9.5, 13, -8, 9, -7); // muzzle
+    g.fillStyle(0x6e6e76, 1).fillTriangle(5.5, -11, 7, -11, 6, -14).fillTriangle(7.5, -11, 9, -11, 8.5, -14); // ears
+    g.fillStyle(0xffd84a, 1).fillCircle(8.5, -9.5, 0.7); // eye
+  },
+  goblin_scout(g) {
+    g.fillStyle(0x3b2a1a, 1).fillRect(-2.5, -4, 2, 4).fillRect(0.5, -4, 2, 4); // legs
+    g.fillStyle(0x5a4a2a, 1).fillRoundedRect(-3.5, -11, 7, 8, 1.5); // tunic
+    g.fillStyle(0x6e9a4a, 1).fillCircle(0, -14, 4); // head
+    g.fillStyle(0x6e9a4a, 1).fillTriangle(-3, -15, -7, -17, -3.5, -13).fillTriangle(3, -15, 7, -17, 3.5, -13); // ears
+    g.fillStyle(0xffe14a, 1).fillCircle(1.5, -14.5, 0.8).fillCircle(-1, -14.5, 0.8); // eyes
+    g.fillStyle(0x3b2a1a, 1).fillRect(-3.5, -18, 7, 1.5); // headband
+    g.lineStyle(1, 0x8a6a42, 1).lineBetween(4, -2, 6, -18); // spear shaft
+    g.fillStyle(0xbfc6cc, 1).fillTriangle(5.4, -18, 6.8, -18, 6.2, -21); // spear tip
+  },
+  goblin_shaman(g) {
+    g.fillStyle(0x5a3a6e, 1).fillTriangle(-5, 0, 5, 0, 0, -13); // robe
+    g.fillStyle(0x6e9a4a, 1).fillCircle(0, -14, 4); // head
+    g.fillStyle(0x6e9a4a, 1).fillTriangle(-3, -15, -7, -17, -3.5, -13).fillTriangle(3, -15, 7, -17, 3.5, -13);
+    g.fillStyle(0xffe14a, 1).fillCircle(1.5, -14.5, 0.8).fillCircle(-1, -14.5, 0.8);
+    g.fillStyle(0xe4dcc8, 1).fillTriangle(-3, -17, 3, -17, 0, -22); // bone headdress
+    g.lineStyle(1.2, 0x6e4a2c, 1).lineBetween(5, 0, 6, -19); // staff
+    g.fillStyle(0xc9a2ff, 1).fillCircle(6, -20, 1.8); // glowing orb
+    g.fillStyle(0xe4dcc8, 1).fillCircle(4.5, -17, 0.8).fillCircle(7.5, -17, 0.8); // charms
+  },
+  bog_lurker(g) {
+    g.fillStyle(0x3e5226, 1).fillEllipse(0, -4, 17, 9); // mossy hump
+    g.fillStyle(0x5f7a3a, 1).fillEllipse(-1, -6, 13, 7);
+    g.fillStyle(0x8aa84a, 1).fillCircle(-4, -8, 1.3).fillCircle(1, -9, 1).fillCircle(-1, -5, 0.9); // moss
+    g.fillStyle(0x2a3a1a, 1).fillEllipse(6, -4, 6, 4); // mouth
+    g.fillStyle(0xe8f0b0, 1).fillTriangle(4, -4, 5, -4, 4.5, -2.5).fillTriangle(6, -4, 7, -4, 6.5, -2.5); // teeth
+    g.fillStyle(0xffe14a, 1).fillCircle(4, -8, 1.1).fillCircle(7, -7.5, 1); // eyes
+    g.fillStyle(0x1a1410, 1).fillRect(3.8, -8.6, 0.4, 1.2).fillRect(6.8, -8.1, 0.4, 1.1);
+  },
+  forest_troll(g) {
+    g.fillStyle(0x4e5a3a, 1).fillRect(-6, -8, 4.5, 8).fillRect(1.5, -8, 4.5, 8); // legs
+    g.fillStyle(0x6f7f5a, 1).fillRoundedRect(-9, -24, 18, 17, 5); // hulking body
+    g.fillStyle(0x5a4a32, 1).fillRect(-9, -11, 18, 4); // loincloth belt
+    g.fillStyle(0x6f7f5a, 1).fillCircle(4, -26, 5); // head (low, forward)
+    g.fillStyle(0x4e5a3a, 1).fillEllipse(-11, -16, 5, 12).fillEllipse(11, -15, 5, 12); // long arms
+    g.fillStyle(0xe8d8a8, 1).fillTriangle(5, -24, 6.5, -24, 6, -21.5); // tusk
+    g.fillStyle(0xff6a3a, 1).fillCircle(5.5, -27.5, 0.9); // eye
+    g.fillStyle(0x8aa84a, 1).fillCircle(-4, -22, 1.4).fillCircle(-1, -25, 1).fillCircle(3, -18, 1.1); // moss
+    g.fillStyle(0x6e4a2c, 1).fillRoundedRect(10, -14, 4, 15, 2); // club
+  },
+  ghoul(g) {
+    g.fillStyle(0x6a7464, 1).fillRect(-2.5, -4, 1.5, 4).fillRect(1, -4, 1.5, 4); // thin legs
+    g.fillStyle(0x4a4a52, 1).fillTriangle(-5, -3, 4, -3, -1, -13); // rags
+    g.fillStyle(0xb8c4b0, 1).fillEllipse(1, -10, 7, 8); // hunched torso
+    g.fillStyle(0xb8c4b0, 1).fillCircle(4, -13, 3.2); // head
+    g.fillStyle(0x7fd8a0, 1).fillCircle(5, -13.5, 0.8); // glowing eye
+    g.fillStyle(0x2a2a2a, 1).fillRect(4, -11.5, 2.5, 0.8); // mouth
+    g.lineStyle(1, 0xb8c4b0, 1).lineBetween(3, -9, 8, -5).lineBetween(-1, -9, -4, -4); // long arms
+    g.fillStyle(0xe8f0e0, 1).fillTriangle(8, -5, 9.5, -5.5, 9, -3.5); // claws
+  },
+  bandit(g) {
+    g.fillStyle(0x3b2a1a, 1).fillRect(-2.5, -6, 2, 6).fillRect(0.5, -6, 2, 6); // legs
+    g.fillStyle(0x5a4a3a, 1).fillRoundedRect(-4, -15, 8, 10, 1.5); // jerkin
+    g.fillStyle(0x3b2a1a, 1).fillRect(-4, -8, 8, 1.2); // belt
+    g.fillStyle(0xe0b48a, 1).fillCircle(0, -17.5, 3.2); // face
+    g.fillStyle(0x8a2b1a, 1).fillRect(-3.2, -17, 6.4, 2.4); // red scarf over the face
+    g.fillStyle(0x2e2e34, 1).fillTriangle(-4.5, -17, 4.5, -17, 0, -23); // hood
+    g.fillStyle(0x1a1410, 1).fillRect(0.6, -18.8, 1, 0.8); // eye
+    g.lineStyle(1, 0xc9d2da, 1).lineBetween(4, -9, 9, -14); // sword
+    g.fillStyle(0x6e4a2c, 1).fillRect(3.5, -9.5, 1.8, 1.4); // hilt
+  },
+  hollow_stag(g) {
+    // A spirit beast: a pale stag with a hollow glowing chest and antlers like branches of light.
+    g.fillStyle(0x9fb8c8, 0.25).fillEllipse(0, -18, 34, 30); // aura
+    g.fillStyle(0x8aa4b8, 1).fillRect(-9, -11, 2.5, 11).fillRect(-4, -11, 2.5, 11).fillRect(4, -11, 2.5, 11).fillRect(8, -11, 2.5, 11); // legs
+    g.fillStyle(0xcfe0ea, 1).fillEllipse(0, -15, 24, 11); // body
+    g.fillStyle(0x2a3a4a, 1).fillEllipse(1, -15, 8, 6); // the hollow
+    g.fillStyle(0x9fd8ff, 0.9).fillCircle(1, -15, 2); // light inside
+    g.fillStyle(0xcfe0ea, 1).fillTriangle(8, -18, 13, -18, 12, -28); // neck
+    g.fillStyle(0xdfeef5, 1).fillEllipse(13, -28, 7, 5); // head
+    g.fillStyle(0x9fd8ff, 1).fillCircle(14.5, -29, 0.9); // eye
+    g.lineStyle(1.3, 0xe8f6ff, 1);
+    g.lineBetween(12, -30, 9, -38).lineBetween(9, -38, 6, -41).lineBetween(9, -38, 10, -43).lineBetween(10.5, -34, 7, -35); // antler
+    g.lineBetween(14, -30, 16, -38).lineBetween(16, -38, 14, -42).lineBetween(16, -38, 19, -41).lineBetween(15, -34, 18, -34); // antler
+    g.fillStyle(0xbfefff, 1).fillCircle(6, -41, 0.9).fillCircle(10, -43, 0.9).fillCircle(14, -42, 0.9).fillCircle(19, -41, 0.9); // glowing tips
+    g.fillStyle(0xcfe0ea, 1).fillTriangle(-12, -17, -15, -21, -11, -14); // tail
+  },
+};
+
+/** A gravestone (drawn in code; feet at 0,0). */
+export function drawGrave(scene: Phaser.Scene, x: number, y: number, n: number) {
+  const g = scene.add.graphics();
+  const tall = n % 3 === 0;
+  g.fillStyle(0x3a4a2a, 0.6).fillEllipse(0, 1, 12, 4); // mound
+  if (n % 4 === 1) {
+    // A wooden cross.
+    g.fillStyle(0x5a4030, 1).fillRect(-0.8, -12, 1.6, 12).fillRect(-4, -9, 8, 1.6);
+  } else {
+    g.fillStyle(0x7d8088, 1).fillRoundedRect(-4, tall ? -14 : -11, 8, tall ? 14 : 11, { tl: 3.5, tr: 3.5, bl: 0, br: 0 });
+    g.fillStyle(0x5d6068, 1).fillRect(-2, tall ? -10 : -7, 4, 0.8).fillRect(-2, tall ? -8 : -5, 4, 0.8); // carved lines
+    g.fillStyle(0x6e8a4a, 1).fillCircle(-3, -1, 1.2).fillCircle(3.2, -0.5, 1); // moss
+  }
+  return g.setPosition(x, y).setDepth(y);
+}
+
+/** A tent: goblin (patched hides) or bandit (dark canvas). Feet at the front middle. */
+export function drawTent(scene: Phaser.Scene, x: number, y: number, goblin: boolean) {
+  const g = scene.add.graphics();
+  const cloth = goblin ? 0x8a6a42 : 0x3e4048;
+  const dark = goblin ? 0x5a4428 : 0x26282e;
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 30, 6);
+  g.fillStyle(cloth, 1).fillTriangle(-14, 0, 14, 0, 0, -20);
+  g.fillStyle(dark, 1).fillTriangle(-4, 0, 4, 0, 0, -11); // door flap
+  g.lineStyle(1, dark, 1).lineBetween(0, -20, 0, -23); // pole
+  if (goblin) {
+    g.fillStyle(0xa07a4a, 1).fillRect(-9, -7, 4, 3).fillRect(5, -10, 3, 3); // patches
+    g.fillStyle(0xe4dcc8, 1).fillTriangle(-1, -22, 1, -22, 0, -26); // bone on top
+  } else {
+    g.fillStyle(0x8a2b1a, 1).fillRect(0, -23, 4, 2.5); // red rag flag
+  }
+  return g.setPosition(x, y).setDepth(y);
+}
+
+/** A goblin totem: a stack of carved, painted heads with feathers. */
+export function drawTotem(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 10, 4);
+  g.fillStyle(0x6e4a2c, 1).fillRect(-3, -22, 6, 22);
+  g.fillStyle(0xd2503c, 1).fillRect(-3, -8, 6, 2);
+  g.fillStyle(0x3b6ea8, 1).fillRect(-3, -15, 6, 2);
+  g.fillStyle(0xffe14a, 1).fillCircle(-1.2, -11, 0.8).fillCircle(1.2, -11, 0.8).fillCircle(-1.2, -18, 0.8).fillCircle(1.2, -18, 0.8);
+  g.fillStyle(0xe4dcc8, 1).fillTriangle(-3, -22, -7, -26, -3, -24).fillTriangle(3, -22, 7, -26, 3, -24);
+  return g.setPosition(x, y).setDepth(y);
+}
+
+/** A campfire: stones, logs and a flickering flame (its light is added by the view). */
+export function drawCampfire(scene: Phaser.Scene, x: number, y: number) {
+  const base = scene.add.graphics();
+  base.fillStyle(0x6e6a64, 1);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    base.fillCircle(Math.cos(a) * 5, -1 + Math.sin(a) * 2.5, 1.4);
+  }
+  base.fillStyle(0x5a3b22, 1).fillRect(-4, -2.5, 8, 1.6).fillRect(-1, -4, 2, 4);
+  const flame = scene.add.graphics();
+  flame.fillStyle(0xff7a1a, 0.9).fillTriangle(-3, -2, 3, -2, 0, -9);
+  flame.fillStyle(0xffd84a, 1).fillTriangle(-1.6, -2, 1.6, -2, 0, -6);
+  const glow = scene.add.circle(0, -4, 14, 0xffa63c, 0.12).setBlendMode(Phaser.BlendModes.ADD);
+  const c = scene.add.container(x, y, [glow, base, flame]).setDepth(y);
+  scene.tweens.add({ targets: flame, scaleY: 1.25, scaleX: 0.85, duration: 180, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+  scene.tweens.add({ targets: glow, alpha: 0.6, duration: 260, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+  return c;
+}
