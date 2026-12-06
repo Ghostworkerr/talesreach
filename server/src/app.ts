@@ -30,7 +30,7 @@ export function createGameServer(opts: GameServerOptions): Server {
       app.set("trust proxy", 1);
       app.get("/health", (_req, res) => {
         // "saves": is the world kept in a real database (so restarts keep every character)?
-        res.json({ ok: true, game: GAME_NAME, saves: opts.store instanceof SqlAccountStore ? "database" : "memory" });
+        res.json({ ok: true, game: GAME_NAME, saves: opts.store instanceof SqlAccountStore ? "database" : "memory", upSeconds: Math.round(process.uptime()) });
       });
       // Admin routes first, so the general account API never handles /api/admin.
       adminRoutes(app);
