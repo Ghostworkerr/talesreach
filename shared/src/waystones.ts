@@ -1,0 +1,29 @@
+import { z } from "zod";
+
+/**
+ * Waystones (owner request: "way points in key places"). Standing stones at the important places.
+ * Walk near one to find it (it remembers you). Standing at any waystone, you can travel to any
+ * other one you've found, for a small fee. Not while Wanted, held, downed or mid-fight.
+ */
+export interface Waystone {
+  id: string;
+  name: string;
+  map: string;
+  /** Map point of the stone (placed by tools/maps/add-waystones.mjs); arrivals at `${point}_arrive`. */
+  point: string;
+}
+
+export const WAYSTONES: readonly Waystone[] = [
+  { id: "crossroads", name: "Crossroads Square", map: "crossroads", point: "waystone_crossroads" },
+  { id: "oldoak", name: "Old Oak Clearing", map: "crossroads", point: "waystone_oldoak" },
+  { id: "millbrook", name: "Millbrook Green", map: "millbrook", point: "waystone_millbrook" },
+  { id: "ward", name: "Hearthside Ward", map: "ward", point: "waystone_ward" },
+];
+export const WAYSTONE_IDS = WAYSTONES.map((w) => w.id) as [string, ...string[]];
+/** How close you must be to find a waystone or use it. */
+export const WAYSTONE_RANGE = 40;
+export const WAYSTONE_FEE = 5;
+/** The short glow before you vanish (can't move). */
+export const WAYSTONE_CAST_MS = 1500;
+
+export const WaystoneTravelMessage = z.object({ to: z.enum(WAYSTONE_IDS) }).strict();

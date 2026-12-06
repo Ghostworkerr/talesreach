@@ -50,7 +50,31 @@ export function chunkMap(tmj) {
   return { meta, chunks };
 }
 
+/**
+ * A tiny colour picture of the whole map for the mini-map (one colour per tile, 12-bit, as hex:
+ * 3 characters per tile). Each tile is its ground colour with walls, decor, furniture and treetops
+ * blended over it by how much of the tile they cover.
+ */
+export function minimapOf(tmj, colours) {
+  const W = tmj.width;
+  const H = tmj.height;
+  const order = ["Ground", "Walls", "Decor", "Furniture", "Above"].map((n) => tmj.layers.find((l) => l.name === n && l.type === "tilelayer")?.data);
+  let px = "";
+  for (let i = 0; i < W * H; i++) {
+    let c = [24, 20, 16];
+    for (const data of order) {
+      const t = data && data[i] ? colours[data[i]] : undefined;
+      if (!t) continue;
+      const a = Math.min(1, t[3] * 1.15);
+      c = [0, 1, 2].map((k) => c[k] * (1 - a) + t[k] * a);
+    }
+    px += c.map((v) => Math.max(0, Math.min(15, Math.round(v / 17))).toString(16)).join("");
+  }
+  return { w: W, h: H, px };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const colours = JSON.parse(readFileSync(resolve(here, "tile-colours.json"), "utf8"));
   for (const file of readdirSync(MAPS).filter((f) => f.endsWith(".tmj"))) {
     const name = file.replace(/\.tmj$/, "");
     const { meta, chunks } = chunkMap(JSON.parse(readFileSync(resolve(MAPS, file), "utf8")));
@@ -59,6 +83,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     mkdirSync(dir, { recursive: true });
     writeFileSync(resolve(dir, "meta.json"), JSON.stringify(meta));
     for (const [key, chunk] of chunks) writeFileSync(resolve(dir, `${key}.json`), JSON.stringify(chunk));
+    writeFileSync(resolve(dir, "minimap.json"), JSON.stringify(minimapOf(JSON.parse(readFileSync(resolve(MAPS, file), "utf8")), colours)));
     console.log(`${name}: meta + ${chunks.size} chunks`);
   }
 }

@@ -178,7 +178,7 @@ const FIRE_STOPS_REGEN_MS = 6000;
 /** Everyday actions (and equipping) that end by themselves when their time is up. */
 const CHORES = new Set([
   "equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting",
-  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks", "praying",
+  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks", "praying", "waystone",
 ]);
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */
@@ -402,6 +402,12 @@ export class Combat {
     const f = this.players.get(sessionId);
     const p = this.player(sessionId);
     return !!f && !!p && p.action === action && now < f.busyUntil;
+  }
+
+  /** Hit (or hitting) recently: no waystone travel mid-fight. */
+  inFight(sessionId: string, now = Date.now()): boolean {
+    const f = this.players.get(sessionId);
+    return !!f && now - f.lastHitAt < OUT_OF_COMBAT_MS;
   }
 
   isDowned(sessionId: string): boolean {

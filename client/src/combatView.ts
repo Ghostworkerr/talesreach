@@ -135,6 +135,11 @@ export class CombatView {
   private readonly fx = new Map<string, PlayerFx>();
   /** Last direction you walked or aimed (used to aim when nothing is near). */
   private facing: Vec2 = { x: 0, y: 1 };
+
+  /** Which way I'm facing (the mini-map arrow). */
+  facingDirection(): Vec2 {
+    return this.facing;
+  }
   private lockUntil = 0;
   private guarding = false;
   private danger: DangerLevel | null = null;

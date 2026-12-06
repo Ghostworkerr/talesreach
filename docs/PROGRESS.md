@@ -20,7 +20,7 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.6b** is finished, tested (363 tests) and on `main`.
+Everything up to and including **task 3.6b** is finished, tested (370 tests) and on `main`. Also done since: the 🗺️ map, waystones and the quest arrow (owner request).
 **Next task: 3.6c (build mode + furniture, Rested bonus, Homeward charm)**; 3.6 was split into 3.6a–d after the owner asked for housing, guild halls, building and more regions (plan in `docs/RESEARCH.md`) in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
@@ -336,6 +336,23 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   `client/src/dishView.ts` (code-drawn pixel food, steam, crumbs), `client/src/ui/mealPanel.ts`
   (🍽️ Order button while seated). Tests: `tests/service.test.ts` (port 2618).
 
+## Map, waystones and quest arrow (owner request)
+- **Map** (`client/src/ui/minimap.ts`): a 🗺️ button in the top row (or M) opens the whole map you're
+  on, live, with a legend: you (gold arrow, pulsing ring), players, party, townsfolk with !/? marks,
+  monsters you can see, doors with where they lead, waystones, places, and the quest flag. The land
+  picture is made at build time (`npm run maps` → `assets/maps/<map>/minimap.json`, colours from
+  `tools/maps/tile-colours.py` → `tile-colours.json`). The owner rejected a corner mini-map as too big.
+- **Waystones** (`shared/src/waystones.ts`, `server/src/rooms/waystones.ts`, `tools/maps/add-waystones.mjs`):
+  Crossroads Square, Old Oak Clearing, Millbrook Green, Hearthside Ward. Walk up to one to find it
+  (saved on the account). Tap a stone you're standing at to travel to any other found stone: 5
+  coins (economy log `waystone:<id>`), 1.5 s glow; refused when Wanted, held, downed or fighting.
+- **Quest arrow** (`shared/src/questGuide.ts`, `server/src/rooms/questGuide.ts`, `client/src/ui/questArrow.ts`):
+  optional — 📍 Follow on a quest in the 📖 log (remembered on the device). The server points it at
+  the next place to visit, the middle of the hunting ground (never at single monsters), or back to
+  the giver/board once done; on another map it points at the next door (breadth-first over doors,
+  never through private houses). Off screen: gold arrow on the screen edge with metres; on screen: a
+  bouncing marker with the label.
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -382,6 +399,7 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
 | 3.2 Professions, quality, NPC jobs | done | workbench, loom, alchemy table, brewing barrel; Crude→Masterwork gear with maker's name; shifts for Tobin, Marta and Bram with wages and promotions |
 | 3.3 Reputation, Fame/Infamy, titles | done | standing with the Crossroads and five factions, public Fame/Infamy, titles for Honoured/famous, prices follow standing |
+| Map, waystones, quest arrow | done | 🗺️ map with legend, 4 waystones (5-coin travel), optional 📍 quest arrow through doors |
 | 3.6b Player housing (Hearthside Ward) | done | 12 cottages to buy; private copy of each interior; who-may-visit, knocking and "let in"; strongbox pays weekly upkeep; dormant not deleted |
 | 3.6a Enterable buildings + Millbrook | done | smithy, general store, chapel (blessing, pardons), Watch House (jail inside), the road east to Millbrook with its inn, mill, market and monsters |
 | 3.5 Guilds + guild chat | done | found a guild at the notice board (250 coins), tag by names, ranks, message of the day, guild chat |
@@ -439,3 +457,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 3.6b done — player housing. On the East Road just before Millbrook, a lane leads north to the Hearthside Ward: a street of 12 cottages with name signs. Step into the door of one that says "For sale" to buy it (400 coins). Each owner gets their own private copy of the inside, with a hearth, bed and strongbox. Press 🏠 (or H) to choose who may come in: only you, your guild, or everyone. Anyone else who walks into your door knocks, and if you're home you get a "Let them in" button. Keep coins in the strongbox: 25 a week pays the upkeep. If it runs dry the house is locked ("dormant") but nothing is lost; pay to open it again. Giving a house up returns half the price plus the strongbox. Keys and fireworks pop when you buy. 356 tests.
 - 2026-12-06: Owner request — chairs, pews, stools, beds and campfires now work. Tap one: you walk over and sit down (or lie in bed, or sit by the fire facing it). Only one person per chair. Resting brings health and stamina back faster; in bed little "z"s float up, by the fire warm sparks rise. Take a step to stand up; getting hit gets you up too. 360 tests.
 - 2026-12-06: Owner request — chairs and table service. People sitting on chairs that face away from you are now shown from behind, tucked into the chair. Sit at a table in the Crossroads Inn or the Mill Wheel and a 🍽️ Order button appears: pick from the menu (bread, roast, stew, baked potato, fish, apples, ale) and Tobin or Rowan walks over and sets the dish on the table in front of you, steaming, for everyone to see. Tap it to eat; an empty plate with crumbs is left behind. 363 tests.
+- 2026-12-06: Owner request — map, waystones and a quest arrow. A 🗺️ button sits with the other buttons at the top (or press M): it opens the whole map with a legend — you, other players, townsfolk with quest marks, monsters, doors (and where they go), shops and waystones. Four tall rune stones stand in key places (Crossroads Square, Old Oak Clearing, Millbrook Green, Hearthside Ward); walk past one to wake it, then tap any waystone to travel to another you've found for 5 coins, in a swirl of blue light. In the 📖 quest log, tap 📍 Follow on a quest and a gold arrow at the edge of the screen points the way (through the right doors), turning into a bouncing marker when it's in view. 370 tests.

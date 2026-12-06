@@ -64,8 +64,11 @@ import { LawPanel } from "../ui/lawPanel";
 import { GuildPanel } from "../ui/guildPanel";
 import { HousePanel } from "../ui/housePanel";
 import { MealPanel } from "../ui/mealPanel";
+import { Minimap } from "../ui/minimap";
+import { WaystonePanel } from "../ui/waystonePanel";
+import { QuestArrow } from "../ui/questArrow";
 import { DishesView } from "../dishView";
-import { FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, type WardSign } from "@talesreach/shared";
+import { FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -163,6 +166,17 @@ export class WorldScene extends Phaser.Scene {
   /** Table service (owner request): dishes on the tables and the Order button. */
   private dishes: DishesView | null = null;
   private mealPanel: MealPanel | null = null;
+  /** The mini-map in the corner and the big map (owner request). */
+  private minimap: Minimap | null = null;
+  /** Waystones this character has found (filled by the server). */
+  waystonesFound = new Set<string>();
+  /** Where the quest arrow points on this map (null: none). */
+  questTarget: { x: number; y: number; label: string } | null = null;
+  private questArrow: QuestArrow | null = null;
+  private waystonePanel: WaystonePanel | null = null;
+  private waystoneArt: Phaser.GameObjects.GameObject[] = [];
+  /** Tapped a waystone that's a walk away: open it once we arrive. */
+  private pendingStone: { id: string; x: number; y: number } | null = null;
   /** Who owns which cottage on the ward street (task 3.6b), and the labels drawn for them. */
   private wardSigns: WardSign[] = [];
   /** Tapped a chair, bed or campfire that's a walk away: sit once we get there. */
@@ -269,6 +283,7 @@ export class WorldScene extends Phaser.Scene {
     this.farm?.clear();
     this.dishes?.clear();
     this.drawHouseLabels();
+    this.drawWaystones();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -309,6 +324,7 @@ export class WorldScene extends Phaser.Scene {
         this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0, guildTag: st.guildTag ?? "" } : undefined);
       }
       else if (this.dishes?.tapAt(p)) return;
+      else if (this.tapWaystone(p)) return;
       else if (!this.trySit(p)) {
         this.pendingSit = null;
         this.walkTo(p);
@@ -622,6 +638,12 @@ export class WorldScene extends Phaser.Scene {
         // NPC jobs (task 3.2).
         const jobs = new JobPanel(uiRoot, room, { toast: (text) => combatUi.toast(text), cheer: (id, kind) => this.jobCheer(id, kind) });
         const quests = new QuestPanel(uiRoot, room, { items: () => bag.contents, toast: (text) => combatUi.toast(text) });
+        // The optional quest arrow: the server says where it points on this map.
+        this.questArrow = new QuestArrow(uiRoot);
+        room.onMessage("questTarget", (t: QuestTarget | null) => {
+          this.questTarget = t;
+          this.questArrow?.set(t);
+        });
         if (this.hud)
           this.hud.onChoice = (id, speaker) => {
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
@@ -643,6 +665,68 @@ export class WorldScene extends Phaser.Scene {
           markers: () => quests.markers(),
         });
         const myName = () => this.room?.state.players.get(this.room.sessionId)?.name ?? "";
+        // The mini-map (owner request).
+        this.minimap = new Minimap(uiRoot, {
+          mapName: () => this.world?.name ?? "",
+          me: () => {
+            const pos = this.predictor?.position;
+            const st = this.room?.state.players.get(this.room.sessionId);
+            const face = this.combat?.facingDirection() ?? { x: (st?.faceX ?? 0) / 100, y: (st?.faceY ?? 100) / 100 };
+            return pos ? { x: pos.x, y: pos.y, faceX: face.x, faceY: face.y } : undefined;
+          },
+          points: () => this.map?.points ?? [],
+          zones: () => this.map?.zones ?? [],
+          players: () => {
+            const out: { x: number; y: number; party: boolean }[] = [];
+            const here = this.world?.name;
+            this.room?.state.players.forEach((p: { map: string; x: number; y: number; pid: string }, id: string) => {
+              if (id !== this.room?.sessionId && p.map === here) out.push({ x: p.x, y: p.y, party: this.social?.inParty(p.pid) ?? false });
+            });
+            return out;
+          },
+          npcs: () => {
+            const { offers, ready } = quests.markers();
+            const out: { x: number; y: number; name: string; mark: "" | "!" | "?" }[] = [];
+            const here = this.world?.name;
+            this.room?.state.npcs.forEach((n: { map: string; x: number; y: number; name: string }, id: string) => {
+              if (n.map === here) out.push({ x: n.x, y: n.y, name: n.name, mark: ready.includes(id) ? "?" : offers.includes(id) ? "!" : "" });
+            });
+            return out;
+          },
+          mobs: () => {
+            const out: { x: number; y: number }[] = [];
+            const here = this.world?.name;
+            this.room?.state.mobs?.forEach((m: { map: string; x: number; y: number; hp: number }) => {
+              if (m.map === here && m.hp > 0) out.push({ x: m.x, y: m.y });
+            });
+            return out;
+          },
+          waystones: () =>
+            (this.map?.points ?? [])
+              .filter((p) => p.type === "waystone")
+              .map((p) => ({ x: p.x, y: p.y, name: WAYSTONES.find((w) => w.point === p.name)?.name ?? "Waystone", found: this.waystonesFound.has(WAYSTONES.find((w) => w.point === p.name)?.id ?? "") })),
+          questTarget: () => this.questTarget,
+        });
+        // Waystones (owner request).
+        this.waystonePanel = new WaystonePanel(uiRoot, room, {
+          toast: (text) => combatUi.toast(text),
+          coins: () => this.hud?.wallet.coins ?? 0,
+          found: () => this.waystonesFound,
+        });
+        room.onMessage("waystones", (m: { found: string[] }) => {
+          this.waystonesFound = new Set(m.found);
+          this.drawWaystones();
+        });
+        room.onMessage("waystoneFound", (m: { id: string; found: string[] }) => {
+          this.waystonesFound = new Set(m.found);
+          this.drawWaystones();
+          const w = WAYSTONES.find((s) => s.id === m.id);
+          audio.play("jingleQuest", { volume: 0.4 });
+          combatUi.toast(`🔷 You found the ${w?.name ?? ""} waystone! Tap any waystone to travel here.`);
+        });
+        room.onMessage("attuned", (m: { id: string }) => this.waystoneGlow(m.id, 0x7fd8ff, 14));
+        room.onMessage("waystoneCast", (m: { id: string }) => this.waystoneGlow(m.id, 0x9fe6ff, 22));
+        room.onMessage("waystoneArrive", (m: { id: string }) => this.time.delayedCall(350, () => this.waystoneGlow(m.id, 0xffffff, 10)));
         const farm = new FarmView(this, {
           room,
           mapName: () => this.world?.name ?? "",
@@ -816,6 +900,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.travelling) return;
     this.stepInput(room, deltaMs);
     this.checkPendingSit();
+    this.checkPendingStone();
     this.draw(room, deltaMs);
     this.combat?.update(deltaMs);
     this.survival?.update(deltaMs);
@@ -823,6 +908,8 @@ export class WorldScene extends Phaser.Scene {
     this.questView?.update(deltaMs);
     this.farm?.update(deltaMs);
     this.dishes?.update(deltaMs);
+    this.minimap?.update(deltaMs);
+    this.questArrow?.update(this.cameras.main, this.game.canvas, this.predictor?.position);
     this.mealPanel?.update();
     this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
     this.updateZone();
@@ -1099,6 +1186,74 @@ export class WorldScene extends Phaser.Scene {
         .setDepth(DEPTH.labels - 2);
       this.houseLabels.push(label);
     }
+  }
+
+  /** The waystones on this map: a grey standing stone with a rune that glows once you've found it. */
+  private drawWaystones() {
+    for (const o of this.waystoneArt) o.destroy();
+    this.waystoneArt = [];
+    if (!this.map) return;
+    for (const pt of this.map.points.filter((p) => p.type === "waystone")) {
+      const w = WAYSTONES.find((s) => s.point === pt.name);
+      const found = !!w && this.waystonesFound.has(w.id);
+      const g = this.add.graphics().setDepth(pt.y + 6);
+      g.fillStyle(0x000000, 0.25).fillEllipse(pt.x, pt.y + 7, 14, 5);
+      g.fillStyle(0x6f6a64, 1).fillRect(pt.x - 5, pt.y - 16, 10, 23);
+      g.fillStyle(0x8d8780, 1).fillRect(pt.x - 4, pt.y - 18, 8, 3).fillRect(pt.x - 3, pt.y - 20, 6, 2);
+      g.fillStyle(0x56514c, 1).fillRect(pt.x + 2, pt.y - 15, 3, 22);
+      const rune = this.add.text(pt.x - 0.5, pt.y - 7, "ᛟ", { fontFamily: "serif", fontSize: "9px", color: found ? "#8fe6ff" : "#4a4642", resolution: 4 }).setOrigin(0.5).setDepth(pt.y + 7);
+      this.waystoneArt.push(g, rune);
+      if (found) {
+        const glow = this.add.circle(pt.x, pt.y - 7, 7, 0x7fd8ff, 0.25).setDepth(pt.y + 7).setBlendMode(Phaser.BlendModes.ADD);
+        this.tweens.add({ targets: glow, alpha: { from: 0.12, to: 0.4 }, scale: { from: 0.8, to: 1.2 }, duration: 1400, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        this.waystoneArt.push(glow);
+      }
+      if (w) this.waystoneArt.push(this.add.text(pt.x, pt.y - 26, w.name, { fontFamily: "Georgia, serif", fontSize: "6px", color: "#cfefff", backgroundColor: "#1c2a33aa", padding: { x: 2, y: 1 }, resolution: 4 }).setOrigin(0.5, 1).setDepth(DEPTH.labels - 2));
+    }
+  }
+
+  /** Tapped a waystone: open it if close, or walk up to it first. */
+  private tapWaystone(at: Vec2): boolean {
+    const pt = this.map?.points.find((p) => p.type === "waystone" && Math.abs(at.x - p.x) <= 9 && at.y >= p.y - 22 && at.y <= p.y + 8);
+    const w = pt && WAYSTONES.find((s) => s.point === pt.name);
+    const me = this.predictor?.position;
+    if (!pt || !w || !me) return false;
+    this.pendingSit = null;
+    if (Math.hypot(me.x - pt.x, me.y - pt.y) <= WAYSTONE_RANGE - 6) {
+      this.path = [];
+      this.waystonePanel?.open(w.id);
+    } else {
+      this.pendingStone = { id: w.id, x: pt.x, y: pt.y };
+      this.walkTo({ x: pt.x, y: pt.y + 24 });
+    }
+    return true;
+  }
+
+  private checkPendingStone() {
+    const s = this.pendingStone;
+    const me = this.predictor?.position;
+    if (!s || !me) return;
+    const close = Math.hypot(me.x - s.x, me.y - s.y) <= WAYSTONE_RANGE - 8;
+    if (!close && this.path.length > 0) return;
+    this.pendingStone = null;
+    this.path = [];
+    if (close) this.waystonePanel?.open(s.id);
+  }
+
+  /** Blue light rising round someone: finding a stone, travelling, arriving. */
+  private waystoneGlow(id: string, colour: number, size: number) {
+    const view = this.avatars.get(id)?.view;
+    if (!view) return;
+    const x = view.feet.x;
+    const y = view.feet.y;
+    const ring = this.add.ellipse(x, y + 1, size, size * 0.45).setStrokeStyle(1.2, colour, 0.9).setDepth(y + 1);
+    this.tweens.add({ targets: ring, scale: { from: 0.3, to: 1.6 }, alpha: 0, duration: 900, ease: "Quad.easeOut", onComplete: () => ring.destroy() });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const m = this.add.circle(x + Math.cos(a) * 6, y, 1, colour, 0.9).setDepth(DEPTH.labels - 1).setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({ targets: m, x: x + Math.cos(a + 1.5) * 3, y: y - 20 - Math.random() * 8, alpha: 0, delay: i * 40, duration: 900, ease: "Sine.easeOut", onComplete: () => m.destroy() });
+    }
+    if (id === this.room?.sessionId) audio.play("jingleWelcome", { volume: 0.25, detune: 600 });
   }
 
   /** Bought a house: keys rise over them and fireworks pop above the roof. */

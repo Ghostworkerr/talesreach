@@ -38,6 +38,11 @@ export class SocialUI {
   private readonly partyBox: HTMLElement;
   private channel: Channel = "local";
   private partyMembers: { pid: string; name: string }[] = [];
+
+  /** Is this player (public id) in my party? (The mini-map colours them green.) */
+  inParty(pid: string): boolean {
+    return this.partyMembers.some((m) => m.pid === pid);
+  }
   private readonly muted = new Set<string>(loadMuted());
   private readonly blocked = new Set<string>();
   private menu: HTMLElement | null = null;

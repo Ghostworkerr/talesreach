@@ -46,6 +46,9 @@ export class QuestPanel {
   private boardTab: "jobs" | "bounties" = "jobs";
   private logOpen = false;
   private offerBox: HTMLElement | null = null;
+  /** The quest the arrow follows (remembered on this device; the arrow is optional). */
+  private following: string | null = localStorage.getItem("talesreach.follow");
+  private told = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -69,6 +72,11 @@ export class QuestPanel {
 
     room.onMessage("quests", (m: QuestsMsg) => {
       this.quests = m;
+      if (this.following && !m.active.some((q) => q.id === this.following)) this.follow(null, false);
+      else if (!this.told && this.following) {
+        this.told = true;
+        room.send("questTrack", { id: this.following });
+      }
       this.renderTracker();
       if (this.logOpen) this.renderLog();
     });
@@ -151,9 +159,19 @@ export class QuestPanel {
       .map((q) => {
         const done = this.complete(q);
         const lines = q.objectives.map((o) => `<span class="${this.count(o) >= o.need ? "ok" : ""}">${esc(o.text)} ${o.need > 1 ? `${this.count(o)}/${o.need}` : this.count(o) >= o.need ? "✔" : ""}</span>`).join("");
-        return `<div class="tq ${done ? "done" : ""}" data-q="${esc(q.id)}"><b>${done ? "✅" : q.kind === "bounty" ? "🎯" : "📜"} ${esc(q.title)}</b>${done ? `<span class="ok">Return to ${esc(q.giverName)}</span>` : lines}</div>`;
+        return `<div class="tq ${done ? "done" : ""} ${q.id === this.following ? "following" : ""}" data-q="${esc(q.id)}"><b>${done ? "✅" : q.kind === "bounty" ? "🎯" : "📜"} ${esc(q.title)}</b>${done ? `<span class="ok">Return to ${esc(q.giverName)}</span>` : lines}</div>`;
       })
       .join("");
+  }
+
+  /** Follow a quest with the arrow (or stop). */
+  follow(id: string | null, tell: boolean) {
+    this.following = id;
+    if (id) localStorage.setItem("talesreach.follow", id);
+    else localStorage.removeItem("talesreach.follow");
+    if (tell) this.room.send("questTrack", { id });
+    this.renderTracker();
+    if (this.logOpen) this.renderLog();
   }
 
   // ---------- quest log ----------
@@ -177,7 +195,7 @@ export class QuestPanel {
               <div class="qhead"><b>${q.kind === "bounty" ? "🎯" : q.kind === "job" ? "📌" : "📜"} ${esc(q.title)}</b><span class="note">${esc(q.giverName)}</span></div>
               <p class="qtext">${esc(q.text)}</p>
               <ul>${q.objectives.map((o) => `<li class="${this.count(o) >= o.need ? "ok" : ""}">${this.count(o) >= o.need ? "✔" : "◻"} ${esc(o.text)}${o.need > 1 ? ` — ${this.count(o)}/${o.need}` : ""}</li>`).join("")}</ul>
-              <div class="qfoot"><span class="reward">${rewardText(q.reward)}</span><button type="button" class="btn small" data-drop="${esc(q.id)}">Give up</button></div>
+              <div class="qfoot"><span class="reward">${rewardText(q.reward)}</span><span><button type="button" class="btn small follow ${q.id === this.following ? "on" : ""}" data-follow="${esc(q.id)}" aria-pressed="${q.id === this.following}">📍 ${q.id === this.following ? "Following" : "Follow"}</button> <button type="button" class="btn small" data-drop="${esc(q.id)}">Give up</button></span></div>
               ${done ? `<p class="ok">Done! Go back to ${esc(q.giverName)} to hand it in.</p>` : ""}
             </div>`;
           })
@@ -188,6 +206,14 @@ export class QuestPanel {
       ${body}
       <p class="note">Finished: ${this.quests.done} · You can carry 5 at once.</p>`;
     this.log.querySelector(".close")!.addEventListener("click", () => this.toggleLog());
+    this.log.querySelectorAll<HTMLButtonElement>("[data-follow]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = b.dataset.follow!;
+        this.follow(this.following === id ? null : id, true);
+        audio.play(this.following ? "page" : "close", { volume: 0.4 });
+        this.host.toast(this.following ? "📍 The gold arrow will show you the way." : "Arrow off.");
+      }),
+    );
     this.log.querySelectorAll<HTMLButtonElement>("[data-drop]").forEach((b) =>
       b.addEventListener("click", () => {
         if (b.dataset.sure) {

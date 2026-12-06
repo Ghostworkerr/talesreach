@@ -35,6 +35,8 @@ export const accounts = pgTable("accounts", {
   reputation: text("reputation").notNull().default(""),
   /** Wanted stars, jail time left and recent player kills as JSON (task 3.4); "" = clean. */
   law: text("law").notNull().default(""),
+  /** Waystones this character has found (comma-separated ids). */
+  waystones: text("waystones").notNull().default(""),
 });
 
 /**
@@ -308,6 +310,7 @@ export const CREATE_TABLES = [
     expires_at timestamptz NOT NULL
   )`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS law text NOT NULL DEFAULT ''`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS waystones text NOT NULL DEFAULT ''`,
   sql`CREATE TABLE IF NOT EXISTS bounties (
     id serial PRIMARY KEY,
     target_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

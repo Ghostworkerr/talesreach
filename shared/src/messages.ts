@@ -13,6 +13,8 @@ import { JobAnswerMessage, JobQuitMessage, JobStartMessage } from "./jobs.js";
 import { ReputationRequestMessage } from "./reputation.js";
 import { SitMessage } from "./seats.js";
 import { EatDishMessage, OrderMealMessage } from "./service.js";
+import { WaystoneTravelMessage } from "./waystones.js";
+import { QuestTrackMessage } from "./questGuide.js";
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
 import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
@@ -100,6 +102,8 @@ export const ClientMessageSchemas = {
   stand: EmptyMessage,
   orderMeal: OrderMealMessage,
   eatDish: EatDishMessage,
+  waystoneTravel: WaystoneTravelMessage,
+  questTrack: QuestTrackMessage,
   lowerSkill: LowerSkillMessage,
   inventory: InventoryRequestMessage,
   moveItem: MoveItemMessage,

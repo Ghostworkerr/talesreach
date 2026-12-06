@@ -43,6 +43,8 @@ import { Law } from "./law.js";
 import { Guilds } from "./guilds.js";
 import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
 import { TableService } from "./service.js";
+import { Waystones } from "./waystones.js";
+import { QuestGuide } from "./questGuide.js";
 import { Reputations } from "./reputation.js";
 import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
@@ -65,6 +67,7 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   mostWanted: 500,
   guildInfo: 500,
   houseInfo: 500,
+  questTrack: 300,
   reputation: 500,
   inventory: 300,
   skills: 300,
@@ -113,6 +116,41 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     },
     reject: (client, reason) => this.reject(client, reason),
     guildMates: (sid) => this.guilds.mates(sid),
+  });
+  /** Waystones (owner request): find them, then travel between them. */
+  readonly waystones: Waystones = new Waystones({
+    maps: this.maps,
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    sessions: () => this.clients.map((c) => c.sessionId),
+    reject: (client, reason) => this.reject(client, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    blocked: (sid) =>
+      this.law.wanted(sid) > 0 ? "wanted" : this.law.held(sid) ? "held" : this.combat?.isDowned(sid) ? "downed" : this.combat?.inFight(sid) ? "in a fight" : null,
+    cast: (sid) => !!this.combat?.perform(sid, "waystone", 1500),
+    travel: (sid, map, spot) => {
+      const p = this.state.players.get(sid);
+      if (p) this.travel(sid, p, map, spot, null);
+    },
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+  });
+  /** The optional quest arrow (owner request). */
+  readonly guide: QuestGuide = new QuestGuide({
+    maps: this.maps,
+    journal: (sid) => this.quests?.journalOf(sid),
+    player: (sid) => this.state?.players.get(sid),
+    npc: (id) => {
+      const at = this.npcs?.position(id);
+      const map = this.npcs?.mapOfNpc(id);
+      const n = this.state?.npcs.get(id);
+      return at && map ? { map, x: at.x, y: at.y, name: n?.name ?? id } : undefined;
+    },
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    reject: (client, reason) => this.reject(client, reason),
   });
   /** Houses in the Hearthside Ward (task 3.6b). */
   readonly housing: Housing = new Housing({
@@ -380,6 +418,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.law.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => this.law.update(), 500);
     this.clock.setInterval(() => this.restSeated(), 1000);
+    this.clock.setInterval(() => this.waystones.update(), 1000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -401,7 +440,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
     this.clock.setInterval(() => this.service?.update(), 250);
     this.clock.setInterval(() => void this.housing.update().catch(() => undefined), 5000);
-    this.clock.setInterval(() => this.quests.update(), 1000);
+    this.clock.setInterval(() => {
+      this.quests.update();
+      this.guide.update();
+    }, 1000);
     this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
     this.clock.setInterval(() => void this.farming.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => this.market.update(), 1000);
@@ -432,6 +474,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("stand", (client) => this.standUp(client.sessionId));
     this.handle("orderMeal", (client, msg) => void this.service?.order(client, msg).catch(() => undefined));
     this.handle("eatDish", (client, msg) => this.service?.eat(client, msg));
+    this.handle("waystoneTravel", (client, msg) => void this.waystones.travel(client, msg).catch(() => undefined));
     this.handle("houseBuy", (client, msg) => void this.housing.buy(client, msg).catch(() => undefined));
     this.handle("houseAccess", (client, msg) => void this.housing.access(client, msg).catch(() => undefined));
     this.handle("houseDeposit", (client, msg) => void this.housing.coins(client, msg.coins, true).catch(() => undefined));
@@ -463,6 +506,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("questAccept", (client, msg) => this.quests.accept(client, msg));
     this.handle("questTurnIn", (client, msg) => void this.quests.turnIn(client, msg).catch(() => undefined));
     this.handle("questAbandon", (client, msg) => this.quests.abandon(client, msg));
+    this.handle("questTrack", (client, msg) => this.guide.track(client, msg));
     this.handle("questLog", (client) => this.quests.sendLog(client.sessionId));
     this.handle("plotRent", (client, msg) => void this.farming.rent(client, msg).catch(() => undefined));
     this.handle("plant", (client, msg) => void this.farming.plant(client, msg).catch(() => undefined));
@@ -666,6 +710,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.reps.join(client.sessionId);
     await this.law.join(client.sessionId);
     await this.guilds.join(client.sessionId);
+    await this.waystones.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
     await this.inventory.join(client.sessionId);
@@ -709,6 +754,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.guilds.leave(client.sessionId);
     this.housing.leave(client.sessionId);
     this.seated.delete(client.sessionId);
+    this.waystones.leave(client.sessionId);
+    this.guide.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
     this.crafting.cancel(client.sessionId);

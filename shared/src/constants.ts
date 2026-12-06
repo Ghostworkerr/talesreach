@@ -33,6 +33,11 @@ export const START_MAP = "inn";
 /** Maps the world room serves. */
 export const WORLD_MAPS = ["inn", "crossroads", "smithy", "store", "chapel", "watchhouse", "millbrook", "millbrook_inn", "ward", "house"] as const;
 export type WorldMapName = (typeof WORLD_MAPS)[number];
+/** What each place is called (mini-map labels, door arrows, waypoints). */
+export const MAP_TITLES: Record<WorldMapName, string> = {
+  inn: "Crossroads Inn", crossroads: "The Crossroads", smithy: "Smithy", store: "General Store", chapel: "Chapel of the Dawn",
+  watchhouse: "Watch House", millbrook: "Millbrook", millbrook_inn: "Mill Wheel Inn", ward: "Hearthside Ward", house: "Cottage",
+};
 
 /** Interior maps: weather stays outside (you still hear it), and lighting is softer. */
 export const INDOOR_MAPS: readonly string[] = ["inn", "smithy", "store", "chapel", "watchhouse", "millbrook_inn", "house"];

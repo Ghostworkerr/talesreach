@@ -149,6 +149,10 @@ export interface AccountStore {
   saveReputation(accountId: string, json: string): Promise<void>;
   /** Wanted stars, jail and recent kills as saved JSON (task 3.4). */
   law(accountId: string): Promise<string>;
+  /** Waystones found (ids). */
+  waystones(accountId: string): Promise<string[]>;
+  /** Remember a newly found waystone; returns the full list. */
+  addWaystone(accountId: string, id: string): Promise<string[]>;
   saveLaw(accountId: string, json: string): Promise<void>;
   /** Put coins on someone's head (paid now, logged); held until someone claims them. */
   postBounty(posterId: string, targetId: string, coins: number): Promise<"ok" | "poor" | "self" | "missing">;
@@ -765,6 +769,22 @@ export class SqlAccountStore implements AccountStore {
     return a?.law ?? "";
   }
 
+  async waystones(accountId: string): Promise<string[]> {
+    const [a] = await this.db.select({ w: accounts.waystones }).from(accounts).where(eq(accounts.id, accountId));
+    return a?.w ? a.w.split(",") : [];
+  }
+
+  async addWaystone(accountId: string, id: string): Promise<string[]> {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select({ w: accounts.waystones }).from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const list = a?.w ? a.w.split(",") : [];
+      if (!a || list.includes(id)) return list;
+      list.push(id);
+      await tx.update(accounts).set({ waystones: list.join(",") }).where(eq(accounts.id, accountId));
+      return list;
+    });
+  }
+
   async saveLaw(accountId: string, json: string) {
     await this.db.update(accounts).set({ law: json }).where(eq(accounts.id, accountId));
   }
@@ -1200,7 +1220,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -1617,6 +1637,21 @@ export class MemoryAccountStore implements AccountStore {
   async saveLaw(accountId: string, json: string) {
     const a = this.accounts.get(accountId);
     if (a) a.law = json;
+  }
+
+  async waystones(accountId: string) {
+    const w = this.accounts.get(accountId)?.waystones;
+    return w ? w.split(",") : [];
+  }
+
+  async addWaystone(accountId: string, id: string) {
+    const a = this.accounts.get(accountId);
+    const list = a?.waystones ? a.waystones.split(",") : [];
+    if (a && !list.includes(id)) {
+      list.push(id);
+      a.waystones = list.join(",");
+    }
+    return list;
   }
 
   private readonly bountyRows: { targetId: string; posterId: string; coins: number }[] = [];

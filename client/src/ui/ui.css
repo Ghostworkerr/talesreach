@@ -785,3 +785,42 @@
 .meal-panel .dish .icon { font-size: 22px; }
 .meal-panel .dish small { display: block; font-size: 11px; color: var(--ink-soft); }
 .meal-panel .dish .price { font-weight: 700; }
+
+/* Mini-map and the big map (owner request). */
+.map-btn { right: calc(346px + var(--safe-right)); }
+.map-panel {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(920px, calc(100vw - 20px));
+  max-height: calc(100vh - 20px - var(--safe-top) - var(--safe-bottom)); overflow: auto; z-index: 30;
+}
+.map-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.map-panel h2 { margin: 2px 0 6px; font: 700 18px Georgia, serif; color: var(--wood); }
+.map-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.map-panel .map-body { display: flex; gap: 10px; align-items: flex-start; }
+.map-panel .map-frame { flex: 1; min-width: 0; display: flex; justify-content: center; }
+.map-panel canvas { border: 3px solid #5a3b22; border-radius: 6px; image-rendering: pixelated; background: #1c140c; }
+.map-panel .legend { list-style: none; margin: 0; padding: 0; font-size: 12px; width: 170px; flex: none; }
+.map-panel .legend li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.map-panel .legend .key { width: 18px; text-align: center; font-weight: 700; }
+.map-panel .key.me { color: #e0a800; } .map-panel .key.pl { color: #3c8fe0; } .map-panel .key.pa { color: #3fb44e; }
+.map-panel .key.np { color: #c9a24a; } .map-panel .key.q { color: #d9a400; font-family: Georgia, serif; } .map-panel .key.mo { color: #e2473b; } .map-panel .key.dr { color: #e0a800; }
+@media (max-width: 700px) { .map-panel .map-body { flex-direction: column; } .map-panel .legend { width: auto; columns: 2; } }
+/* Waystones. */
+.waystone-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(380px, calc(100vw - 20px)); font-size: 13px; z-index: 25; }
+.waystone-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.waystone-panel h2 { margin: 2px 0; font: 700 18px Georgia, serif; color: #2f6f8f; }
+.waystone-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.waystone-panel .note { color: var(--ink-soft); font-size: 12px; }
+.waystone-panel .stones { list-style: none; margin: 0; padding: 0; }
+.waystone-panel .stones li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(90,59,34,.25); min-height: 44px; }
+.waystone-panel .stones small { display: block; color: var(--ink-soft); font-size: 11px; }
+.waystone-panel .stones li.unknown { opacity: .55; }
+/* Quest arrow (owner request). */
+.quest-arrow, .quest-marker { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 5; will-change: transform; }
+.quest-arrow .tip { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; display: grid; place-items: center; font-size: 26px; color: #ffd34d; text-shadow: 0 0 2px #3a2410, 0 0 6px rgba(255, 211, 77, .8); animation: quest-arrow-pulse 1s ease-in-out infinite; }
+.quest-arrow .dist { position: absolute; left: -24px; top: 16px; width: 48px; text-align: center; font: 700 11px system-ui, sans-serif; color: #fff3c4; text-shadow: 0 1px 2px #000; }
+.quest-marker .pin { position: absolute; left: -10px; top: -30px; width: 20px; text-align: center; font-size: 18px; color: #ffd34d; text-shadow: 0 0 2px #3a2410, 0 0 6px rgba(255, 211, 77, .8); animation: quest-marker-bob .9s ease-in-out infinite; }
+.quest-marker .what { position: absolute; left: -90px; top: -48px; width: 180px; text-align: center; font: 600 11px Georgia, serif; color: #fff3c4; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+@keyframes quest-arrow-pulse { 50% { opacity: .65; } }
+@keyframes quest-marker-bob { 50% { translate: 0 -5px; } }
+.quest .qfoot .follow.on { background: #ffd34d; color: #3a2410; }
+.quest-tracker .tq.following b::after { content: " 📍"; }
