@@ -84,6 +84,7 @@ export const ClientMessageSchemas = {
   guildRank: GuildRankMessage,
   guildMotd: GuildMotdMessage,
   guildInfo: EmptyMessage,
+  pray: EmptyMessage,
   lowerSkill: LowerSkillMessage,
   inventory: InventoryRequestMessage,
   moveItem: MoveItemMessage,

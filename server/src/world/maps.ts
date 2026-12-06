@@ -11,7 +11,7 @@ const cache = new Map<string, GameMap>();
 export function loadMap(name: string): GameMap {
   const hit = cache.get(name);
   if (hit) return hit;
-  if (!/^[a-z0-9-]+$/.test(name)) throw new Error("bad map name");
+  if (!/^[a-z0-9_-]+$/.test(name)) throw new Error("bad map name");
   const map = parseTiledMap(JSON.parse(readFileSync(`${MAPS_DIR}${name}.tmj`, "utf8")));
   cache.set(name, map);
   return map;

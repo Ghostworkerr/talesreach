@@ -382,6 +382,18 @@ export class SurvivalView {
       view.crouch(800);
       this.scene.time.delayedCall(250, () => view.lunge(3, 0, 120));
       if (mine) audio.play("cloth", { volume: 0.25, detune: 400 });
+    } else if (action === "praying") {
+      // Kneeling at the altar (task 3.6a): head bowed, a slow breath, motes of light drifting up.
+      view.crouch(2100);
+      this.scene.time.addEvent({
+        delay: 300,
+        repeat: 5,
+        callback: () => {
+          const m = this.scene.add.circle(view.feet.x + (Math.random() - 0.5) * 14, view.feet.y - 2, 1.2, 0xffe6a0, 0.9).setDepth(view.feet.y + 50);
+          this.scene.tweens.add({ targets: m, y: m.y - 18, alpha: 0, duration: 900, ease: "Sine.easeOut", onComplete: () => m.destroy() });
+        },
+      });
+      if (mine) audio.play("jingleWelcome", { volume: 0.25, detune: -300 });
     } else if (action === "rocks") {
       // Breaking rocks in the cell: a big swing and flying chips.
       view.swingWeapon("bash", 300);

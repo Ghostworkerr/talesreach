@@ -101,7 +101,7 @@ describe("maps and doors", () => {
     expect(p.travels[0]).toMatchObject({ map: "crossroads", x: front.x, y: front.y });
 
     // Back in: walk into the inn door from the front step.
-    const door = maps.crossroads!.zones.find((z) => z.type === "door")!;
+    const door = maps.crossroads!.zones.find((z) => z.type === "door" && z.props.to === "inn")!;
     for (let i = 0; i < 20 && me(p).map === "crossroads"; i++) {
       const pos = me(p);
       const dx = door.x + door.width / 2 - pos.x;

@@ -69,7 +69,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 3.4 Crime, Wanted levels, guards, fines/jail/pardon; PvP lawless zones; player
       bounties; bandit life + Thieves' Den with anti-grief rules.
 - [x] 3.5 Guilds + guild chat.
-- [ ] 3.6a World expansion: enterable Smithy, General Store, Chapel, Watch House in the
+- [x] 3.6a World expansion: enterable Smithy, General Store, Chapel, Watch House in the
       Crossroads (interiors behind a fade); the road east to a second town, Millbrook, with its
       own inn, market, NPCs and quests (see docs/RESEARCH.md).
 - [ ] 3.6b Player housing: the Hearthside Ward with plots; every house interior is its own

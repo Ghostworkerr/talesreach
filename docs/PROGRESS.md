@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.5** is finished, tested (339 tests) and on `main`.
-**Next task: 3.6a (world expansion — enterable buildings + Millbrook)**; 3.6 was split into 3.6a–d after the owner asked for housing, guild halls, building and more regions (plan in `docs/RESEARCH.md`) in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
+Everything up to and including **task 3.6a** is finished, tested (348 tests) and on `main`.
+**Next task: 3.6b (player housing ward)**; 3.6 was split into 3.6a–d after the owner asked for housing, guild halls, building and more regions (plan in `docs/RESEARCH.md`) in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -293,6 +293,18 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   Guild chat goes through `Social.chat` via the `guildMates` hook (same filters as all chat). Client:
   `client/src/ui/guildPanel.ts` (🛡️ button / G key), Guild chat tab, "Invite to guild" in the player
   menu, [TAG] in name labels, shield-and-sparks cheer. Tests: `tests/guilds.test.ts` (port 2614).
+- World expansion (from 3.6a): `WORLD_MAPS` now has inn, crossroads, smithy, store, chapel, watchhouse,
+  millbrook, millbrook_inn (`INDOOR_MAPS` = the interiors). Generators: `tools/maps/build-interiors.mjs`
+  (one `room()` helper per interior), `tools/maps/build-millbrook.mjs`; `npm run maps` runs them all.
+  Doors are zones of type "door" with `to`/`spot`; the Crossroads road's east end leads to Millbrook.
+  The jail moved into the Watch House (`JAIL_MAP` in law.ts). New NPCs (npcs.ts): smith Gareth, grocer
+  Pell, priestess Sister Ama, Captain Orla, miller Hedda (Millbrook), host Rowan (Mill Wheel Inn), with
+  dialogue in dialogue.ts and shops smith/grocer/miller/host in vendors.ts (the miller pays 55% for
+  goods, so hauling grain to Millbrook pays). The chapel: message "pray" (blessing: full health and
+  stamina, Church +2, once per 10 min per account) and pardons can be asked of the priestess too.
+  Millbrook monsters in monsters.ts (`mb_*`). Client: door signs, Millbrook's turning water wheel, the
+  altar glow, the kneeling prayer and the blessing light. Tests: `tests/regions.test.ts` (door
+  round-trips, every map reaches the Crossroads, no shop arbitrage, live server on port 2615).
 
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
@@ -340,6 +352,7 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
 | 3.2 Professions, quality, NPC jobs | done | workbench, loom, alchemy table, brewing barrel; Crude→Masterwork gear with maker's name; shifts for Tobin, Marta and Bram with wages and promotions |
 | 3.3 Reputation, Fame/Infamy, titles | done | standing with the Crossroads and five factions, public Fame/Infamy, titles for Honoured/famous, prices follow standing |
+| 3.6a Enterable buildings + Millbrook | done | smithy, general store, chapel (blessing, pardons), Watch House (jail inside), the road east to Millbrook with its inn, mill, market and monsters |
 | 3.5 Guilds + guild chat | done | found a guild at the notice board (250 coins), tag by names, ranks, message of the day, guild chat |
 | 3.4 Crime, the Watch, jail, bounties | done | pickpocketing, Wanted stars, guards who chase and arrest, fine or jail (break rocks), bounties, pardons, lawless-land PvP Infamy, Thieves' Den fence |
 | 3.2 | not started | next: professions, crafting chains, quality tiers, NPC jobs |
@@ -391,3 +404,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 3.5 done — guilds. Tap the new 🛡️ button (or press G). Stand by the notice board on the market square and found a guild for 250 coins: pick a name and a 2–4 letter tag, which then shows in front of every member's name. Leaders and Officers can tap another player → "Invite to guild". Members get a private Guild chat tab that reaches guild mates anywhere. Leaders promote Officers, hand over the guild or remove people; Officers can remove Members and set a message of the day. If the Leader leaves, the longest-serving Officer takes over. A shield with sparks pops over your head when you found, join or get promoted. Chat safety filters apply to guild chat as everywhere. 338 tests.
 - 2026-12-06: Owner request — empty needs now hurt. Hungry or thirsty: a little weaker (90% damage) and slower stamina. Starving, parched or freezing: slow, weak (75–80% damage), no natural healing, and health drains (about 4 min starving, 3 min parched, 5 min freezing to empty). Out in the wilds you can collapse; in town it wears you down to 10 health but never knocks you out, so nobody gets stuck in a loop. (`needEffects` in `shared/src/survival.ts`, drain in `Combat.updatePlayer`.) 339 tests.
 - 2026-12-06: Studied old-school WoW, Toram Online, Albion Online, EVE Online and the housing in FFXIV, ESO, Albion, WoW and ArcheAge (mechanics only, nothing copied). Wrote `docs/RESEARCH.md` and split housing into 3.6a world expansion (enterable buildings, a second town), 3.6b player housing ward, 3.6c build mode + furniture, 3.6d guild treasury + guild halls.
+- 2026-12-06: 3.6a done — a bigger world. The Crossroads now has four buildings you can walk into, each with a swinging sign: the Smithy (Gareth sells iron swords and helms and buys ore; anvil and forge inside), Pell's General Store (food, ale, warm clothes, camping kits), the Chapel of the Dawn (kneel with Sister Ama for a blessing that heals you, once every 10 minutes; ask her for a pardon) and the Watch House (Captain Orla; the jail cell is inside now). Follow the road east off the edge of the map to reach Millbrook, a second village: a river with a bridge, a turning water wheel, Hedda the miller (pays the best price for grain), the Mill Wheel Inn with Rowan's stew, its own quest board, well and Trading Post stall, wolves in the Northwood and boars and goblins across the river. 348 tests.

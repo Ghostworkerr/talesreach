@@ -29,6 +29,8 @@ export const DEEDS = {
   masterwork: { fame: 3, standing: { merchants: 5 } },
   /** A harvest brought in. */
   harvest: { standing: { farmers: 3 } },
+  /** A prayer at the chapel (task 3.6a). */
+  prayer: { standing: { church: 2 } },
 } satisfies Record<string, DeedEffect>;
 
 export type Deed = keyof typeof DEEDS;
@@ -38,4 +40,8 @@ export const VENDOR_FACTION: Record<string, FactionId> = {
   innkeeper: "crossroads",
   trader: "merchants",
   fence: "thieves",
+  smith: "crossroads",
+  grocer: "merchants",
+  miller: "farmers",
+  host: "farmers",
 };

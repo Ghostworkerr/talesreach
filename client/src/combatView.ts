@@ -17,7 +17,7 @@ import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
 import { audio, type SfxName } from "./audio";
 import type { CombatUi } from "./ui/combatUi";
-import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook, drawWorkbench, drawLoom, drawAlchemy, drawBrewery, drawJail } from "./monsterArt";
+import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook, drawWorkbench, drawLoom, drawAlchemy, drawBrewery, drawJail, drawMillWheel, drawAltarGlow, drawDoorSign } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
 export interface FighterView {
@@ -119,6 +119,16 @@ const DEPTH_TELE = 2.4;
  * downed pose. It sends only intentions ("attack toward here", "dodge", "guard");
  * the server decides what actually happens.
  */
+/** What the sign over each door says (by where the door leads). */
+const DOOR_SIGNS: Record<string, string> = {
+  smithy: "⚒ Smithy",
+  store: "General Store",
+  chapel: "✝ Chapel",
+  watchhouse: "Watch House",
+  millbrook_inn: "Mill Wheel Inn",
+  inn: "Crossroads Inn",
+};
+
 export class CombatView {
   private readonly mobs = new Map<string, MobAvatar>();
   private readonly fx = new Map<string, PlayerFx>();
@@ -594,6 +604,11 @@ export class CombatView {
     this.racks = [];
     this.racksMap = this.host.mapName();
     let graves = 0;
+    // Signs over doors into buildings (task 3.6a).
+    for (const z of this.host.map().zones) {
+      const sign = z.type === "door" ? DOOR_SIGNS[String(z.props.to)] : undefined;
+      if (sign) this.racks.push(drawDoorSign(this.scene, z.x + z.width / 2, z.y - 30, sign));
+    }
     for (const pt of this.host.map().points) {
       // Monster places (task 2.6).
       if (pt.type === "grave") this.racks.push(drawGrave(this.scene, pt.x, pt.y + 6, graves++));
@@ -609,6 +624,9 @@ export class CombatView {
       if (pt.type === "brewery") this.racks.push(drawBrewery(this.scene, pt.x, pt.y + 6));
       if (pt.type === "well") this.racks.push(drawWell(this.scene, pt.x, pt.y + 6));
       if (pt.type === "quest_board") this.racks.push(drawQuestBoard(this.scene, pt.x, pt.y + 6));
+      // Task 3.6a: Millbrook's water wheel and the chapel altar's glow.
+      if (pt.type === "mill_wheel") this.racks.push(drawMillWheel(this.scene, pt.x, pt.y));
+      if (pt.type === "altar") this.racks.push(drawAltarGlow(this.scene, pt.x, pt.y));
       if (pt.type === "market") {
         const sign = drawMarketSign(this.scene, pt.x - 14, pt.y + 10);
         // The board sways a little in the breeze.

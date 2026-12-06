@@ -201,7 +201,33 @@ for (let y = 63; y <= 71; y++) {
   }
 }
 
+// Task 3.6a: buildings you can walk into — the smithy, the chapel, the Watch House (with the jail
+// inside) and Pell's general store. Each door leads to its own small interior map.
+const enterable = [];
+function enterableBuilding(name, x0, y0, w, roof, door, windows, spot) {
+  for (let y = y0 - 1; y <= y0 + roof + 4; y++) for (let x = x0 - 1; x <= x0 + w; x++) {
+    for (const layer of ["walls", "decor", "furniture", "above"]) m.put(layer, x, y, 0);
+    m.clear(x, y);
+  }
+  const d = building(x0, y0, w, roof, { door, windows });
+  m.clear(d.x, d.y);
+  m.put("decor", d.x - 1, d.y, rpg(T.torch));
+  enterable.push({ name, door: d, spot });
+  return d;
+}
+enterableBuilding("smithy", 66, 51, 6, 3, 2, [4], "smithy_entry");
+enterableBuilding("chapel", 78, 50, 7, 3, 3, [1, 5], "chapel_entry");
+enterableBuilding("watchhouse", 44, 77, 6, 2, 2, [4], "watchhouse_entry");
+enterableBuilding("store", 78, 79, 6, 2, 2, [4], "store_entry");
+
 // ---- objects ----
+for (const b of enterable) {
+  m.zone(`${b.name}_door`, "door", b.door.x, b.door.y, 1, 1, { to: b.name, spot: b.spot });
+  m.point(`${b.name === "watchhouse" ? "watch" : b.name}_front`, "arrival", b.door.x, b.door.y + 2);
+}
+// The road east (task 3.6a): walk off the east end of the road to reach Millbrook.
+m.zone("east_road_exit", "door", W - 2, ROAD_Y[0], 2, 2, { to: "millbrook", spot: "west_gate" });
+m.point("east_road", "arrival", W - 5, ROAD_Y[0]);
 // The inn door: step into it to go inside.
 m.zone("inn_door", "door", inn.x, inn.y, 2, 1, { to: "inn", spot: "inn_entry" });
 // Where you appear when you walk out of the inn.
@@ -309,12 +335,10 @@ for (const layer of ["decor", "furniture", "above"]) m.put(layer, 57, 80, 0);
 m.point("quest_board_1", "quest_board", 57, 80);
 m.solid(57, 80);
 
-// The Watch (task 3.4): guard patrol posts around town, and the jail cell by the west road
-// (a cage drawn by the game around the spot where prisoners stand). The fence of the Thieves'
-// Den waits by the bandit fire.
+// The Watch (task 3.4): guard patrol posts around town. The fence of the Thieves' Den waits by
+// the bandit fire.
 for (const [name, x, y] of [["guard_post_1", 52, 74], ["guard_post_2", 62, 74], ["guard_post_3", 72, 76], ["guard_post_4", 76, 84], ["guard_post_5", 52, 84], ["guard_post_6", 64, 78]]) m.point(name, "npc_spot", x, y);
-m.point("jail_cell", "jail", 47, 84);
-m.point("jail_exit", "place", 49, 84);
+// (The jail cell itself is inside the Watch House since task 3.6a.)
 m.point("fence", "npc_spot", 19, 66);
 m.point("fence_rest", "npc_spot", 17, 65);
 

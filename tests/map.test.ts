@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CHUNK_TILES, FEET, doorAt, feetBlocked, findPath, isBlockedTile, parseTiledMap, stepMovement, zoneAt, type GameMap } from "@talesreach/shared";
+import { CHUNK_TILES, FEET, WORLD_MAPS, doorAt, feetBlocked, findPath, isBlockedTile, parseTiledMap, stepMovement, zoneAt, type GameMap } from "@talesreach/shared";
 // @ts-expect-error plain JS build tool (no type declarations)
 import { chunkMap } from "../tools/maps/build-chunks.mjs";
 
@@ -65,7 +65,7 @@ describe("the Crossroads region", () => {
 });
 
 describe("doors", () => {
-  const maps: Record<string, GameMap> = { inn, crossroads: region };
+  const maps: Record<string, GameMap> = Object.fromEntries(WORLD_MAPS.map((n) => [n, parseTiledMap(read(n))]));
 
   it("every door leads to a real arrival point that is open floor and not itself a door", () => {
     for (const [name, map] of Object.entries(maps)) {

@@ -162,6 +162,87 @@ export function fenceDialog(name: string, ctx: TalkContext): Dialog {
   };
 }
 
+// ---- Task 3.6a: the smithy, the store, the chapel, the Watch House and Millbrook ----
+
+function shopDialog(speaker: string, vendor: string, text: string, buy = "Let's trade"): Dialog {
+  return { speaker, point: "", text, options: [{ id: `trade:${vendor}`, label: buy }, { id: "bye", label: "Goodbye" }] };
+}
+
+export function smithDialog(name: string, ctx: TalkContext): Dialog {
+  const text = ctx.activity === "resting"
+    ? "*wipes soot from his brow* Forge is banked for the night, but I'll still sell you steel."
+    : ctx.talks === 0
+      ? `${name}, smith of the Crossroads. Iron blades, iron helms — and I pay fair for ore and bars. Mend your gear at my anvil any time.`
+      : pick([
+          "Bring me iron ore and I'll pay better than Bram does.",
+          "A blade's only as good as the hand — and the whetstone.",
+          "Smelt ore at the anvil, then make something worth carrying.",
+        ], ctx.talks + ctx.time.day);
+  return shopDialog(`${name} the Smith`, "smith", text, "Show me your steel");
+}
+
+export function grocerDialog(name: string, ctx: TalkContext): Dialog {
+  const text = ctx.talks === 0
+    ? `Welcome to Pell's! Bread, meat, ale, warm clothes, camping kits — if a traveller needs it, I've got it. Or I'll get it.`
+    : pick([
+        "Millbrook's miller pays better for grain than I do. Just saying.",
+        "Fresh stock in this morning. Well — this week.",
+        "Going out in the cold? Take a hood. You'll thank me.",
+      ], ctx.talks + ctx.time.day);
+  return shopDialog(`${name} the Shopkeeper`, "grocer", text, "Browse the shelves");
+}
+
+export function priestessDialog(name: string, ctx: TalkContext): Dialog {
+  const text = (ctx.infamy ?? 0) > 0
+    ? `Every soul can be mended, ${ctx.playerName || "child"}. A gift to the Watch's poor box and your misdeeds may be forgiven. Or kneel, and be blessed.`
+    : ctx.talks === 0
+      ? `Peace be with you. I am ${name}. Kneel at the altar and the Dawn will mend your wounds — and here, the troubled may seek a pardon.`
+      : pick(["The light finds everyone in the end.", "Rest a while. The road will wait.", "Weddings will be held here, one day soon."], ctx.talks + ctx.time.day);
+  return {
+    speaker: `${name}`,
+    point: "",
+    text,
+    options: [
+      { id: "pray", label: "🙏 Pray for a blessing" },
+      { id: "pardonList", label: "🕊️ Seek a pardon" },
+      { id: "bye", label: "Peace be with you" },
+    ],
+  };
+}
+
+export function captainDialog(name: string, ctx: TalkContext): Dialog {
+  const text = (ctx.wanted ?? 0) > 0
+    ? "Walked right into the Watch House, did you? Bold. Pay your fine at the next guard you meet — or sit in that cell."
+    : (ctx.infamy ?? 0) >= 50
+      ? `${ctx.playerName}. Your name comes up a lot in this room. Mind it doesn't come up again.`
+      : pick([
+          `Captain ${name} of the Crossroads Watch. That cell's empty — let's keep it so.`,
+          "Bounties on the board are paid by the town. Bring criminals down outside the walls.",
+          "Millbrook has no Watch of its own. Outlaws like that. I don't.",
+        ], ctx.talks + ctx.time.day);
+  return { speaker: `Captain ${name}`, point: "", text, options: [{ id: "bye", label: "Yes, Captain." }] };
+}
+
+export function millerDialog(name: string, ctx: TalkContext): Dialog {
+  const text = ctx.activity === "resting"
+    ? "The wheel's still turning, even if I'm not. What do you need?"
+    : ctx.talks === 0
+      ? `Welcome to Millbrook! I'm ${name}. I grind the grain for half the vale — bring me wheat, barley or flax and I'll pay more than any town stall.`
+      : pick([
+          "Rats in the lower fields again at night. Brave souls wanted.",
+          "Wolves in the Northwood, boars across the river. Mind the bridge after dark.",
+          "Flour for bread, seeds for planting — that's the miller's trade.",
+        ], ctx.talks + ctx.time.day);
+  return shopDialog(`${name} the Miller`, "miller", text, "Let's trade");
+}
+
+export function hostDialog(name: string, ctx: TalkContext): Dialog {
+  const text = ctx.talks === 0
+    ? `Welcome to the Mill Wheel! ${name}'s my name. Hot stew, river fish, honest ale. Sit by the fire and dry off.`
+    : pick(["The fire's warm and the ale's cold.", "Travellers from the Crossroads! Tell me the news.", "Try the stew — mushrooms from the Northwood."], ctx.talks + ctx.time.day);
+  return shopDialog(`${name} the Innkeeper`, "host", text, "What's on the menu?");
+}
+
 const TRADER_TIPS = [
   "Mushrooms and herbs grow in the forest to the north. Make a fine stew.",
   "Iron rocks out east and west — bring the ore to the anvil by the inn and smelt it.",

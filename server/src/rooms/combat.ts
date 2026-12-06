@@ -177,7 +177,7 @@ const FIRE_STOPS_REGEN_MS = 6000;
 /** Everyday actions (and equipping) that end by themselves when their time is up. */
 const CHORES = new Set([
   "equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting",
-  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks",
+  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks", "praying",
 ]);
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */

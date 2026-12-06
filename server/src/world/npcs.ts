@@ -103,6 +103,74 @@ export const NPC_DEFS: NpcDef[] = [
     start: "fence",
     routines: [{ from: 0, to: 24, activity: "lurking", spots: ["fence", "fence_rest"], pause: [20, 40] }],
   },
+  // Task 3.6a: people behind the new doors in the Crossroads, and the folk of Millbrook.
+  {
+    id: "smith",
+    name: "Gareth",
+    title: "Smith",
+    frame: 324,
+    map: "smithy",
+    start: "smith",
+    routines: [
+      { from: 6, to: 20, activity: "working", spots: ["smith_forge", "smith_anvil", "smith_counter", "smith_anvil"], pause: [6, 14] },
+      { from: 20, to: 6, activity: "resting", spots: ["smith_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "grocer",
+    name: "Pell",
+    title: "Shopkeeper",
+    frame: 432,
+    map: "store",
+    start: "grocer",
+    routines: [
+      { from: 7, to: 21, activity: "working", spots: ["grocer", "grocer_shelf_1", "grocer", "grocer_shelf_2"], pause: [6, 16] },
+      { from: 21, to: 7, activity: "resting", spots: ["grocer_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "priestess",
+    name: "Sister Ama",
+    title: "Priestess",
+    frame: 270,
+    map: "chapel",
+    start: "priestess",
+    routines: [{ from: 0, to: 24, activity: "working", spots: ["priestess_altar", "priestess_pews_1", "priestess_altar", "priestess_pews_2"], pause: [12, 30] }],
+  },
+  {
+    id: "captain",
+    name: "Orla",
+    title: "Captain",
+    frame: 541,
+    map: "watchhouse",
+    start: "captain",
+    routines: [{ from: 0, to: 24, activity: "working", spots: ["captain_desk", "captain_cell", "captain_door", "captain_desk"], pause: [10, 25] }],
+  },
+  {
+    id: "miller",
+    name: "Hedda",
+    title: "Miller",
+    frame: 378,
+    map: "millbrook",
+    start: "miller",
+    routines: [
+      { from: 6, to: 12, activity: "working", spots: ["miller", "miller_door", "miller_fields", "miller_door"], pause: [8, 20] },
+      { from: 12, to: 20, activity: "working", spots: ["miller_square", "miller", "miller_door"], pause: [10, 24] },
+      { from: 20, to: 6, activity: "resting", spots: ["miller_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "host",
+    name: "Rowan",
+    title: "Innkeeper",
+    frame: 486,
+    map: "millbrook_inn",
+    start: "host",
+    routines: [
+      { from: 7, to: 23, activity: "working", spots: ["host", "host_bar_1", "host_tables", "host_bar_2"], pause: [6, 14] },
+      { from: 23, to: 7, activity: "resting", spots: ["host_hearth"], pause: [60, 120] },
+    ],
+  },
 ];
 
 /** Guards of the Watch (they chase criminals). */

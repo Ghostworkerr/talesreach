@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { WORLD_DAY_MS, WORLD_EPOCH_MS, isBlockedTile, parseTiledMap } from "@talesreach/shared";
+import { WORLD_DAY_MS, WORLD_EPOCH_MS, WORLD_MAPS, isBlockedTile, parseTiledMap } from "@talesreach/shared";
 import { NPC_DEFS, NPC_SPEED, NpcBrain, routineAt } from "../server/src/world/npcs.js";
 import { bardDialog, innkeeperDialog, serverDialog } from "../server/src/world/dialogue.js";
 import { worldTime } from "@talesreach/shared";
 
 const map = parseTiledMap(JSON.parse(readFileSync(new URL("../assets/maps/inn.tmj", import.meta.url), "utf8")));
 const region = parseTiledMap(JSON.parse(readFileSync(new URL("../assets/maps/crossroads.tmj", import.meta.url), "utf8")));
-const mapOf = (d: { map?: string }) => (d.map === "crossroads" ? region : map);
+const allMaps = Object.fromEntries(WORLD_MAPS.map((n) => [n, parseTiledMap(JSON.parse(readFileSync(new URL(`../assets/maps/${n}.tmj`, import.meta.url), "utf8")))]));
+const mapOf = (d: { map?: string }) => (d.map === "crossroads" ? region : d.map ? allMaps[d.map]! : map);
 const def = (id: string) => NPC_DEFS.find((d) => d.id === id)!;
 /** Server time at a given world hour (day 10). */
 const at = (hour: number) => WORLD_EPOCH_MS + 9 * WORLD_DAY_MS + (hour / 24) * WORLD_DAY_MS;

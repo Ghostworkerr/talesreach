@@ -80,6 +80,9 @@ export interface WantedEntry {
 }
 
 /** "pickpocket": try to lift a few coins from an NPC you're standing next to. */
+/** The chapel's blessing (task 3.6a): health and stamina back, at most once per this long. */
+export const BLESSING_COOLDOWN_MS = 10 * 60_000;
+
 export const PickpocketMessage = z.object({ npc: z.string().regex(/^[a-z0-9_]{2,24}$/) }).strict();
 /** "arrestChoice": after an arrest, pay the fine or go quietly to jail. */
 export const ArrestChoiceMessage = z.object({ choice: z.enum(["fine", "jail"]) }).strict();

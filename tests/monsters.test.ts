@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { feetBlocked, parseClientMessage, parseTiledMap, zoneAt, type GameMap } from "@talesreach/shared";
+import { WORLD_MAPS, feetBlocked, parseClientMessage, parseTiledMap, zoneAt, type GameMap } from "@talesreach/shared";
 import type { Client } from "@colyseus/core";
 import { Combat } from "../server/src/rooms/combat.js";
 import { MobState, PlayerState, WorldState } from "../server/src/rooms/WorldState.js";
@@ -10,7 +10,7 @@ import { MONSTERS, SPAWNS, type MonsterKind } from "../server/src/world/monsters
 
 // Task 2.6: monsters with behaviours, spawns, drops and the Hollow Stag.
 const read = (name: string) => parseTiledMap(JSON.parse(readFileSync(new URL(`../assets/maps/${name}.tmj`, import.meta.url), "utf8")));
-const maps: Record<string, GameMap> = { inn: read("inn"), crossroads: read("crossroads") };
+const maps: Record<string, GameMap> = Object.fromEntries(WORLD_MAPS.map((n) => [n, read(n)]));
 const region = maps.crossroads!;
 
 interface FakeClient {
@@ -127,8 +127,10 @@ describe("the monster table", () => {
         for (let tx = s.area.x0; tx <= s.area.x1; tx++) {
           const x = tx * 16 + 8;
           const y = ty * 16 + 8;
-          expect(zoneAt(region, x, y)?.name, s.id).not.toBe("town");
-          if (!feetBlocked(region.grid, x, y)) open++;
+          const m = maps[s.map]!;
+          // Never inside a safe town (the Crossroads "town", Millbrook "village").
+          expect(["town", "village"], s.id).not.toContain(zoneAt(m, x, y)?.name);
+          if (!feetBlocked(m.grid, x, y)) open++;
         }
       }
       expect(open, s.id).toBeGreaterThan(s.count);

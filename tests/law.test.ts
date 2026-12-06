@@ -368,7 +368,7 @@ describe("the law through the server (task 3.4)", () => {
     const me = room.state.players.get(sid)!;
     expect(me.jailed).toBe(true);
     const x = me.x;
-    for (let i = 1; i <= 5; i++) p.room.send("move", { seq: i, x: 1, y: 0 });
+    for (let i = 1; i <= 5; i++) p.room.send("input", { seq: me.ack + i, x: 1, y: 0 });
     p.room.send("attack", { aim: { x: 1, y: 0 } });
     await wait(400);
     expect(me.x).toBe(x);

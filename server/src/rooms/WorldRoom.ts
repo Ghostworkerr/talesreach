@@ -2,6 +2,7 @@ import { Room, ServerError, type Client, type Deferred } from "@colyseus/core";
 import { StateView } from "@colyseus/schema";
 import {
   type SkillId,
+  BLESSING_COOLDOWN_MS,
   FIRE_WARM_RANGE,
   INDOOR_MAPS,
   START_MAP,
@@ -192,7 +193,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     stealth: (sid) => this.combat?.skillLevel(sid, "stealth") ?? 1,
     practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill, amount),
     downed: (sid) => this.combat?.isDowned(sid) ?? false,
-    nearBoard: (sid) => this.quests.nearBoard(sid),
+    nearBoard: (sid): boolean => this.quests.nearBoard(sid) || this.nearNpcSid(sid, "priestess"),
     remember: (sid, npc, event, weight, note) => this.quests.remember(sid, npc, event, weight, note),
     findPeer: (sid, pid) => this.social.findPeer(sid, pid),
     notifyNear: (sid, type, msg) => {
@@ -374,6 +375,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("guildRank", (client, msg) => void this.guilds.rank(client, msg).catch(() => undefined));
     this.handle("guildMotd", (client, msg) => void this.guilds.motd(client, msg).catch(() => undefined));
     this.handle("guildInfo", (client) => void this.guilds.sendInfo(client).catch(() => undefined));
+    this.handle("pray", (client) => this.pray(client));
     this.handle("revive", (client, msg) => this.combat?.revive(client, msg));
     this.handle("respawn", (client) => void this.combat?.respawn(client));
     this.handle("equip", (client, msg) => this.combat?.equip(client, msg));
@@ -478,6 +480,32 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (!account) throw new ServerError(401, "unknown_token");
     if (ageGroup(account.dob) === "child") throw new ServerError(403, "too_young");
     return account;
+  }
+
+  /** Is this player standing near an NPC? (Pardons at the chapel, task 3.6a.) */
+  private nearNpcSid(sid: string, npc: string): boolean {
+    const client = this.clients.find((c) => c.sessionId === sid);
+    return !!client && !!this.npcs?.isNear(client, npc);
+  }
+
+  /** Last blessing per account (task 3.6a): once every BLESSING_COOLDOWN_MS, even across log-ins. */
+  private readonly blessedAt = new Map<string, number>();
+
+  /** Kneel before the priestess: health and stamina back, a little favour with the Church. */
+  private pray(client: Client) {
+    const sid = client.sessionId;
+    if (!this.npcs?.isNear(client, "priestess")) return this.reject(client, "too far");
+    if (this.law.held(sid)) return this.reject(client, "held");
+    const account = this.accountBySession.get(sid);
+    if (!account) return;
+    const now = Date.now();
+    if (now - (this.blessedAt.get(account.id) ?? 0) < BLESSING_COOLDOWN_MS) return this.reject(client, "already blessed");
+    if (!this.combat?.perform(sid, "praying", 2200, now)) return this.reject(client, "busy");
+    this.blessedAt.set(account.id, now);
+    this.combat.restore(sid, 9999, 9999);
+    this.reps.deed(sid, "prayer");
+    const p = this.state.players.get(sid);
+    if (p) this.notifyNear(p.map, p.x, p.y, "blessed", { id: sid });
   }
 
   override async onJoin(client: Client, _options: unknown, account: Account) {

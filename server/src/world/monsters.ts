@@ -231,6 +231,11 @@ export const SPAWNS: SpawnArea[] = [
   { id: "bandits", kind: "bandit", map: "crossroads", area: { x0: 13, y0: 62, x1: 22, y1: 69 }, count: 4, respawnMs: 120_000, when: "always" },
   // The Hollow Stag walks the ancient grove at night.
   { id: "stag", kind: "hollow_stag", map: "crossroads", area: { x0: 27, y0: 15, x1: 33, y1: 21 }, count: 1, respawnMs: 600_000, when: "night" },
+  // Millbrook (task 3.6a): wolves in the Northwood, boars across the river, rats in the fields at night.
+  { id: "mb_wolves", kind: "grey_wolf", map: "millbrook", area: { x0: 6, y0: 3, x1: 70, y1: 15 }, count: 5, respawnMs: 90_000, when: "always" },
+  { id: "mb_boars", kind: "wild_boar", map: "millbrook", area: { x0: 82, y0: 6, x1: 92, y1: 72 }, count: 5, respawnMs: 60_000, when: "always" },
+  { id: "mb_rats", kind: "field_rat", map: "millbrook", area: { x0: 30, y0: 60, x1: 66, y1: 76 }, count: 6, respawnMs: 40_000, when: "night" },
+  { id: "mb_goblins", kind: "goblin_scout", map: "millbrook", area: { x0: 80, y0: 60, x1: 92, y1: 74 }, count: 3, respawnMs: 90_000, when: "always", mix: { kind: "goblin_shaman", every: 3 } },
 ];
 
 /**

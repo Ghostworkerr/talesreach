@@ -85,6 +85,12 @@ const GUARD_SPEED = PLAYER_SPEED * 0.85;
  * fines and jail, bounties, pardons, infamy for player kills in lawless land, and the shield
  * that keeps new players out of fights. The server decides everything.
  */
+/** Nobody picks the pockets of the fence, the Captain of the Watch or the priestess. */
+const UNTOUCHABLE = ["fence", "captain", "priestess"];
+
+/** The jail is inside the Watch House (task 3.6a). */
+export const JAIL_MAP = "watchhouse";
+
 export class Law {
   private readonly recs = new Map<string, Record_>();
   private readonly dirty = new Set<string>();
@@ -106,7 +112,7 @@ export class Law {
     const now = this.now();
     if (r.jailUntil === -1) r.jailUntil = now + jailMsFor(r.stars);
     if (r.jailUntil > now) {
-      this.h.place(sid, "crossroads", "jail_cell");
+      this.h.place(sid, JAIL_MAP, "jail_cell");
       this.h.client(sid)?.send("jailed", { until: r.jailUntil, stars: r.stars });
     } else if (r.jailUntil) {
       r.jailUntil = 0;
@@ -162,7 +168,7 @@ export class Law {
     const npcs = this.h.npcs();
     const account = this.h.account(sid);
     if (!r || !npcs || !account) return;
-    if (!npcs.has(msg.npc) || GUARD_IDS.includes(msg.npc) || msg.npc === "fence") return this.h.reject(client, "can't steal that");
+    if (!npcs.has(msg.npc) || GUARD_IDS.includes(msg.npc) || UNTOUCHABLE.includes(msg.npc)) return this.h.reject(client, "can't steal that");
     if (!npcs.isNear(client, msg.npc, PICKPOCKET_RANGE)) return this.h.reject(client, "too far");
     if (this.held(sid) || this.h.downed(sid)) return this.h.reject(client, "busy");
     const now = this.now();
@@ -283,7 +289,7 @@ export class Law {
     r.jailUntil = this.now() + jailMsFor(r.stars);
     this.dirty.add(sid);
     this.publish(sid);
-    this.h.place(sid, "crossroads", "jail_cell");
+    this.h.place(sid, JAIL_MAP, "jail_cell");
     this.h.client(sid)?.send("jailed", { until: r.jailUntil, stars: r.stars });
   }
 
@@ -309,7 +315,7 @@ export class Law {
     r.lastCrimeAt = 0;
     this.dirty.add(sid);
     this.publish(sid);
-    this.h.place(sid, "crossroads", "jail_exit");
+    this.h.place(sid, JAIL_MAP, "jail_exit");
     this.h.client(sid)?.send("lawFree", { how: "jail" });
   }
 

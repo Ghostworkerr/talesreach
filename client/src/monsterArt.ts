@@ -363,3 +363,48 @@ export function drawJail(scene: Phaser.Scene, x: number, y: number) {
   // Two layers (floor behind the prisoner, bars in front); destroy both together.
   return { destroy: () => (back.destroy(), bars.destroy()) };
 }
+
+/** Millbrook's water wheel (task 3.6a): spokes and paddles that turn all day, with a splash. */
+export function drawMillWheel(scene: Phaser.Scene, x: number, y: number) {
+  const box = scene.add.container(x, y).setDepth(y + 8);
+  const shade = scene.add.graphics();
+  shade.fillStyle(0x000000, 0.2).fillEllipse(0, 12, 26, 5);
+  const wheel = scene.add.graphics();
+  wheel.lineStyle(2, 0x5a3b22, 1).strokeCircle(0, 0, 11);
+  wheel.lineStyle(1, 0x7a5232, 1);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    wheel.lineBetween(0, 0, Math.cos(a) * 11, Math.sin(a) * 11);
+    wheel.fillStyle(0x8a6a42, 1).fillRect(Math.cos(a) * 11 - 2, Math.sin(a) * 11 - 2, 4, 4);
+  }
+  wheel.fillStyle(0x3a2716, 1).fillCircle(0, 0, 2);
+  const splash = scene.add.graphics();
+  splash.fillStyle(0xcfe8ff, 0.7).fillEllipse(-8, 11, 6, 2).fillEllipse(6, 12, 5, 2);
+  box.add([shade, wheel, splash]);
+  scene.tweens.add({ targets: wheel, angle: 360, duration: 6000, repeat: -1 });
+  scene.tweens.add({ targets: splash, alpha: { from: 0.3, to: 1 }, scaleX: { from: 0.8, to: 1.2 }, duration: 500, yoyo: true, repeat: -1 });
+  return box;
+}
+
+/** A soft golden glow over the chapel altar that slowly breathes (task 3.6a). */
+export function drawAltarGlow(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics().setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD);
+  g.fillStyle(0xffe6a0, 0.18).fillCircle(0, 0, 22);
+  g.fillStyle(0xfff2c8, 0.22).fillCircle(0, 0, 11);
+  g.setPosition(x, y - 6);
+  scene.tweens.add({ targets: g, alpha: { from: 0.55, to: 1 }, scale: { from: 0.92, to: 1.06 }, duration: 2400, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+  return g;
+}
+
+/** A little hanging sign over a door, naming what's inside (task 3.6a). It swings in the breeze. */
+export function drawDoorSign(scene: Phaser.Scene, x: number, y: number, text: string) {
+  const box = scene.add.container(x, y).setDepth(100_001);
+  const label = scene.add.text(0, 0, text, { fontFamily: "Georgia, serif", fontSize: "7px", color: "#f8e6b8", resolution: 4 }).setOrigin(0.5, 0);
+  const w = Math.ceil(label.width) + 6;
+  const board = scene.add.graphics();
+  board.lineStyle(0.6, 0x3a2716, 1).lineBetween(-w / 2 + 2, -4, -w / 2 + 2, 0).lineBetween(w / 2 - 2, -4, w / 2 - 2, 0);
+  board.fillStyle(0x5a3b22, 0.95).fillRoundedRect(-w / 2, -0.5, w, label.height + 1.5, 1.5);
+  box.add([board, label]);
+  scene.tweens.add({ targets: box, angle: { from: -2, to: 2 }, duration: 2000, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+  return box;
+}

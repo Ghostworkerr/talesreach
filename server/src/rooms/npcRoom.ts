@@ -3,7 +3,7 @@ import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, 
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { NPC_DEFS, NpcBrain } from "../world/npcs.js";
-import { bardDialog, fenceDialog, guardDialog, innkeeperDialog, memoryLine, serverDialog, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
+import { bardDialog, captainDialog, fenceDialog, grocerDialog, guardDialog, hostDialog, innkeeperDialog, millerDialog, priestessDialog, smithDialog, memoryLine, serverDialog, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
 import type { Recall } from "../world/memory.js";
 import { NpcState, type WorldState } from "./WorldState.js";
 
@@ -121,6 +121,7 @@ export class Npcs {
     const make: Record<string, (name: string, c: TalkContext) => Dialog> = {
       innkeeper: innkeeperDialog, server: serverDialog, bard: bardDialog, trader: traderDialog,
       guard_1: guardDialog, guard_2: guardDialog, fence: fenceDialog,
+      smith: smithDialog, grocer: grocerDialog, priestess: priestessDialog, captain: captainDialog, miller: millerDialog, host: hostDialog,
     };
     const dialog = make[id]?.(npc.def.name, ctx);
     if (!dialog) return;
@@ -132,7 +133,7 @@ export class Npcs {
     const quests = this.room.questOptions?.(client.sessionId, id) ?? [];
     if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
     // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.
-    if (npc.def.title !== "Watch" && id !== "fence") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });
+    if (npc.def.title !== "Watch" && id !== "fence" && id !== "captain" && id !== "priestess") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });
     this.room.met?.(client.sessionId, id);
     client.send("dialog", dialog);
   }

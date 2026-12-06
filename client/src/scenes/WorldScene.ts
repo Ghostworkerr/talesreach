@@ -506,6 +506,11 @@ export class WorldScene extends Phaser.Scene {
           isMe: (pid) => this.room?.state.players.get(this.room.sessionId)?.pid === pid,
         });
         room.onMessage("guildCheer", (m: { id: string }) => this.guildCheer(m.id));
+        // The chapel's blessing (task 3.6a): a column of golden light and rising sparks.
+        room.onMessage("blessed", (m: { id: string }) => this.blessing(m.id));
+        room.onMessage("rejected", (m: { reason: string }) => {
+          if (m.reason === "already blessed") combatUi.toast("You've been blessed recently. Come back a little later.");
+        });
         room.onMessage("needsDowned", () => combatUi.toast("You collapsed from hunger, thirst or cold… Eat, drink and keep warm out in the wilds!"));
         // Reputation (task 3.3): little "+8 🏘️" floats for every gain; a banner when standing rises.
         room.onMessage("repGain", (m: RepGain) => this.repGain(m, (text) => combatUi.toast(text)));
@@ -517,6 +522,8 @@ export class WorldScene extends Phaser.Scene {
           this.hud.onChoice = (id, speaker) => {
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
             else if (id.startsWith("pickpocket:")) this.lawPanel?.pickpocket(id.slice(11));
+            else if (id === "pray") room.send("pray", {});
+            else if (id === "pardonList") room.send("mostWanted", {});
             else if (id.startsWith("job:") && (JOB_IDS as readonly string[]).includes(id.slice(4))) jobs.start(id.slice(4) as JobId);
             else if (id.startsWith("turnin:")) room.send("questTurnIn", { id: id.slice(7) });
             else return false;
@@ -959,6 +966,23 @@ export class WorldScene extends Phaser.Scene {
       const a = (i / 8) * Math.PI * 2;
       const s = this.add.text(x, y, i % 2 ? "✨" : "⭐", { fontSize: "7px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
       this.tweens.add({ targets: s, x: x + Math.cos(a) * 20, y: y + Math.sin(a) * 14, alpha: 0, delay: 250, duration: 800, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+    }
+  }
+
+  private blessing(id: string) {
+    const view = this.avatars.get(id)?.view;
+    if (!view) return;
+    const x = view.feet.x;
+    const y = view.feet.y;
+    const beam = this.add.rectangle(x, y - 20, 14, 44, 0xffe6a0, 0.0).setDepth(y + 60).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: beam, fillAlpha: 0.45, duration: 300, yoyo: true, hold: 900, onComplete: () => beam.destroy() });
+    for (let i = 0; i < 10; i++) {
+      const s = this.add.text(x + (Math.random() - 0.5) * 16, y, i % 3 ? "✨" : "💛", { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(DEPTH.labels - 1);
+      this.tweens.add({ targets: s, y: y - 30 - Math.random() * 10, alpha: 0, delay: i * 90, duration: 1000, ease: "Sine.easeOut", onComplete: () => s.destroy() });
+    }
+    if (id === this.room?.sessionId) {
+      audio.play("jingleQuest", { volume: 0.4 });
+      this.combatUi?.toast("🙏 The Dawn's light mends your wounds.");
     }
   }
 
