@@ -49,6 +49,15 @@ export const items = pgTable("items", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Rented farm plots (task 2.11): who rents each one, until when, and what's growing (JSON). */
+export const plots = pgTable("plots", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  ownerName: text("owner_name").notNull(),
+  rentUntil: timestamp("rent_until", { withTimezone: true }).notNull(),
+  crops: text("crops").notNull().default("[]"),
+});
+
 /** Append-only record of every item that appears, changes hands, merges or is destroyed. */
 export const itemLog = pgTable("item_log", {
   id: serial("id").primaryKey(),
@@ -165,6 +174,13 @@ export const CREATE_TABLES = [
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS kit integer NOT NULL DEFAULT 0`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS needs text NOT NULL DEFAULT ''`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS journal text NOT NULL DEFAULT ''`,
+  sql`CREATE TABLE IF NOT EXISTS plots (
+    id text PRIMARY KEY,
+    account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    owner_name text NOT NULL,
+    rent_until timestamptz NOT NULL,
+    crops text NOT NULL DEFAULT '[]'
+  )`,
   sql`CREATE TABLE IF NOT EXISTS items (
     id text PRIMARY KEY,
     account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

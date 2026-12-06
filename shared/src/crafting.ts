@@ -55,6 +55,8 @@ export const RECIPES: Recipe[] = [
   r("cook_meat", "Roast meat", "fire", "cooking", 1, { raw_meat: 1 }, "cooked_meat", 2000, 14),
   r("cook_fish", "Grilled fish", "fire", "cooking", 1, { raw_fish: 1 }, "cooked_fish", 2000, 14),
   r("mushroom_stew", "Mushroom stew", "fire", "cooking", 5, { mushroom: 2, herbs: 1 }, "mushroom_stew", 3000, 26),
+  r("bake_potato", "Baked potato", "fire", "cooking", 1, { potato: 1 }, "baked_potato", 2000, 12),
+  r("bake_bread", "Bake bread", "fire", "cooking", 3, { wheat: 3 }, "bread", 3000, 20, 2),
   r("smelt_iron", "Smelt iron", "anvil", "smithing", 1, { iron_ore: 2, logs: 1 }, "iron_ingot", 3000, 16),
   r("smelt_scrap", "Melt down scrap", "anvil", "smithing", 1, { scrap_metal: 3 }, "iron_ingot", 3000, 12),
   r("forge_helm", "Forge an iron helm", "anvil", "smithing", 5, { iron_ingot: 2, leather: 1 }, "iron_helm", 4000, 40),

@@ -67,6 +67,21 @@ export class CampState extends Schema {
   @type("float64") until = 0;
 }
 
+/** A farm plot (task 2.11): who rents it and what's growing in its six squares. */
+export class PlotState extends Schema {
+  @type("string") map = "";
+  /** The top-left square's middle (pixels). */
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  /** The renter's name ("" = for rent). */
+  @type("string") owner = "";
+  @type("float64") until = 0;
+  /** "carrot:2:1|...": crop, stage (0–3), watered — see `parseTiles`. */
+  @type("string") crops = "";
+  /** Out of season or the owner's away: nothing grows. */
+  @type("boolean") resting = false;
+}
+
 /** Something to fight (training dummies, the sparring scarecrow; monsters in task 2.6). */
 export class MobState extends Schema {
   @type("string") kind = "";
@@ -115,6 +130,7 @@ export class WorldState extends Schema {
   @view() @type({ map: MobState }) mobs = new MapSchema<MobState>();
   @view() @type({ map: CampState }) camps = new MapSchema<CampState>();
   @view() @type({ map: NodeState }) nodes = new MapSchema<NodeState>();
+  @view() @type({ map: PlotState }) plots = new MapSchema<PlotState>();
   /** The bard's current song (index into BARD_SONGS) and a counter that changes on each request. */
   /** The region's weather (rolled by the server): now, before, and when it changed (epoch ms). */
   @type("string") weather = "clear";

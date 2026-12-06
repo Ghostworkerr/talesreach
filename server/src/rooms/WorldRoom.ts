@@ -35,6 +35,7 @@ import { Survival } from "./survival.js";
 import { Crafting } from "./crafting.js";
 import { Vendors } from "./vendor.js";
 import { Quests } from "./quests.js";
+import { Farming } from "./farming.js";
 
 /** How often changed skills are written to the database. */
 const SKILL_SAVE_MS = 20_000;
@@ -128,6 +129,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   });
   /** Quests, the board, bounties and NPC memory (task 2.10). */
   quests!: Quests;
+  /** Rented farm plots (task 2.11). */
+  farming!: Farming;
 
   override onCreate() {
     this.state = new WorldState();
@@ -153,6 +156,20 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       refreshInventory: (sid) => this.inventory.refresh(sid),
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
+    this.farming = new Farming({
+      state: this.state,
+      maps: this.maps,
+      account: (sid) => this.accountBySession.get(sid),
+      client: (sid) => this.clients.find((c) => c.sessionId === sid),
+      sessionOf: (accountId) => this.sessionsByAccount.get(accountId),
+      reject: (client, reason) => this.reject(client, reason),
+      combat: () => this.combat,
+      weather: () => this.weather.kind,
+      sendWallet: (client) => this.inn.sendWallet(client),
+      refreshInventory: (sid) => this.inventory.refresh(sid),
+      notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
+    });
+    void this.farming.load().catch(() => undefined);
     this.quests = new Quests({
       state: this.state,
       maps: this.maps,
@@ -207,6 +224,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.saveNeeds(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => void this.quests.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => this.quests.update(), 1000);
+    this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
+    this.clock.setInterval(() => void this.farming.saveDirty(), NEEDS_SAVE_MS);
 
     this.handle("attack", (client, msg) => this.combat?.attack(client, msg));
     this.handle("dodge", (client, msg) => this.combat?.dodge(client, msg));
@@ -234,6 +253,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("questTurnIn", (client, msg) => void this.quests.turnIn(client, msg).catch(() => undefined));
     this.handle("questAbandon", (client, msg) => this.quests.abandon(client, msg));
     this.handle("questLog", (client) => this.quests.sendLog(client.sessionId));
+    this.handle("plotRent", (client, msg) => void this.farming.rent(client, msg).catch(() => undefined));
+    this.handle("plant", (client, msg) => void this.farming.plant(client, msg).catch(() => undefined));
+    this.handle("water", (client, msg) => void this.farming.water(client, msg).catch(() => undefined));
+    this.handle("harvest", (client, msg) => void this.farming.harvest(client, msg).catch(() => undefined));
 
     this.handle("ping", (client, msg) => {
       client.send("pong", { n: msg.n });
@@ -260,6 +283,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       else if (msg.target.startsWith("weapon_rack")) this.combat?.openRack(client, msg.target);
       else if (msg.target.startsWith("anvil")) client.send("openCraft", { station: "anvil" });
       else if (this.quests.isBoard(msg.target)) this.quests.openBoard(client);
+      else if (this.farming.isPlot(msg.target)) client.send("openPlot", { plot: msg.target });
       else if (this.crafting.isNode(msg.target)) this.crafting.gather(client, msg.target);
       else if (this.crafting.isFishingSpot(msg.target)) this.crafting.fish(client, msg.target);
       else if (this.isFire(client, msg.target)) client.send("openCraft", { station: "fire" });
@@ -481,6 +505,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.mobs.forEach((m) => apply(m, sees(m) && (this.combat?.mobVisible(m) ?? true)));
     this.state.camps.forEach((c) => apply(c, sees(c)));
     this.state.nodes.forEach((n) => apply(n, sees(n)));
+    this.state.plots.forEach((n) => apply(n, sees(n)));
   }
 
   /** The room is closing (server restart): save what changed. */
@@ -488,6 +513,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.saveSkills();
     await this.saveNeeds();
     await this.quests.saveDirty();
+    await this.farming.saveDirty();
   }
 
   /** Save everyone's hunger, thirst and warmth. */

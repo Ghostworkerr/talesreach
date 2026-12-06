@@ -171,7 +171,7 @@ const MONSTER_FREE_ZONES = new Set(["town"]);
 /** Fire (and burning) stops a troll healing for this long. */
 const FIRE_STOPS_REGEN_MS = 6000;
 /** Everyday actions (and equipping) that end by themselves when their time is up. */
-const CHORES = new Set(["equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing"]);
+const CHORES = new Set(["equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting"]);
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */
 const SCARECROW = {

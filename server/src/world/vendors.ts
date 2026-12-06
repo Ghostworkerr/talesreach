@@ -19,7 +19,10 @@ export const VENDOR_DEFS: Record<VendorId, VendorDef> = {
   trader: {
     npc: "trader",
     name: "Bram's stall",
-    stock: { bread: 3, apple: 2, camp_kit: 20, logs: 4, rusty_sword: 25, leather_cap: 18, worn_boots: 9, traveller_coat: 15 },
+    stock: {
+      bread: 3, apple: 2, camp_kit: 20, logs: 4, rusty_sword: 25, leather_cap: 18, worn_boots: 9, traveller_coat: 15,
+      carrot_seeds: 2, cabbage_seeds: 3, potato_seeds: 3, wheat_seeds: 2, watering_can: 8,
+    },
     buyShare: 0.4,
   },
 };

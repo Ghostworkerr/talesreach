@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.10** is finished, tested (257 tests) and on `main`.
-**Next task: 2.11 (rented farm plot with 4 crops, watering, seasons)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.11** is finished, tested (265 tests) and on `main`.
+**Next task: 2.12 (low-data mode, quality setting, "world is waking up" screen, load test with 50 bots, security review)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -200,6 +200,22 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   `client/src/ui/questPanel.ts` (📖 log, J key; tracker top-right; board panel; offer card; banners
   with sparkles) and `client/src/questView.ts` ("!"/"?" over NPCs, star burst on finishing).
 
+- Farming (from 2.11): rules in `shared/src/farming.ts` (`CROPS` carrot/cabbage/potato/wheat with
+  seasons and `growMs`; plots are 3×2 (`PLOT_TILES` 6), `PLOT_RENT` 20 a week, `WATER_MS` 30 min of
+  growth per watering, `RIPE` stage 3, `parseTiles`/`formatTiles` for `PlotState.crops`; schemas
+  `plotRent`, `plant` {plot, tile, crop}, `water`, `harvest`). Eight `farm_plot_N` points in the two
+  northern Brightfield fields (top-left square). Server `server/src/rooms/farming.ts` (`Farming`):
+  plots persist in a new `plots` table (`store.plots/rentPlot/savePlotCrops/releasePlot`; renting
+  is one transaction with row locks: free-or-yours, one per account, pay a week ahead at most,
+  logged `rent:<plot>`); first rent gives a watering can; crops grow once a second only in season,
+  only while watered (rain/storm waters them) and only while the renter is online
+  (`sessionOf`); expired rent frees the plot. Yields are server-only (`server/src/world/farming.ts`).
+  New items: seeds ×4, carrot, cabbage, potato, baked_potato, wheat, watering_can (Bram sells seeds
+  and cans); recipes `bake_potato`, `bake_bread` (3 wheat → 2 bread). Client:
+  `client/src/farmView.ts` (soil, crops in 4 stages that sway, signs, plant/water/harvest
+  animations) and `client/src/ui/farmPanel.ts` (grid, sow picker, water, harvest, pay rent).
+  `hud.setAction` now relabels when the same target's label changes.
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -241,7 +257,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.8 Survival | done | hunger/thirst/warmth with gentle effects, eating, well + ponds, cooking at fires, camping kit (tent + fire + wake point), needs saved |
 | 2.9 Gathering + crafting + vendor | done | herbs/berries/mushrooms/logs/ore regrow, fishing, cooking + smelting + smithing recipes with skill levels, Bram's stall (buy/sell, daily cap, falling prices) |
 | 2.10 Quests + board + NPC memory | done | 5 hand-written quests, job board that follows the world, 4 Watch bounties, NPCs remember you, quest log/tracker/markers |
-| 2.11–2.12 | not started | next: 2.11 farm plot |
+| 2.11 Farm plot | done | 8 rentable plots, carrots/cabbages/potatoes/wheat by season, watering (rain helps), grows only while you play, harvest, bread + baked potatoes |
+| 2.12 | not started | next: low-data mode, quality setting, load test, security review |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -281,3 +298,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.8 done — survival. Three small bars under your health: hunger, thirst and warmth. They run down slowly while you play (and pause while you're away); going without makes you slower and stops you healing, but never kills you, and being well fed makes you heal faster. Eat from your bag (new Eat button), drink at the new well on the market square or at any pond (a Drink button appears — F on PC), and keep warm by fires, indoors or in your coat; night, rain and snow make you cold (you shiver and your breath steams). Everyone now carries a camping kit: pitch a tent with a fire out in the wilds to warm up, cook raw meat into roast meat, and wake there if you fall. 229 tests.
 - 2026-12-06: 2.9 done — gathering, crafting and a shop. Around the Crossroads you can now pick herbs, berries and mushrooms, chop fallen logs and mine iron rocks (they look picked-over when used up and grow back), and fish at any pond. Cook at any fire (a panel lists recipes, like mushroom stew) and use the anvil to smelt ore into iron and forge an iron helm or sword once your Smithing is high enough — beginners sometimes botch it and lose a little. Bram the trader has a stall on the market square: buy bread, apples, camping kits, logs and basic gear, and sell him what you find (he pays less for things he already has lots of, and only so much per day). Animations for picking, chopping, mining, casting a line, reeling in and hammering at the anvil. 244 tests.
 - 2026-12-06: 2.10 done — quests. People now have work for you: a gold "!" floats over anyone with a quest. Marta wants the barley rats dealt with (and later the graveyard ghouls), Tobin needs mushrooms and herbs for a stew, Lark wants you to visit the Ancient Grove for her ballad, and Bram needs iron bars. A quest board on the market square posts jobs that follow the world (hunts for whatever monsters are out in force, deliveries for what Bram has run out of) and the Watch's bounties on the troll, the Hollow Stag, goblin shamans and bandits. A 📖 quest log (J), a little tracker at the top right, a "?" over people waiting for you, and a banner with sparkles when you finish. NPCs now remember you: they greet you as a friend after you've met, and thank you for what you did for them. 257 tests.
+- 2026-12-06: 2.11 done — farming. Eight plots of tilled earth in Brightfield Farms can be rented for 20 coins a week (one each; your first comes with a watering can). Buy seeds from Bram and sow carrots, cabbages, potatoes or wheat — each only in its seasons, and nothing grows in winter. Water them (or let the rain do it); like hunger, crops only grow while you're in the world. When they're ripe they sparkle; harvest them into your bags. Bake potatoes and turn three wheat into two loaves at any fire. Animations for sowing (a puff of earth), watering (a tipped can and falling drops), harvesting (produce flying to you) and crops swaying in the breeze. 265 tests.

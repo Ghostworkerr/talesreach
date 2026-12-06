@@ -581,3 +581,29 @@
 .quest-banner .spark { position: absolute; left: 50%; top: 50%; font-style: normal; color: #ffd84a; pointer-events: none; }
 .quest-tracker { z-index: 2; }
 .skills-panel, .bag-panel, .quest-log, .craft-panel, .shop-panel, .board-panel { z-index: 3; }
+
+/* Farm plot (task 2.11). */
+.farm-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); left: 50%; transform: translateX(-50%); z-index: 3;
+  width: min(400px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; font-size: 13px;
+}
+.farm-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.farm-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.farm-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.farm-panel p { margin: 4px 0; }
+.farm-panel .note { color: var(--ink-soft); font-size: 12px; }
+.plot-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
+.plot-grid .sq {
+  min-height: 74px; border-radius: 6px; background: #8a6a46; color: #fff4d6; border: 2px solid #5a3d25;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 11px; padding: 2px;
+}
+.plot-grid .sq.wet { background: #5c412a; }
+.plot-grid .sq.ripe { border-color: #e6c65a; box-shadow: 0 0 8px rgba(255, 220, 90, 0.6); }
+.plot-grid .sq .big { font-size: 22px; line-height: 1; }
+.plot-grid .sq .bar { width: 80%; height: 4px; background: rgba(0,0,0,0.3); border-radius: 2px; overflow: hidden; display: block; }
+.plot-grid .sq .bar b { display: block; height: 100%; background: #9fe870; }
+.plot-grid button.sq.empty { cursor: pointer; font-size: 22px; color: rgba(255, 244, 214, 0.6); }
+.plot-grid button.sq.empty.on { border-color: #ffd84a; color: #ffd84a; }
+.farm-panel .picker { display: grid; gap: 4px; margin: 4px 0; }
+.farm-panel .farm-acts { display: flex; gap: 6px; }
+.farm-panel .farm-acts .btn { flex: 1; }

@@ -5,6 +5,7 @@ import { EquipMessage, SpecialMessage } from "./weapons.js";
 import { LowerSkillMessage, SetTitleMessage, SkillsRequestMessage } from "./skills.js";
 import { CookMessage, DrinkMessage, UseItemMessage } from "./survival.js";
 import { BuyMessage, CraftMessage, SellMessage, ShopOpenMessage } from "./crafting.js";
+import { HarvestMessage, PlantMessage, PlotRentMessage, WaterMessage } from "./farming.js";
 import { BoardOpenMessage, QuestAbandonMessage, QuestAcceptMessage, QuestLogMessage, QuestTurnInMessage } from "./quests.js";
 import { DiscardItemMessage, InventoryRequestMessage, MoveItemMessage, RepairItemMessage } from "./items.js";
 import { BlockMessage, ChatMessage, EmptyMessage, PartyInviteMessage, PartyRespondMessage, ReportMessage } from "./chat.js";
@@ -77,6 +78,10 @@ export const ClientMessageSchemas = {
   questTurnIn: QuestTurnInMessage,
   questAbandon: QuestAbandonMessage,
   questLog: QuestLogMessage,
+  plotRent: PlotRentMessage,
+  plant: PlantMessage,
+  water: WaterMessage,
+  harvest: HarvestMessage,
 } as const;
 
 export type ClientMessageType = keyof typeof ClientMessageSchemas;

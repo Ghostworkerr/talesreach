@@ -293,6 +293,17 @@ m.point("trader_stall_1", "npc_spot", 65, 80);
 m.point("trader_stall_2", "npc_spot", 68, 80);
 m.point("trader_rest", "npc_spot", 69, 82);
 
+// Farm plots for rent (task 2.11): 3×2 squares of tilled earth in the two northern fields of
+// Brightfield Farms (drawn by the game). The point is the top-left square of each plot.
+let plotN = 0;
+for (const fx of [90, 101]) {
+  for (const [dx, dy] of [[0, 0], [4, 0], [0, 3], [4, 3]]) {
+    const x0 = fx + dx, y0 = 54 + dy;
+    for (let y = y0; y < y0 + 2; y++) for (let x = x0; x < x0 + 3; x++) m.put("decor", x, y, 0);
+    m.point(`farm_plot_${++plotN}`, "farm_plot", x0, y0);
+  }
+}
+
 // The quest board on the market square (task 2.10): jobs and the Watch's bounties (drawn by the game; solid).
 for (const layer of ["decor", "furniture", "above"]) m.put(layer, 57, 80, 0);
 m.point("quest_board_1", "quest_board", 57, 80);

@@ -88,7 +88,11 @@ export class Hud {
   /** Show (or hide) the context action for the nearest usable thing. */
   setAction(target: { name: string; label: string } | null) {
     const name = target?.name ?? null;
-    if (name === this.actionTarget) return;
+    if (name === this.actionTarget) {
+      // Same thing, new words (e.g. a plot you just rented): just relabel.
+      if (target && this.action.textContent !== target.label) this.action.textContent = target.label;
+      return;
+    }
     this.actionTarget = name;
     this.action.hidden = !target;
     if (target) {

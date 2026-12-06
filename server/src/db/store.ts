@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { ITEMS, SAVE_CODE_ALPHABET, isBagPlace, STARTING_COINS, WORLD_DAY_MS, repairCost, type EquipSlot, type ItemView, type Needs, type Wallet } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, plots, reports, sessions } from "./schema.js";
 import { KIT_VERSION, planExchange, planGrant, planKit, planMove, type ExchangeRequest, type ExchangeResult, type Grant, type MoveResult } from "./inventory.js";
 
 export type Account = typeof accounts.$inferSelect;
@@ -38,6 +38,15 @@ export function newSaveCode(): string {
   }
   return out;
 }
+
+export interface PlotRecord {
+  id: string;
+  accountId: string;
+  ownerName: string;
+  until: number;
+  crops: string;
+}
+export type RentResult = "ok" | "taken" | "has" | "poor";
 
 /** Everything the game needs from account storage. Two implementations below. */
 export interface AccountStore {
@@ -99,6 +108,17 @@ export interface AccountStore {
   /** Saved hunger/thirst/warmth (or null for a fresh, full character). */
   needs(accountId: string): Promise<Needs | null>;
   saveNeeds(accountId: string, needs: Needs): Promise<void>;
+  /** Every rented farm plot (task 2.11). */
+  plots(): Promise<PlotRecord[]>;
+  /**
+   * Rent a plot (or pay another week for yours) in one transaction: the plot must be free or
+   * yours, you may rent only one, and the rent is paid and logged. `until` is the new end.
+   */
+  rentPlot(accountId: string, plotId: string, ownerName: string, price: number, until: number, now: number): Promise<RentResult>;
+  /** What's growing (JSON), saved now and then. */
+  savePlotCrops(plotId: string, crops: string): Promise<void>;
+  /** Rent ran out: the plot is free again. */
+  releasePlot(plotId: string, accountId: string): Promise<void>;
   /** Quest journal + NPC memory as saved JSON ("" if none yet). The quest code checks it on load. */
   journal(accountId: string): Promise<string>;
   saveJournal(accountId: string, json: string): Promise<void>;
@@ -418,6 +438,38 @@ export class SqlAccountStore implements AccountStore {
 
   async saveJournal(accountId: string, json: string) {
     await this.db.update(accounts).set({ journal: json }).where(eq(accounts.id, accountId));
+  }
+
+  async plots(): Promise<PlotRecord[]> {
+    const rows = await this.db.select().from(plots);
+    return rows.map((r) => ({ id: r.id, accountId: r.accountId, ownerName: r.ownerName, until: r.rentUntil.getTime(), crops: r.crops }));
+  }
+
+  async rentPlot(accountId: string, plotId: string, ownerName: string, price: number, until: number, now: number): Promise<RentResult> {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      if (!a) return "poor";
+      const [row] = await tx.select().from(plots).where(eq(plots.id, plotId)).for("update");
+      if (row && row.accountId !== accountId && row.rentUntil.getTime() > now) return "taken";
+      const mine = await tx.select().from(plots).where(eq(plots.accountId, accountId));
+      if (mine.some((r) => r.id !== plotId && r.rentUntil.getTime() > now)) return "has";
+      if (a.coins < price) return "poor";
+      const coins = a.coins - price;
+      await tx.update(accounts).set({ coins }).where(eq(accounts.id, accountId));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: -price, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason: `rent:${plotId}` });
+      const keep = row && row.accountId === accountId && row.rentUntil.getTime() > now;
+      if (row) await tx.update(plots).set({ accountId, ownerName, rentUntil: new Date(until), crops: keep ? row.crops : "[]" }).where(eq(plots.id, plotId));
+      else await tx.insert(plots).values({ id: plotId, accountId, ownerName, rentUntil: new Date(until), crops: "[]" });
+      return "ok";
+    });
+  }
+
+  async savePlotCrops(plotId: string, crops: string) {
+    await this.db.update(plots).set({ crops }).where(eq(plots.id, plotId));
+  }
+
+  async releasePlot(plotId: string, accountId: string) {
+    await this.db.delete(plots).where(and(eq(plots.id, plotId), eq(plots.accountId, accountId)));
   }
 
   async deathLoss(victimId: string, share: number, killerId: string | null): Promise<number> {
@@ -812,6 +864,35 @@ export class MemoryAccountStore implements AccountStore {
   async saveJournal(accountId: string, json: string) {
     const a = this.accounts.get(accountId);
     if (a) a.journal = json;
+  }
+
+  private readonly plotRows = new Map<string, PlotRecord>();
+
+  async plots() {
+    return [...this.plotRows.values()].map((r) => ({ ...r }));
+  }
+
+  async rentPlot(accountId: string, plotId: string, ownerName: string, price: number, until: number, now: number): Promise<RentResult> {
+    const a = this.accounts.get(accountId);
+    if (!a) return "poor";
+    const row = this.plotRows.get(plotId);
+    if (row && row.accountId !== accountId && row.until > now) return "taken";
+    if ([...this.plotRows.values()].some((r) => r.accountId === accountId && r.id !== plotId && r.until > now)) return "has";
+    if (a.coins < price) return "poor";
+    a.coins -= price;
+    this.addLog(a, -price, 0, `rent:${plotId}`);
+    const keep = row && row.accountId === accountId && row.until > now;
+    this.plotRows.set(plotId, { id: plotId, accountId, ownerName, until, crops: keep ? row.crops : "[]" });
+    return "ok";
+  }
+
+  async savePlotCrops(plotId: string, crops: string) {
+    const row = this.plotRows.get(plotId);
+    if (row) row.crops = crops;
+  }
+
+  async releasePlot(plotId: string, accountId: string) {
+    if (this.plotRows.get(plotId)?.accountId === accountId) this.plotRows.delete(plotId);
   }
 
   async deathLoss(victimId: string, share: number, killerId: string | null) {

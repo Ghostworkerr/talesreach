@@ -50,6 +50,8 @@ import { CraftPanel } from "../ui/craftPanel";
 import { ShopPanel } from "../ui/shopPanel";
 import { QuestPanel } from "../ui/questPanel";
 import { QuestView } from "../questView";
+import { FarmView } from "../farmView";
+import { FarmPanel } from "../ui/farmPanel";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -160,6 +162,7 @@ export class WorldScene extends Phaser.Scene {
   private survival: SurvivalView | null = null;
   private gather: GatherView | null = null;
   private questView: QuestView | null = null;
+  private farm: FarmView | null = null;
 
   constructor() {
     super("world");
@@ -213,6 +216,7 @@ export class WorldScene extends Phaser.Scene {
     this.survival?.clear();
     this.gather?.clear();
     this.questView?.clear();
+    this.farm?.clear();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -453,6 +457,22 @@ export class WorldScene extends Phaser.Scene {
           avatar: (id) => this.avatars.get(id)?.view,
           markers: () => quests.markers(),
         });
+        const myName = () => this.room?.state.players.get(this.room.sessionId)?.name ?? "";
+        const farm = new FarmView(this, {
+          room,
+          mapName: () => this.world?.name ?? "",
+          myName,
+          avatar: (id) => this.avatars.get(id)?.view,
+          toast: (text) => combatUi.toast(text),
+        });
+        this.farm = farm;
+        new FarmPanel(uiRoot, room, {
+          plot: (id) => farm.plot(id),
+          items: () => bag.contents,
+          myName,
+          season: () => worldTime(Date.now() + this.serverOffset + this.devTimeShift).season,
+          serverNow: () => Date.now() + this.serverOffset,
+        });
         this.combat = new CombatView(this, {
           room,
           map: () => this.map,
@@ -573,6 +593,7 @@ export class WorldScene extends Phaser.Scene {
     this.combat?.sync(state);
     this.survival?.sync(state as never);
     this.gather?.sync(state as never);
+    this.farm?.sync(state as never);
     // Hungry, parched or freezing: you walk slower (the server says how much).
     const mine = state.players.get(room.sessionId) as { speed?: number } | undefined;
     if (this.predictor && mine?.speed) this.predictor.speed = mine.speed / 100;
@@ -607,6 +628,7 @@ export class WorldScene extends Phaser.Scene {
     this.survival?.update(deltaMs);
     this.gather?.update(deltaMs);
     this.questView?.update(deltaMs);
+    this.farm?.update(deltaMs);
     this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
     this.updateZone();
     this.updateWorld(deltaMs);
@@ -841,6 +863,8 @@ export class WorldScene extends Phaser.Scene {
         const label = this.hud.wallet.roomUntil > Date.now() + this.serverOffset ? "Your room" : "Inn room";
         best = { name: p.name, label, d };
       }
+      const plot = this.farm?.nearest(me);
+      if (plot && (!best || plot.d < best.d)) best = { name: plot.id, label: plot.label, d: plot.d };
       const node = this.gather?.nearest(me, INTERACT_RANGE + 4);
       if (node && (!best || node.d < best.d)) best = { name: node.id, label: node.label, d: node.d };
       const fire = this.survival?.fireNear(me) ? this.survival.nearestFire(me) : null;
