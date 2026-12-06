@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.6a** is finished, tested (348 tests) and on `main`.
-**Next task: 3.6b (player housing ward)**; 3.6 was split into 3.6a–d after the owner asked for housing, guild halls, building and more regions (plan in `docs/RESEARCH.md`) in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
+Everything up to and including **task 3.6b** is finished, tested (356 tests) and on `main`.
+**Next task: 3.6c (build mode + furniture, Rested bonus, Homeward charm)**; 3.6 was split into 3.6a–d after the owner asked for housing, guild halls, building and more regions (plan in `docs/RESEARCH.md`) in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -305,6 +305,18 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   Millbrook monsters in monsters.ts (`mb_*`). Client: door signs, Millbrook's turning water wheel, the
   altar glow, the kneeling prayer and the blessing light. Tests: `tests/regions.test.ts` (door
   round-trips, every map reaches the Crossroads, no shop arbitrage, live server on port 2615).
+- Player housing (from 3.6b): rules and messages in `shared/src/housing.ts` (12 plots, price 400,
+  upkeep 25/week from a strongbox, dormant when dry, freed after 60 days dormant with the strongbox
+  returned, give-up refunds half the price). Tables `houses` (one per owner, unique) and `house_log`
+  (append-only); every purse change also goes to the economy log. Server `server/src/rooms/housing.ts`:
+  the ward street (`ward` map, `tools/maps/build-ward.mjs`) is shared, and each cottage interior (`house`
+  map) is an **instance** — the server keeps which house each player is in; view, local chat and
+  nearby events only reach the same house. Doors `plot_door_N` decide entry (owner / access setting
+  private·guild·everyone / owner's "let in" for 2 minutes); locked doors bounce you onto the front step
+  and knock for the owner. Strongbox only works inside your own house. Reached by a lane north off
+  Millbrook's East Road. Client: `client/src/ui/housePanel.ts` (🏠 button / H key), door prompts, knock
+  prompt, owner name signs on the street, strongbox icon, keys-and-fireworks when you buy, knock marks.
+  Tests: `tests/housing.test.ts` (port 2616).
 
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
@@ -352,6 +364,7 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
 | 3.2 Professions, quality, NPC jobs | done | workbench, loom, alchemy table, brewing barrel; Crude→Masterwork gear with maker's name; shifts for Tobin, Marta and Bram with wages and promotions |
 | 3.3 Reputation, Fame/Infamy, titles | done | standing with the Crossroads and five factions, public Fame/Infamy, titles for Honoured/famous, prices follow standing |
+| 3.6b Player housing (Hearthside Ward) | done | 12 cottages to buy; private copy of each interior; who-may-visit, knocking and "let in"; strongbox pays weekly upkeep; dormant not deleted |
 | 3.6a Enterable buildings + Millbrook | done | smithy, general store, chapel (blessing, pardons), Watch House (jail inside), the road east to Millbrook with its inn, mill, market and monsters |
 | 3.5 Guilds + guild chat | done | found a guild at the notice board (250 coins), tag by names, ranks, message of the day, guild chat |
 | 3.4 Crime, the Watch, jail, bounties | done | pickpocketing, Wanted stars, guards who chase and arrest, fine or jail (break rocks), bounties, pardons, lawless-land PvP Infamy, Thieves' Den fence |
@@ -405,3 +418,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: Owner request — empty needs now hurt. Hungry or thirsty: a little weaker (90% damage) and slower stamina. Starving, parched or freezing: slow, weak (75–80% damage), no natural healing, and health drains (about 4 min starving, 3 min parched, 5 min freezing to empty). Out in the wilds you can collapse; in town it wears you down to 10 health but never knocks you out, so nobody gets stuck in a loop. (`needEffects` in `shared/src/survival.ts`, drain in `Combat.updatePlayer`.) 339 tests.
 - 2026-12-06: Studied old-school WoW, Toram Online, Albion Online, EVE Online and the housing in FFXIV, ESO, Albion, WoW and ArcheAge (mechanics only, nothing copied). Wrote `docs/RESEARCH.md` and split housing into 3.6a world expansion (enterable buildings, a second town), 3.6b player housing ward, 3.6c build mode + furniture, 3.6d guild treasury + guild halls.
 - 2026-12-06: 3.6a done — a bigger world. The Crossroads now has four buildings you can walk into, each with a swinging sign: the Smithy (Gareth sells iron swords and helms and buys ore; anvil and forge inside), Pell's General Store (food, ale, warm clothes, camping kits), the Chapel of the Dawn (kneel with Sister Ama for a blessing that heals you, once every 10 minutes; ask her for a pardon) and the Watch House (Captain Orla; the jail cell is inside now). Follow the road east off the edge of the map to reach Millbrook, a second village: a river with a bridge, a turning water wheel, Hedda the miller (pays the best price for grain), the Mill Wheel Inn with Rowan's stew, its own quest board, well and Trading Post stall, wolves in the Northwood and boars and goblins across the river. 348 tests.
+- 2026-12-06: 3.6b done — player housing. On the East Road just before Millbrook, a lane leads north to the Hearthside Ward: a street of 12 cottages with name signs. Step into the door of one that says "For sale" to buy it (400 coins). Each owner gets their own private copy of the inside, with a hearth, bed and strongbox. Press 🏠 (or H) to choose who may come in: only you, your guild, or everyone. Anyone else who walks into your door knocks, and if you're home you get a "Let them in" button. Keep coins in the strongbox: 25 a week pays the upkeep. If it runs dry the house is locked ("dormant") but nothing is lost; pay to open it again. Giving a house up returns half the price plus the strongbox. Keys and fireworks pop when you buy. 356 tests.

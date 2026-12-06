@@ -31,8 +31,8 @@ export const CHUNK_TILES = 32;
 /** The map new characters start in (the Crossroads Inn, inside). */
 export const START_MAP = "inn";
 /** Maps the world room serves. */
-export const WORLD_MAPS = ["inn", "crossroads", "smithy", "store", "chapel", "watchhouse", "millbrook", "millbrook_inn"] as const;
+export const WORLD_MAPS = ["inn", "crossroads", "smithy", "store", "chapel", "watchhouse", "millbrook", "millbrook_inn", "ward", "house"] as const;
 export type WorldMapName = (typeof WORLD_MAPS)[number];
 
 /** Interior maps: weather stays outside (you still hear it), and lighting is softer. */
-export const INDOOR_MAPS: readonly string[] = ["inn", "smithy", "store", "chapel", "watchhouse", "millbrook_inn"];
+export const INDOOR_MAPS: readonly string[] = ["inn", "smithy", "store", "chapel", "watchhouse", "millbrook_inn", "house"];

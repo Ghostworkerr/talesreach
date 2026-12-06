@@ -49,7 +49,9 @@ const isRiver = (x, y) => riverAt(x, y) && !BRIDGE(x, y);
 const water = paintTerrain(m, isRiver, WATER);
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (water(x, y)) m.solid(x, y);
 
-const roadMask = (x, y) => ROAD_Y.includes(y) || isSquare(x, y) || ((x === 40 || x === 41) && y >= 36 && y <= 41) || ((x === 66 || x === 67) && y >= 36 && y <= 41);
+// The lane north to the Hearthside Ward (task 3.6b) leaves the road at x 14–15.
+const WARD_LANE = (x, y) => (x === 14 || x === 15) && y >= 28 && y < ROAD_Y[0];
+const roadMask = (x, y) => ROAD_Y.includes(y) || WARD_LANE(x, y) || isSquare(x, y) || ((x === 40 || x === 41) && y >= 36 && y <= 41) || ((x === 66 || x === 67) && y >= 36 && y <= 41);
 const FIELDS = [];
 for (let fy = 0; fy < 2; fy++) for (let fx = 0; fx < 4; fx++) FIELDS.push({ x0: 30 + fx * 10, y0: 60 + fy * 9, x1: 36 + fx * 10, y1: 65 + fy * 9 });
 const inField = (x, y) => FIELDS.some((f) => x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1);
@@ -147,6 +149,12 @@ m.point("inn_front", "arrival", inn.x, inn.y + 2);
 // Back west along the road to the Crossroads.
 m.zone("west_road_exit", "door", 0, ROAD_Y[0], 2, 2, { to: "crossroads", spot: "east_road" });
 m.point("west_gate", "arrival", 4, ROAD_Y[0]);
+// North up the lane to the Hearthside Ward (houses for sale).
+for (let y = 26; y < 30; y++) for (const x of [14, 15]) clearSpot(x, y);
+m.zone("ward_lane_door", "door", 14, 27, 2, 2, { to: "ward", spot: "gate" });
+m.point("ward_lane", "arrival", 14, 33);
+clearSpot(16, 37);
+m.put("furniture", 16, 37, rpg(T.signpost), true);
 // Places.
 const prop = (name, type, x, y, solid = true) => {
   clearSpot(x, y);
@@ -195,6 +203,7 @@ placeNodes("ore", 6, (x, y) => x > 82 && (y < 30 || y > 60), true);
 // Areas.
 m.zone("village", "zone", VILLAGE.x0, VILLAGE.y0, VILLAGE.x1 - VILLAGE.x0 + 1, VILLAGE.y1 - VILLAGE.y0 + 1, { mood: "day", ambience: "forest", surface: "grass", name: "Millbrook", danger: "safe" });
 m.zone("fields", "zone", 28, 58, 44, 20, { mood: "day", ambience: "forest", surface: "grass", name: "Millbrook Fields", danger: "safe" });
+m.zone("lane", "zone", 12, 26, 6, 10, { mood: "day", ambience: "forest", surface: "grass", name: "Hearthside Lane", danger: "safe" });
 m.zone("road", "zone", 0, 36, 28, 10, { mood: "day", ambience: "forest", surface: "grass", name: "The East Road", danger: "safe" });
 m.zone("forest", "zone", 0, 0, W, 20, { mood: "forest", ambience: "forest", surface: "grass", name: "Northwood", danger: "dangerous" });
 m.zone("meadows", "zone", 78, 0, W - 78, H, { mood: "forest", ambience: "forest", surface: "grass", name: "Eastmeadow", danger: "dangerous" });

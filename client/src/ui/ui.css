@@ -745,3 +745,27 @@
 .guild-banner .crest { font-size: 40px; }
 .guild-banner h2 { margin: 4px 0; font: 700 22px Georgia, serif; color: #f2cf7a; }
 .guild-banner p { margin: 0; font-size: 14px; }
+
+/* Houses (task 3.6b): the 🏠 button, house sheet, door prompts. */
+.house-btn { right: calc(290px + var(--safe-right)); }
+.house-btn.has-house { box-shadow: 0 0 0 2px #7fc47a inset; }
+.house-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); right: calc(10px + var(--safe-right));
+  width: min(400px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; font-size: 13px;
+}
+.house-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.house-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.house-panel h3 { margin: 8px 0 4px; font: 700 15px Georgia, serif; color: var(--wood); }
+.house-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.house-panel .note { color: var(--ink-soft); font-size: 12px; margin: 4px 0; }
+.house-panel .facts { margin: 6px 0; padding-left: 4px; list-style: none; }
+.house-panel .facts li { padding: 3px 0; }
+.house-panel .access { display: grid; gap: 6px; }
+.house-panel .access .btn { min-height: 42px; text-align: left; }
+.house-panel .access .btn.on { box-shadow: 0 0 0 3px #7fc47a inset; font-weight: 700; }
+.house-panel .box { display: flex; gap: 6px; align-items: center; }
+.house-panel .box input { width: 90px; min-height: 40px; border: 2px solid #b08b5e; border-radius: 6px; padding: 0 8px; font: 14px system-ui, sans-serif; background: #fffaf0; }
+.house-panel .dormant { margin: 6px 0; padding: 8px; border-radius: 6px; background: rgba(120, 140, 200, 0.2); }
+.house-panel .give-up { margin-top: 10px; width: 100%; }
+.house-prompt { border-color: #7fc47a; }
+.house-banner { box-shadow: 0 0 24px rgba(127, 196, 122, 0.6); }

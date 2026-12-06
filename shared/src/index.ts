@@ -24,3 +24,4 @@ export * from "./jobs.js";
 export * from "./reputation.js";
 export * from "./crime.js";
 export * from "./guilds.js";
+export * from "./housing.js";

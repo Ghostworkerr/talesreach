@@ -193,3 +193,25 @@ room({
     for (const [n, x, y] of [["host", 16, 4], ["host_bar_1", 14, 4], ["host_bar_2", 18, 4], ["host_tables", 10, 9], ["host_hearth", 7, 5]]) r.m.point(n, "npc_spot", x, y);
   },
 });
+
+// ---- A Hearthside cottage (task 3.6b): every owner gets their own copy of this room. ----
+// The exit door's "spot" is replaced by the server with the owner's own plot front.
+room({
+  name: "house", display: "Your Cottage", W: 20, H: 14, x0: 3, x1: 16, y0: 1, yb: 9, door: 9,
+  to: "ward", spot: "gate", mood: "tavern", ambience: "fire", surface: "wood",
+  furnish(r) {
+    r.put("furniture", 5, 4, rpg(T.hearthLit), true);
+    r.m.point("fireplace", "light", 5, 4);
+    r.m.point("campfire_home", "campfire", 5, 5);
+    r.put("furniture", 14, 4, rpg(T.bedHead), true);
+    r.put("furniture", 14, 5, rpg(T.bedFoot), true);
+    r.m.point("home_bed", "bed", 13, 5);
+    r.put("furniture", 12, 4, rpg(T.dresser), true);
+    r.m.point("strongbox", "strongbox", 8, 4);
+    r.m.solid(8, 4);
+    r.table(8, 7, 2);
+    r.rug(10, 6, 12, 8);
+    r.onWall(10, 3, T.windowBottom);
+    r.put("decor", 9, 7, rpg(T.candle));
+  },
+});

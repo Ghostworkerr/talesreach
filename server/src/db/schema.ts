@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 /** One row per player account (guest or saved). */
 export const accounts = pgTable("accounts", {
@@ -116,6 +116,28 @@ export const guildMembers = pgTable("guild_members", {
   guildId: integer("guild_id").notNull().references(() => guilds.id, { onDelete: "cascade" }),
   rank: text("rank").notNull(),
   joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Houses in the Hearthside Ward (task 3.6b): one row per owned plot; one house per account. */
+export const houses = pgTable("houses", {
+  plot: integer("plot").primaryKey(),
+  ownerId: text("owner_id").notNull().unique().references(() => accounts.id, { onDelete: "cascade" }),
+  access: text("access").notNull().default("private"),
+  strongbox: integer("strongbox").notNull().default(0),
+  paidUntil: timestamp("paid_until", { withTimezone: true }).notNull(),
+  dormant: boolean("dormant").notNull().default(false),
+  boughtAt: timestamp("bought_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Append-only record of every coin into or out of a house strongbox, and every purchase/upkeep. */
+export const houseLog = pgTable("house_log", {
+  id: serial("id").primaryKey(),
+  plot: integer("plot").notNull(),
+  accountId: text("account_id").notNull(),
+  delta: integer("delta").notNull(),
+  strongboxAfter: integer("strongbox_after").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** Append-only record of every item that appears, changes hands, merges or is destroyed. */
@@ -310,4 +332,22 @@ export const CREATE_TABLES = [
     joined_at timestamptz NOT NULL DEFAULT now()
   )`,
   sql`CREATE INDEX IF NOT EXISTS guild_members_guild_idx ON guild_members(guild_id)`,
+  sql`CREATE TABLE IF NOT EXISTS houses (
+    plot integer PRIMARY KEY,
+    owner_id text NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
+    access text NOT NULL DEFAULT 'private',
+    strongbox integer NOT NULL DEFAULT 0,
+    paid_until timestamptz NOT NULL,
+    dormant boolean NOT NULL DEFAULT false,
+    bought_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  sql`CREATE TABLE IF NOT EXISTS house_log (
+    id serial PRIMARY KEY,
+    plot integer NOT NULL,
+    account_id text NOT NULL,
+    delta integer NOT NULL,
+    strongbox_after integer NOT NULL,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
 ];

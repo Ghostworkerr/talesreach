@@ -72,7 +72,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 3.6a World expansion: enterable Smithy, General Store, Chapel, Watch House in the
       Crossroads (interiors behind a fade); the road east to a second town, Millbrook, with its
       own inn, market, NPCs and quests (see docs/RESEARCH.md).
-- [ ] 3.6b Player housing: the Hearthside Ward with plots; every house interior is its own
+- [x] 3.6b Player housing: the Hearthside Ward with plots; every house interior is its own
       instance; buy/rent, permissions (private/friends/guild/everyone), knock to visit,
       weekly upkeep from a strongbox, dormant instead of deleted.
 - [ ] 3.6c Build mode + furniture: craft furniture and garden pieces, place them on a grid in

@@ -11,6 +11,7 @@ import {
 } from "./market.js";
 import { JobAnswerMessage, JobQuitMessage, JobStartMessage } from "./jobs.js";
 import { ReputationRequestMessage } from "./reputation.js";
+import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
 import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
 import { HarvestMessage, PlantMessage, PlotRentMessage, WaterMessage } from "./farming.js";
@@ -85,6 +86,14 @@ export const ClientMessageSchemas = {
   guildMotd: GuildMotdMessage,
   guildInfo: EmptyMessage,
   pray: EmptyMessage,
+  houseBuy: HouseBuyMessage,
+  houseAccess: HouseAccessMessage,
+  houseDeposit: HouseCoinsMessage,
+  houseWithdraw: HouseCoinsMessage,
+  houseAdmit: HouseAdmitMessage,
+  houseWake: EmptyMessage,
+  houseAbandon: EmptyMessage,
+  houseInfo: EmptyMessage,
   lowerSkill: LowerSkillMessage,
   inventory: InventoryRequestMessage,
   moveItem: MoveItemMessage,

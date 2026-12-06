@@ -62,6 +62,8 @@ import { TradePanel } from "../ui/tradePanel";
 import { JobPanel } from "../ui/jobPanel";
 import { LawPanel } from "../ui/lawPanel";
 import { GuildPanel } from "../ui/guildPanel";
+import { HousePanel } from "../ui/housePanel";
+import type { WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -155,6 +157,10 @@ export class WorldScene extends Phaser.Scene {
   /** Crime and the law UI (task 3.4). */
   private lawPanel: LawPanel | null = null;
   guildPanel: GuildPanel | null = null;
+  housePanel: HousePanel | null = null;
+  /** Who owns which cottage on the ward street (task 3.6b), and the labels drawn for them. */
+  private wardSigns: WardSign[] = [];
+  private houseLabels: Phaser.GameObjects.GameObject[] = [];
   private room: Room | null = null;
   private avatars = new Map<string, Avatar>();
   private map!: GameMap;
@@ -254,6 +260,7 @@ export class WorldScene extends Phaser.Scene {
     this.gather?.clear();
     this.questView?.clear();
     this.farm?.clear();
+    this.drawHouseLabels();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -506,6 +513,22 @@ export class WorldScene extends Phaser.Scene {
           isMe: (pid) => this.room?.state.players.get(this.room.sessionId)?.pid === pid,
         });
         room.onMessage("guildCheer", (m: { id: string }) => this.guildCheer(m.id));
+        // Houses (task 3.6b).
+        this.housePanel = new HousePanel(uiRoot, room, {
+          toast: (text) => combatUi.toast(text),
+          coins: () => this.hud?.wallet.coins ?? 0,
+          mapName: () => this.world?.name ?? "",
+          signs: (signs) => {
+            this.wardSigns = signs;
+            this.drawHouseLabels();
+          },
+        });
+        room.onMessage("houseBought", (m: { id: string; plot: number }) => this.houseBought(m.id, m.plot));
+        room.onMessage("knocking", (m: { id: string }) => this.knocking(m.id));
+        room.onMessage("strongbox", (m: { id: string }) => {
+          const v = this.avatars.get(m.id)?.view;
+          if (v) this.coinShower(v.feet.x, v.feet.y - 6);
+        });
         // The chapel's blessing (task 3.6a): a column of golden light and rising sparks.
         room.onMessage("blessed", (m: { id: string }) => this.blessing(m.id));
         room.onMessage("rejected", (m: { reason: string }) => {
@@ -967,6 +990,63 @@ export class WorldScene extends Phaser.Scene {
       const s = this.add.text(x, y, i % 2 ? "✨" : "⭐", { fontSize: "7px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
       this.tweens.add({ targets: s, x: x + Math.cos(a) * 20, y: y + Math.sin(a) * 14, alpha: 0, delay: 250, duration: 800, ease: "Quad.easeOut", onComplete: () => s.destroy() });
     }
+  }
+
+  /** Name signs over each cottage on the ward street; the strongbox inside a house. */
+  private drawHouseLabels() {
+    for (const o of this.houseLabels) o.destroy();
+    this.houseLabels = [];
+    const name = this.world?.name;
+    if (!this.map || (name !== "ward" && name !== "house")) return;
+    for (const pt of this.map.points) {
+      if (pt.type === "strongbox") {
+        const box = this.add.text(pt.x, pt.y - 2, "🧰", { fontSize: "11px", resolution: 4 }).setOrigin(0.5).setDepth(pt.y + 8);
+        this.houseLabels.push(box);
+      }
+      const m = /^plot_(\d+)_sign$/.exec(pt.name);
+      if (!m) continue;
+      const sign = this.wardSigns.find((s) => s.plot === Number(m[1]));
+      const text = sign ? `${sign.dormant ? "💤 " : ""}${sign.owner}` : "For sale";
+      const label = this.add
+        .text(pt.x, pt.y - 14, `${m[1]} · ${text}`, { fontFamily: "Georgia, serif", fontSize: "6px", color: sign ? "#fff4d6" : "#ffe28a", backgroundColor: sign ? "#5a3b22cc" : "#2e6b34cc", padding: { x: 2, y: 1 }, resolution: 4 })
+        .setOrigin(0.5, 1)
+        .setDepth(DEPTH.labels - 2);
+      this.houseLabels.push(label);
+    }
+  }
+
+  /** Bought a house: keys rise over them and fireworks pop above the roof. */
+  private houseBought(id: string, plot: number) {
+    const view = this.avatars.get(id)?.view;
+    if (id === this.room?.sessionId) this.housePanel?.celebrate(plot);
+    if (!view) return;
+    view.bob(2, -5, 160);
+    const x = view.feet.x;
+    const y = view.feet.y - 26;
+    const key = this.add.text(x, y + 6, "🗝️", { fontSize: "10px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setScale(0.3).setAlpha(0);
+    this.tweens.add({ targets: key, y, scale: 1, alpha: 1, angle: 360, duration: 500, ease: "Back.easeOut" });
+    this.tweens.add({ targets: key, y: y - 10, alpha: 0, delay: 1500, duration: 500, onComplete: () => key.destroy() });
+    for (let burst = 0; burst < 3; burst++) {
+      const bx = x + (burst - 1) * 22;
+      const by = y - 30 - burst * 6;
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const s = this.add.text(bx, by, ["🎆", "✨", "⭐"][i % 3]!, { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setAlpha(0);
+        this.tweens.add({ targets: s, alpha: { from: 1, to: 0 }, x: bx + Math.cos(a) * 16, y: by + Math.sin(a) * 12, delay: 300 + burst * 350, duration: 800, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+      }
+    }
+  }
+
+  /** Knocking on a locked door: a little lean forward and "knock knock" marks. */
+  private knocking(id: string) {
+    const view = this.avatars.get(id)?.view;
+    if (!view) return;
+    view.bob(2, -2, 90);
+    for (let i = 0; i < 2; i++) {
+      const t = this.add.text(view.feet.x + 8, view.feet.y - 26 - i * 6, "✊", { fontSize: "7px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setAlpha(0);
+      this.tweens.add({ targets: t, alpha: { from: 1, to: 0 }, x: t.x + 4, delay: i * 220, duration: 500, onComplete: () => t.destroy() });
+    }
+    if (id === this.room?.sessionId) audio.play("doorOpen", { volume: 0.25, detune: 600 });
   }
 
   private blessing(id: string) {

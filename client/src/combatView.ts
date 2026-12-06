@@ -127,6 +127,7 @@ const DOOR_SIGNS: Record<string, string> = {
   watchhouse: "Watch House",
   millbrook_inn: "Mill Wheel Inn",
   inn: "Crossroads Inn",
+  ward: "🏠 Hearthside Ward",
 };
 
 export class CombatView {

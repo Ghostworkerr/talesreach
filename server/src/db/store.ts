@@ -3,9 +3,9 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import {
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
-  type EquipSlot, type GuildRank, type ItemView, type MarketView, type Needs, type Wallet,
+  type EquipSlot, type GuildRank, type HouseAccess, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, bounties, economyLog, guildMembers, guilds, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, bounties, economyLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
   type ListingRecord, type Offer, type OrderRecord, type TradePlan,
@@ -20,6 +20,10 @@ export type ItemLogEntry = typeof itemLog.$inferSelect;
 export interface GuildRecord { id: number; name: string; tag: string; motd: string }
 export interface GuildMemberRecord { accountId: string; name: string; rank: GuildRank; joinedAt: number }
 export type GuildCreateResult = { ok: true; guild: GuildRecord } | { ok: false; why: "poor" | "name taken" | "tag taken" | "in a guild" | "missing" };
+export interface HouseRecord { plot: number; ownerId: string; ownerName: string; access: HouseAccess; strongbox: number; paidUntil: number; dormant: boolean }
+export type HouseLogEntry = typeof houseLog.$inferSelect;
+export type HouseBuyResult = "ok" | "poor" | "taken" | "has one" | "missing";
+export type StrongboxResult = "ok" | "poor" | "empty" | "full" | "none";
 export type GuildJoinResult = "ok" | "full" | "in a guild" | "missing";
 /** After leaving: whether the guild is gone, and who leads it now (if the leader left). */
 export type GuildLeaveResult = { guildId: number; disbanded: boolean; newLeader: string | null } | null;
@@ -152,6 +156,22 @@ export interface AccountStore {
   bountyTotals(targetIds: string[]): Promise<Record<string, number>>;
   /** Someone downed the target: every bounty on them goes to the claimer (one transaction, logged). */
   claimBounties(targetId: string, claimerId: string): Promise<number>;
+  // --- houses (task 3.6b) ---
+  houses(): Promise<HouseRecord[]>;
+  /** Buy a free plot: pays the price (logged), first week's upkeep included, all at once. */
+  buyHouse(accountId: string, plot: number, price: number, paidUntil: number): Promise<HouseBuyResult>;
+  setHouseAccess(accountId: string, access: HouseAccess): Promise<boolean>;
+  /** Move coins between your purse and your house's strongbox (positive = put in). Logged both sides. */
+  strongbox(accountId: string, delta: number, max: number): Promise<StrongboxResult>;
+  /** Weekly upkeep for one plot if it's due: from the strongbox, or the house goes dormant. */
+  chargeUpkeep(plot: number, upkeep: number, now: number, weekMs: number): Promise<"paid" | "dormant" | "not due">;
+  /** The owner pays from their purse to wake a dormant house (one week paid). */
+  wakeHouse(accountId: string, upkeep: number, now: number, weekMs: number): Promise<"ok" | "poor" | "awake" | "none">;
+  /** Give the house up: part of the price and the whole strongbox back. Returns coins returned, or null. */
+  abandonHouse(accountId: string, refund: number): Promise<number | null>;
+  /** Free plots dormant since before `before`; returns the plots freed (strongboxes are empty by then). */
+  releaseDormant(before: number): Promise<number[]>;
+  houseLog(plot: number): Promise<HouseLogEntry[]>;
   // --- guilds (task 3.5) ---
   /** Found a guild: pays the fee (logged) and makes the founder its Leader, all at once. */
   createGuild(founderId: string, name: string, tag: string, cost: number): Promise<GuildCreateResult>;
@@ -792,6 +812,121 @@ export class SqlAccountStore implements AccountStore {
       await tx.insert(economyLog).values({ accountId: claimerId, coinsDelta: total, chestDelta: 0, coinsAfter: coins, chestAfter: claimer.chestCoins, reason: "bounty_claim" });
       return total;
     });
+  }
+
+  // ---------- houses (task 3.6b) ----------
+  async houses(): Promise<HouseRecord[]> {
+    const rows = await this.db.select({ h: houses, name: accounts.name }).from(houses).innerJoin(accounts, eq(accounts.id, houses.ownerId));
+    return rows.map(({ h, name }) => ({ plot: h.plot, ownerId: h.ownerId, ownerName: name, access: h.access as HouseAccess, strongbox: h.strongbox, paidUntil: h.paidUntil.getTime(), dormant: h.dormant }));
+  }
+
+  async buyHouse(accountId: string, plot: number, price: number, paidUntil: number): Promise<HouseBuyResult> {
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+        if (!a) return "missing";
+        const [taken] = await tx.select().from(houses).where(eq(houses.plot, plot)).for("update");
+        if (taken) return "taken";
+        const [mine] = await tx.select().from(houses).where(eq(houses.ownerId, accountId));
+        if (mine) return "has one";
+        if (a.coins < price) return "poor";
+        const left = a.coins - price;
+        await tx.update(accounts).set({ coins: left }).where(eq(accounts.id, accountId));
+        await tx.insert(economyLog).values({ accountId, coinsDelta: -price, chestDelta: 0, coinsAfter: left, chestAfter: a.chestCoins, reason: `house_buy:${plot}` });
+        await tx.insert(houses).values({ plot, ownerId: accountId, paidUntil: new Date(paidUntil) });
+        await tx.insert(houseLog).values({ plot, accountId, delta: 0, strongboxAfter: 0, reason: "bought" });
+        return "ok";
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) return "taken";
+      throw err;
+    }
+  }
+
+  async setHouseAccess(accountId: string, access: HouseAccess) {
+    const rows = await this.db.update(houses).set({ access }).where(eq(houses.ownerId, accountId)).returning({ plot: houses.plot });
+    return rows.length > 0;
+  }
+
+  async strongbox(accountId: string, delta: number, max: number): Promise<StrongboxResult> {
+    if (!Number.isInteger(delta) || delta === 0) return "empty";
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const [h] = await tx.select().from(houses).where(eq(houses.ownerId, accountId)).for("update");
+      if (!a || !h) return "none";
+      if (delta > 0 && a.coins < delta) return "poor";
+      if (delta > 0 && h.strongbox + delta > max) return "full";
+      if (delta < 0 && h.strongbox < -delta) return "empty";
+      const coins = a.coins - delta;
+      const box = h.strongbox + delta;
+      await tx.update(accounts).set({ coins }).where(eq(accounts.id, accountId));
+      await tx.update(houses).set({ strongbox: box }).where(eq(houses.plot, h.plot));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: -delta, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason: delta > 0 ? "strongbox_in" : "strongbox_out" });
+      await tx.insert(houseLog).values({ plot: h.plot, accountId, delta, strongboxAfter: box, reason: delta > 0 ? "deposit" : "withdraw" });
+      return "ok";
+    });
+  }
+
+  async chargeUpkeep(plot: number, upkeep: number, now: number, weekMs: number) {
+    return this.db.transaction(async (tx) => {
+      const [h] = await tx.select().from(houses).where(eq(houses.plot, plot)).for("update");
+      if (!h || h.dormant || h.paidUntil.getTime() > now) return "not due" as const;
+      if (h.strongbox < upkeep) {
+        await tx.update(houses).set({ dormant: true }).where(eq(houses.plot, plot));
+        await tx.insert(houseLog).values({ plot, accountId: h.ownerId, delta: 0, strongboxAfter: h.strongbox, reason: "dormant" });
+        return "dormant" as const;
+      }
+      const box = h.strongbox - upkeep;
+      await tx.update(houses).set({ strongbox: box, paidUntil: new Date(h.paidUntil.getTime() + weekMs) }).where(eq(houses.plot, plot));
+      await tx.insert(houseLog).values({ plot, accountId: h.ownerId, delta: -upkeep, strongboxAfter: box, reason: "upkeep" });
+      return "paid" as const;
+    });
+  }
+
+  async wakeHouse(accountId: string, upkeep: number, now: number, weekMs: number) {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const [h] = await tx.select().from(houses).where(eq(houses.ownerId, accountId)).for("update");
+      if (!a || !h) return "none" as const;
+      if (!h.dormant) return "awake" as const;
+      if (a.coins < upkeep) return "poor" as const;
+      const coins = a.coins - upkeep;
+      await tx.update(accounts).set({ coins }).where(eq(accounts.id, accountId));
+      await tx.update(houses).set({ dormant: false, paidUntil: new Date(now + weekMs) }).where(eq(houses.plot, h.plot));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: -upkeep, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason: "house_wake" });
+      await tx.insert(houseLog).values({ plot: h.plot, accountId, delta: 0, strongboxAfter: h.strongbox, reason: "woken" });
+      return "ok" as const;
+    });
+  }
+
+  async abandonHouse(accountId: string, refund: number) {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const [h] = await tx.select().from(houses).where(eq(houses.ownerId, accountId)).for("update");
+      if (!a || !h) return null;
+      const back = refund + h.strongbox;
+      const coins = a.coins + back;
+      await tx.update(accounts).set({ coins }).where(eq(accounts.id, accountId));
+      await tx.delete(houses).where(eq(houses.plot, h.plot));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: back, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason: `house_abandon:${h.plot}` });
+      await tx.insert(houseLog).values({ plot: h.plot, accountId, delta: -h.strongbox, strongboxAfter: 0, reason: "abandoned" });
+      return back;
+    });
+  }
+
+  async releaseDormant(before: number) {
+    const rows = await this.db.select().from(houses).where(and(eq(houses.dormant, true), sql`${houses.paidUntil} < ${new Date(before)}`));
+    const freed: number[] = [];
+    for (const h of rows) {
+      // Anything left in the strongbox goes back to the owner's purse first.
+      const back = await this.abandonHouse(h.ownerId, 0);
+      if (back !== null) freed.push(h.plot);
+    }
+    return freed;
+  }
+
+  async houseLog(plot: number) {
+    return this.db.select().from(houseLog).where(eq(houseLog.plot, plot)).orderBy(houseLog.id);
   }
 
   // ---------- guilds (task 3.5) ----------
@@ -1518,6 +1653,108 @@ export class MemoryAccountStore implements AccountStore {
     claimer.coins += total;
     this.addLog(claimer, total, 0, "bounty_claim");
     return total;
+  }
+
+  // ---------- houses (task 3.6b) ----------
+  private readonly houseRows = new Map<number, Omit<HouseRecord, "ownerName">>();
+  private readonly houseLogRows: HouseLogEntry[] = [];
+  private houseLogSeq = 1;
+  private hlog(plot: number, accountId: string, delta: number, strongboxAfter: number, reason: string) {
+    this.houseLogRows.push({ id: this.houseLogSeq++, plot, accountId, delta, strongboxAfter, reason, createdAt: new Date() });
+  }
+  private houseOfAccount(accountId: string) {
+    return [...this.houseRows.values()].find((h) => h.ownerId === accountId);
+  }
+
+  async houses(): Promise<HouseRecord[]> {
+    return [...this.houseRows.values()].map((h) => ({ ...h, ownerName: this.accounts.get(h.ownerId)?.name ?? "" }));
+  }
+
+  async buyHouse(accountId: string, plot: number, price: number, paidUntil: number): Promise<HouseBuyResult> {
+    const a = this.accounts.get(accountId);
+    if (!a) return "missing";
+    if (this.houseRows.has(plot)) return "taken";
+    if (this.houseOfAccount(accountId)) return "has one";
+    if (a.coins < price) return "poor";
+    a.coins -= price;
+    this.addLog(a, -price, 0, `house_buy:${plot}`);
+    this.houseRows.set(plot, { plot, ownerId: accountId, access: "private", strongbox: 0, paidUntil, dormant: false });
+    this.hlog(plot, accountId, 0, 0, "bought");
+    return "ok";
+  }
+
+  async setHouseAccess(accountId: string, access: HouseAccess) {
+    const h = this.houseOfAccount(accountId);
+    if (h) h.access = access;
+    return !!h;
+  }
+
+  async strongbox(accountId: string, delta: number, max: number): Promise<StrongboxResult> {
+    if (!Number.isInteger(delta) || delta === 0) return "empty";
+    const a = this.accounts.get(accountId);
+    const h = this.houseOfAccount(accountId);
+    if (!a || !h) return "none";
+    if (delta > 0 && a.coins < delta) return "poor";
+    if (delta > 0 && h.strongbox + delta > max) return "full";
+    if (delta < 0 && h.strongbox < -delta) return "empty";
+    a.coins -= delta;
+    h.strongbox += delta;
+    this.addLog(a, -delta, 0, delta > 0 ? "strongbox_in" : "strongbox_out");
+    this.hlog(h.plot, accountId, delta, h.strongbox, delta > 0 ? "deposit" : "withdraw");
+    return "ok";
+  }
+
+  async chargeUpkeep(plot: number, upkeep: number, now: number, weekMs: number) {
+    const h = this.houseRows.get(plot);
+    if (!h || h.dormant || h.paidUntil > now) return "not due" as const;
+    if (h.strongbox < upkeep) {
+      h.dormant = true;
+      this.hlog(plot, h.ownerId, 0, h.strongbox, "dormant");
+      return "dormant" as const;
+    }
+    h.strongbox -= upkeep;
+    h.paidUntil += weekMs;
+    this.hlog(plot, h.ownerId, -upkeep, h.strongbox, "upkeep");
+    return "paid" as const;
+  }
+
+  async wakeHouse(accountId: string, upkeep: number, now: number, weekMs: number) {
+    const a = this.accounts.get(accountId);
+    const h = this.houseOfAccount(accountId);
+    if (!a || !h) return "none" as const;
+    if (!h.dormant) return "awake" as const;
+    if (a.coins < upkeep) return "poor" as const;
+    a.coins -= upkeep;
+    h.dormant = false;
+    h.paidUntil = now + weekMs;
+    this.addLog(a, -upkeep, 0, "house_wake");
+    this.hlog(h.plot, accountId, 0, h.strongbox, "woken");
+    return "ok" as const;
+  }
+
+  async abandonHouse(accountId: string, refund: number) {
+    const a = this.accounts.get(accountId);
+    const h = this.houseOfAccount(accountId);
+    if (!a || !h) return null;
+    const back = refund + h.strongbox;
+    a.coins += back;
+    this.houseRows.delete(h.plot);
+    this.addLog(a, back, 0, `house_abandon:${h.plot}`);
+    this.hlog(h.plot, accountId, -h.strongbox, 0, "abandoned");
+    return back;
+  }
+
+  async releaseDormant(before: number) {
+    const freed: number[] = [];
+    for (const h of [...this.houseRows.values()]) {
+      if (!h.dormant || h.paidUntil >= before) continue;
+      if ((await this.abandonHouse(h.ownerId, 0)) !== null) freed.push(h.plot);
+    }
+    return freed;
+  }
+
+  async houseLog(plot: number) {
+    return this.houseLogRows.filter((r) => r.plot === plot);
   }
 
   // ---------- guilds (task 3.5) ----------
