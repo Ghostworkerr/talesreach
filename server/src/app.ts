@@ -2,7 +2,7 @@ import { Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { GAME_NAME, MAX_MESSAGE_BYTES, WORLD_ROOM } from "@talesreach/shared";
 import { WorldRoom } from "./rooms/WorldRoom.js";
-import type { AccountStore } from "./db/store.js";
+import { SqlAccountStore, type AccountStore } from "./db/store.js";
 import { setAccountStore } from "./services.js";
 import { accountRoutes, type RateLimits } from "./http/accounts.js";
 import { adminRoutes } from "./http/admin.js";
@@ -29,7 +29,8 @@ export function createGameServer(opts: GameServerOptions): Server {
       // Behind Render's proxy: use the real client address for rate limits.
       app.set("trust proxy", 1);
       app.get("/health", (_req, res) => {
-        res.json({ ok: true, game: GAME_NAME });
+        // "saves": is the world kept in a real database (so restarts keep every character)?
+        res.json({ ok: true, game: GAME_NAME, saves: opts.store instanceof SqlAccountStore ? "database" : "memory" });
       });
       // Admin routes first, so the general account API never handles /api/admin.
       adminRoutes(app);
