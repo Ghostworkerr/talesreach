@@ -957,3 +957,33 @@
 .target-card .ttrack { height: 7px; margin-top: 4px; background: rgba(0, 0, 0, 0.6); border-radius: 4px; overflow: hidden; }
 .target-card .tfill { height: 100%; width: 100%; background: linear-gradient(#ff8a7a, #c2392b); transition: width 180ms ease-out; }
 .target-card.friendly .tfill { background: linear-gradient(#9fe39a, #3d9a46); }
+
+/* ---- Families (task 3.7c) ---- */
+.crest { display: inline-grid; place-items: center; flex: none; border: 2px solid #2a1e14; box-shadow: inset 0 0 0 2px rgba(255, 240, 200, 0.25); line-height: 1; }
+.crest-heater { clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); border-radius: 2px; }
+.crest-round { border-radius: 50%; }
+.crest-kite { clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%); }
+.crest-banner { clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); }
+.crest-none { width: 44px; height: 50px; background: rgba(0, 0, 0, 0.25); color: #b9a98a; font: 700 22px Georgia, serif; border-style: dashed; border-radius: 4px; }
+.family-head { display: flex; gap: 12px; align-items: center; margin: 4px 0 8px; }
+.family-head h3 { margin: 0; font: 700 18px Georgia, serif; }
+.hearts-panel h3 { margin: 10px 0 4px; }
+.fam-name { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.fam-name input, .orphans input { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid #8a6a40; background: #fff8e6; min-width: 0; width: 9em; }
+.crest-maker { display: flex; gap: 12px; align-items: flex-start; padding: 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.12); margin-bottom: 8px; }
+.crest-maker .opts { display: grid; gap: 6px; }
+.crest-maker .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; }
+.crest-maker .btn.on { outline: 3px solid #ffd76a; }
+.swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #2a1e14; padding: 0; cursor: pointer; }
+.swatch.on { outline: 3px solid #ffd76a; outline-offset: 1px; }
+.children, .orphans { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.children li { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: 8px; background: rgba(0, 0, 0, 0.1); }
+.children li > div { flex: 1; }
+.portrait { image-rendering: pixelated; display: block; }
+.orphanage { width: min(560px, 94vw); }
+.orphans { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.orphans li { display: grid; justify-items: center; text-align: center; gap: 4px; padding: 8px; border-radius: 10px; background: rgba(255, 240, 200, 0.4); }
+.orphans .pic { padding: 4px; border-radius: 50%; background: radial-gradient(#fff3d0, #e7c98c); }
+.orphanage .warn { color: #8e2b2b; font-weight: 600; }
+.romance-banner.family { box-shadow: 0 0 22px rgba(255, 210, 120, 0.55); }
+.romance-banner.family h2 { color: #ffd98a; }

@@ -23,7 +23,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP } from "@talesreach/shared";
+  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT } from "@talesreach/shared";
 import { CampState, DishState, FurnitureState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -47,6 +47,7 @@ import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
 import { GuildHall } from "./guildHall.js";
 import { Romance } from "./romance.js";
 import { Bonds } from "./bonds.js";
+import { Family } from "./family.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
@@ -76,6 +77,8 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   guildHallInfo: 500,
   heartsInfo: 500,
   friendsInfo: 500,
+  familyInfo: 500,
+  orphanage: 500,
   guildChestOpen: 300,
   houseInfo: 500,
   questTrack: 300,
@@ -188,6 +191,27 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
     },
     broadcast: (type, msg) => this.broadcast(type, msg),
+    changed: (sid) => this.family.bondsChanged(sid),
+  });
+  /** Adoption, children, family names and crests (task 3.7c). */
+  readonly family: Family = new Family({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    near: (client, npc) => !!this.npcs?.isNear(client, npc),
+    sessions: () => this.clients.map((c) => c.sessionId),
+    sessionOf: (accountId) => [...this.accountBySession.entries()].find(([, a]) => a.id === accountId)?.[0],
+    spouseId: (sid) => this.bonds.spouseId(sid),
+    ownsHouse: async (accountId) => (await getAccountStore().houses()).some((h) => h.ownerId === accountId),
+    instance: (sid) => this.housing.instance(sid),
+    ownerOf: (plot) => this.housing.recordOf(plot)?.ownerId,
+    sendWallet: (client) => this.inn.sendWallet(client),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
   });
   readonly home: Home = new Home({
     household: (sid) => {
@@ -502,7 +526,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       renown: (sid) => ({ infamy: this.reps.of(sid).infamy, wanted: this.law.wanted(sid) }),
       talked: (sid, npc) => this.romance.talked(sid, npc),
       hello: (sid, npc) => this.romance.hello(sid, npc),
-      romanceOptions: (sid, npc) => this.romance.options(sid, npc),
+      romanceOptions: (sid, npc) => [...this.romance.options(sid, npc), ...(npc === OFFICIANT ? [{ id: "orphanage:open", label: "🧸 Visit the orphanage" }] : [])],
     });
 
     this.combat = new Combat({
@@ -544,6 +568,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.guildHall.update().catch(() => undefined), 1000);
     this.clock.setInterval(() => void this.romance.update().catch(() => undefined), 60_000);
     this.clock.setInterval(() => this.bonds.update(), 2000);
+    this.clock.setInterval(() => void this.family.update().catch(() => undefined), 2000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -613,6 +638,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("bondRespond", (client, msg) => void this.bonds.bondRespond(client, msg).catch(() => undefined));
     this.handle("bondEnd", (client, msg) => void this.bonds.end(client, msg).catch(() => undefined));
     this.handle("friendsInfo", (client) => this.bonds.sendView(client.sessionId));
+    this.handle("orphanage", (client) => void this.family.orphanage(client).catch(() => undefined));
+    this.handle("adopt", (client, msg) => void this.family.adopt(client, msg).catch(() => undefined));
+    this.handle("familyName", (client, msg) => void this.family.setName(client, msg).catch(() => undefined));
+    this.handle("familyCrest", (client, msg) => void this.family.setCrest(client, msg).catch(() => undefined));
+    this.handle("childPlay", (client, msg) => void this.family.play(client, msg).catch(() => undefined));
+    this.handle("familyInfo", (client) => this.family.sendView(client));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
     this.handle("stand", (client) => this.standUp(client.sessionId));
@@ -876,6 +907,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.guildHall.load(this.guilds.guildOf(client.sessionId)).catch(() => undefined);
     await this.romance.load(client.sessionId).catch(() => undefined);
     await this.bonds.load(client.sessionId).catch(() => undefined);
+    await this.family.load(client.sessionId).catch(() => undefined);
     await this.waystones.join(client.sessionId);
     this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
@@ -927,6 +959,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.guildHall.leave(client.sessionId);
     this.romance.leave(client.sessionId);
     this.bonds.leave(client.sessionId);
+    this.family.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     const here = this.state.players.get(client.sessionId);
     if (account && here) {

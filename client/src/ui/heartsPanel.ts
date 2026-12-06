@@ -5,18 +5,21 @@ import {
   type GiftTaste, type HeartsView, type ItemView, type RomanceAct, type VillagerHearts,
 } from "@talesreach/shared";
 import { audio } from "../audio";
+import { FAMILY_REFUSALS, FamilyUi } from "./familyTab";
 
 interface Host {
   toast(text: string): void;
   bag(): ItemView[];
   /** Hearts over a villager's head and the like (the scene draws them). */
   reaction(npc: string, taste: GiftTaste): void;
+  /** The character sheet image, for children's portraits (task 3.7c). */
+  sheet(): CanvasImageSource | null;
 }
 
 /** Friendly words for refusals. */
 const REFUSALS: Record<string, string> = {
   "gifted today": "You've already given them something today — try again tomorrow.",
-  "adults only": "Courting and marriage are for adult accounts. Friendship is for everyone!",
+  "adults only": "Courting, marriage and adoption are for adult accounts. Friendship is for everyone!",
   "already courting": "You're already courting someone (or married).",
   "not close enough": "You need to be closer friends first.",
   "needs a home": "You'll need a home of your own before you propose — see the Hearthside Ward.",
@@ -35,6 +38,7 @@ const REFUSALS: Record<string, string> = {
   "go to the chapel": "Stand together beside Sister Ama at the chapel to marry.",
   "married": "End the marriage first.",
   "no bond": "You don't share a bond.",
+  ...FAMILY_REFUSALS,
 };
 
 const STATUS: Record<string, string> = { courting: "🌹 Courting", engaged: "💍 Engaged", spouse: "💒 Married" };
@@ -51,7 +55,8 @@ export class HeartsPanel {
   private readonly picker: HTMLElement;
   private view: HeartsView | null = null;
   private friends: FriendsView | null = null;
-  private tab: "villagers" | "friends" = "villagers";
+  private tab: "villagers" | "friends" | "family" = "villagers";
+  private readonly family: FamilyUi;
   private open = false;
   private readonly chip: HTMLElement;
 
@@ -81,6 +86,14 @@ export class HeartsPanel {
     this.chip.className = "together-chip";
     this.chip.hidden = true;
     root.append(this.button, this.panel, this.picker, this.chip);
+    this.family = new FamilyUi(root, room, {
+      toast: (t) => host.toast(t),
+      banner: (t, x, c) => this.banner(t, x, c),
+      sheet: () => host.sheet(),
+      rerender: () => {
+        if (this.open && this.tab === "family") this.render();
+      },
+    });
 
     // Friends and bonds between players (task 3.7b).
     room.onMessage("friends", (v: FriendsView) => {
@@ -138,12 +151,14 @@ export class HeartsPanel {
       if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
       if (e.key === "p" || e.key === "P") this.toggle();
       if (e.key === "Escape") {
+        if (this.family.escape()) return;
         if (!this.picker.hidden) this.closePicker();
         else if (this.open) this.toggle();
       }
     });
     room.send("heartsInfo", {});
     room.send("friendsInfo", {});
+    room.send("familyInfo", {});
   }
 
   /** Are we friends (the player menu asks)? */
@@ -176,6 +191,7 @@ export class HeartsPanel {
 
   /** A dialog choice: `gift:<npc>` or `romance:<act>:<npc>`. True if it was ours. */
   choose(id: string): boolean {
+    if (this.family.choose(id)) return true;
     if (id.startsWith("gift:")) {
       const npc = id.slice(5);
       if (isVillager(npc)) this.openPicker(npc);
@@ -201,6 +217,7 @@ export class HeartsPanel {
     if (this.open) {
       this.room.send("heartsInfo", {});
       this.room.send("friendsInfo", {});
+      this.room.send("familyInfo", {});
       this.render();
       this.panel.animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "ease-out" });
     }
@@ -209,8 +226,11 @@ export class HeartsPanel {
   private render() {
     const v = this.view;
     const head = `<div class="head"><h2>💞 Friends &amp; family</h2><button type="button" class="close" aria-label="Close">✕</button></div>
-      <div class="tabs" role="tablist"><button type="button" role="tab" class="tab${this.tab === "villagers" ? " on" : ""}" data-tab="villagers">🏘️ Villagers</button><button type="button" role="tab" class="tab${this.tab === "friends" ? " on" : ""}" data-tab="friends">🧑‍🤝‍🧑 Players</button></div>`;
-    if (this.tab === "friends") {
+      <div class="tabs" role="tablist"><button type="button" role="tab" class="tab${this.tab === "villagers" ? " on" : ""}" data-tab="villagers">🏘️ Villagers</button><button type="button" role="tab" class="tab${this.tab === "friends" ? " on" : ""}" data-tab="friends">🧑‍🤝‍🧑 Players</button><button type="button" role="tab" class="tab${this.tab === "family" ? " on" : ""}" data-tab="family">🏡 Family</button></div>`;
+    if (this.tab === "family") {
+      this.panel.innerHTML = `${head}${this.family.html()}`;
+      this.family.hook(this.panel);
+    } else if (this.tab === "friends") {
       this.panel.innerHTML = `${head}${this.friendsHtml()}`;
       this.hookFriends();
     } else if (!v) {
@@ -228,7 +248,7 @@ export class HeartsPanel {
     this.panel.querySelector(".close")!.addEventListener("click", () => this.toggle());
     this.panel.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) =>
       b.addEventListener("click", () => {
-        this.tab = b.dataset.tab as "villagers" | "friends";
+        this.tab = b.dataset.tab as "villagers" | "friends" | "family";
         audio.play("page", { volume: 0.4 });
         this.render();
       }),

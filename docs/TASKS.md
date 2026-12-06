@@ -84,7 +84,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
       only), proposal (home + ring), chapel wedding, NPC spouse at home with daily notes and gifts.
 - [x] 3.7b Player friends and bonds (best friends / sworn siblings for everyone); player marriage
       (both 18+, friends 7+ days): shared house and chest, buff near each other, divorce.
-- [ ] 3.7c Adoption from the chapel orphanage; children who grow and help; family name and crest.
+- [x] 3.7c Adoption from the chapel orphanage; children who grow and help; family name and crest.
       Safety tests for every age rule.
 - [ ] 3.8 The Herald + Most Wanted public pages; Discord bot.
 - [ ] 3.9 Cosmetic shop + supporter pass via Xsolla. **[OWNER]** sign up with Xsolla

@@ -176,6 +176,9 @@ export interface AccountStore {
   /** Friendship and marriage with villagers (JSON, "" = none yet; task 3.7a). */
   romance(accountId: string): Promise<string>;
   saveRomance(accountId: string, json: string): Promise<void>;
+  /** Task 3.7c: family name, crest and adopted children (JSON the server checks on load). */
+  family(accountId: string): Promise<string>;
+  saveFamily(accountId: string, json: string): Promise<void>;
   /** Hand one of an item from your bags to a villager (a gift, a ring): gone for good, logged. */
   giveAway(accountId: string, itemId: string, reason: string): Promise<{ result: "ok"; def: string } | { result: "missing" }>;
   /** Take one item of this kind from your bags (the first found), logged. */
@@ -855,6 +858,15 @@ export class SqlAccountStore implements AccountStore {
 
   async saveRomance(accountId: string, json: string) {
     await this.db.update(accounts).set({ romance: json.slice(0, 20_000) }).where(eq(accounts.id, accountId));
+  }
+
+  async family(accountId: string): Promise<string> {
+    const [a] = await this.db.select({ f: accounts.family }).from(accounts).where(eq(accounts.id, accountId));
+    return a?.f ?? "";
+  }
+
+  async saveFamily(accountId: string, json: string) {
+    await this.db.update(accounts).set({ family: json.slice(0, 10_000) }).where(eq(accounts.id, accountId));
   }
 
   async giveAway(accountId: string, itemId: string, reason: string) {
@@ -1583,7 +1595,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "", family: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -2028,6 +2040,15 @@ export class MemoryAccountStore implements AccountStore {
     if (a) a.romance = json.slice(0, 20_000);
   }
 
+  async family(accountId: string) {
+    return this.accounts.get(accountId)?.family ?? "";
+  }
+
+  async saveFamily(accountId: string, json: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.family = json.slice(0, 10_000);
+  }
+
   async giveAway(accountId: string, itemId: string, reason: string) {
     const row = this.items.get(itemId);
     if (!row || row.accountId !== accountId || !isBagPlace(row.place)) return { result: "missing" as const };
@@ -2415,7 +2436,7 @@ export class MemoryAccountStore implements AccountStore {
       const at = new Date(now);
       this.accounts.set(id, {
         id, dob: "2000-01-01", name: vaultName.slice(0, 40), appearance: "{}", saveCodeHash: null, createdAt: at, lastSeenAt: at,
-        coins: 0, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "",
+        coins: 0, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "", family: "",
       });
     }
     return "ok" as const;

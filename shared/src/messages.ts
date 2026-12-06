@@ -19,6 +19,7 @@ import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePla
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
 import { NpcGiftMessage, RomanceMessage } from "./romance.js";
 import { BondEndMessage, BondRequestMessage, BondRespondMessage, FriendRemoveMessage, FriendRequestMessage, FriendRespondMessage } from "./bonds.js";
+import { AdoptMessage, ChildPlayMessage, FamilyCrestMessage, FamilyNameMessage } from "./family.js";
 import { GuildBannerMessage, GuildChestPutMessage, GuildChestTakeMessage, GuildTreasuryMessage, GuildUpgradeMessage } from "./guildHall.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
 import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
@@ -113,6 +114,12 @@ export const ClientMessageSchemas = {
   bondRespond: BondRespondMessage,
   bondEnd: BondEndMessage,
   friendsInfo: EmptyMessage,
+  orphanage: EmptyMessage,
+  adopt: AdoptMessage,
+  familyName: FamilyNameMessage,
+  familyCrest: FamilyCrestMessage,
+  childPlay: ChildPlayMessage,
+  familyInfo: EmptyMessage,
   pray: EmptyMessage,
   houseBuy: HouseBuyMessage,
   houseAccess: HouseAccessMessage,

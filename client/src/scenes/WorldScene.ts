@@ -34,6 +34,7 @@ import {
   STATION_RANGE,
   hallStations,
   type GiftTaste,
+  CREST_COLOURS, EMBLEM_ICONS, STAGE_SCALE, parseCrest, type HouseholdView,
 } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
@@ -92,6 +93,9 @@ interface PlayerView extends Appearance {
   guildTag?: string;
   /** Married to a villager (task 3.7a). */
   spouse?: string;
+  /** Family name and crest code (task 3.7c). */
+  family?: string;
+  crest?: string;
   /** Character level (sum of skill levels earned). */
   level?: number;
   fame?: number;
@@ -149,6 +153,7 @@ interface Avatar {
   wanted: number;
   guildTag: string;
   spouse: string;
+  family: string;
   /** Character level shown by the name (0 = not drawn yet). */
   level: number;
   label: Phaser.GameObjects.Text;
@@ -205,6 +210,10 @@ export class WorldScene extends Phaser.Scene {
   private hearts: HeartsPanel | null = null;
   private atHome = false;
   private spouseArt: { view: CharacterView; label: Phaser.GameObjects.Text; timer: Phaser.Time.TimerEvent } | null = null;
+  /** Who lives in the cottage we're in (task 3.7c): children wandering, the crest over the hearth. */
+  private household: HouseholdView | null = null;
+  private childArt: { id: string; view: CharacterView; label: Phaser.GameObjects.Text; timer: Phaser.Time.TimerEvent; at: () => { x: number; y: number }; scale: number }[] = [];
+  private houseCrest: Phaser.GameObjects.Container | null = null;
   /** Tapped a waystone that's a walk away: open it once we arrive. */
   private pendingStone: { id: string; x: number; y: number } | null = null;
   /** Who owns which cottage on the ward street (task 3.6b), and the labels drawn for them. */
@@ -321,6 +330,8 @@ export class WorldScene extends Phaser.Scene {
     this.drawGuildHall();
     this.atHome = false;
     this.drawSpouse();
+    this.household = null;
+    this.drawChildren();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -687,6 +698,7 @@ export class WorldScene extends Phaser.Scene {
           toast: (text) => combatUi.toast(text),
           bag: () => bag.contents,
           reaction: () => undefined,
+          sheet: () => (this.textures.exists(SHEETS.chars.key) ? (this.textures.get(SHEETS.chars.key).getSourceImage() as CanvasImageSource) : null),
         });
         room.onMessage("giftGiven", (m: { id: string; npc: string; taste: GiftTaste }) => this.giftHearts(m.id, m.npc, m.taste));
         room.onMessage("romanceGlow", (m: { id: string; npc: string; kind: string }) => this.romanceGlow(m.id, m.npc, m.kind));
@@ -699,6 +711,14 @@ export class WorldScene extends Phaser.Scene {
           this.atHome = m.home;
           this.drawSpouse();
         });
+        // Families (task 3.7c).
+        room.onMessage("household", (v: HouseholdView | null) => {
+          this.household = v;
+          this.drawChildren();
+        });
+        room.onMessage("adoptScene", (m: { id: string; name: string; look: Appearance }) => this.adoptScene(m.id, m.name, m.look));
+        room.onMessage("childPlay", (m: { id: string; child: string }) => this.childPlay(m.id, m.child));
+        room.onMessage("crestGlow", (m: { id: string }) => this.crestGlow(m.id));
         // Houses (task 3.6b).
         this.housePanel = new HousePanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
@@ -981,7 +1001,7 @@ export class WorldScene extends Phaser.Scene {
       } else {
         a.interp.add(now, { x: p.x, y: p.y });
       }
-      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag || (p.level ?? 1) !== a.level || (p.spouse ?? "") !== a.spouse) {
+      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag || (p.level ?? 1) !== a.level || (p.spouse ?? "") !== a.spouse || (p.family ?? "") !== a.family) {
         const newlyWanted = (p.wanted ?? 0) > a.wanted;
         const levelled = a.level > 0 && (p.level ?? 1) > a.level;
         const newBand = levelled && levelBand(p.level ?? 1) !== levelBand(a.level);
@@ -989,8 +1009,9 @@ export class WorldScene extends Phaser.Scene {
         a.wanted = p.wanted ?? 0;
         a.guildTag = p.guildTag ?? "";
         a.spouse = p.spouse ?? "";
+        a.family = p.family ?? "";
         a.level = p.level ?? 1;
-        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag, a.level, a.spouse));
+        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag, a.level, a.spouse, a.family));
         // Criminals' names glow red; otherwise the higher your level, the brighter your name.
         const band = levelBand(a.level);
         a.label.setColor(a.wanted > 0 ? "#ff8a7a" : band.from > 1 ? band.colour : "#f3e6c8");
@@ -1641,6 +1662,157 @@ export class WorldScene extends Phaser.Scene {
     this.spouseArt = { view, label, timer };
   }
 
+  /** The children who live here wander about the cottage; the family crest hangs over the hearth (task 3.7c). */
+  private drawChildren() {
+    for (const c of this.childArt) {
+      c.timer.remove();
+      c.view.destroy();
+      c.label.destroy();
+    }
+    this.childArt = [];
+    this.houseCrest?.destroy();
+    this.houseCrest = null;
+    const v = this.household;
+    const fire = this.map?.points.find((p) => p.name === "campfire_home");
+    if (!v || !fire || this.world?.name !== "house") return;
+    const crest = parseCrest(v.crest);
+    if (crest) {
+      this.houseCrest = this.crestArt(crest, fire.x, fire.y - 34).setDepth(DEPTH.labels - 1);
+      this.tweens.add({ targets: this.houseCrest, alpha: { from: 0, to: 1 }, duration: 600 });
+    }
+    v.children.forEach((c, n) => {
+      const scale = STAGE_SCALE[c.stage];
+      const spots = [
+        { x: fire.x - 30 - n * 14, y: fire.y + 22 },
+        { x: fire.x + 40 + n * 10, y: fire.y + 40 },
+        { x: fire.x - 10 + n * 18, y: fire.y + 56 },
+        { x: fire.x + 70, y: fire.y + 18 + n * 8 },
+      ];
+      let at = { ...spots[n % spots.length]! };
+      const view = new CharacterView(this, dollTexture(this, c.look), at.x, at.y, false);
+      view.root.setScale(scale).setAlpha(0);
+      this.tweens.add({ targets: view.root, alpha: 1, duration: 500, delay: n * 150 });
+      const label = this.add
+        .text(at.x, at.y - PLAYER_RADIUS * scale - 6, `${c.name}${v.family ? ` ${v.family}` : ""}`, { fontFamily: "system-ui, sans-serif", fontSize: "9px", color: "#ffe9b0", stroke: "#000000", strokeThickness: 3 })
+        .setOrigin(0.5, 1)
+        .setDepth(DEPTH.labels)
+        .setResolution(WORLD_ZOOM);
+      let target = at;
+      let i = n;
+      // Little ones toddle slowly; bigger children dash about.
+      const speed = c.stage === "little" ? 0.3 : c.stage === "child" ? 0.7 : 0.5;
+      const timer = this.time.addEvent({
+        delay: 16,
+        loop: true,
+        callback: () => {
+          const dx = target.x - at.x;
+          const dy = target.y - at.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 0.5) {
+            if (Math.random() < (c.stage === "child" ? 0.01 : 0.005)) target = spots[++i % spots.length]!;
+          } else {
+            const step = Math.min(d, speed);
+            at = { x: at.x + (dx / d) * step, y: at.y + (dy / d) * step };
+          }
+          view.update(at.x, at.y, 16);
+          label.setPosition(at.x, at.y - PLAYER_RADIUS * scale - 6);
+        },
+      });
+      this.childArt.push({ id: c.id, view, label, timer, at: () => at, scale });
+    });
+  }
+
+  /** A crest drawn in the world: shield shape, field, a diagonal stripe, the emblem. */
+  private crestArt(c: { shape: string; field: number; stripe: number; emblem: keyof typeof EMBLEM_ICONS }, x: number, y: number): Phaser.GameObjects.Container {
+    const g = this.add.graphics();
+    const field = Phaser.Display.Color.HexStringToColor(CREST_COLOURS[c.field] ?? "#555555").color;
+    const stripe = Phaser.Display.Color.HexStringToColor(CREST_COLOURS[c.stripe] ?? "#999999").color;
+    const w = 12;
+    const h = 14;
+    const outline: Phaser.Types.Math.Vector2Like[] =
+      c.shape === "round"
+        ? Array.from({ length: 16 }, (_, k) => ({ x: Math.cos((k / 16) * Math.PI * 2) * (w / 2), y: Math.sin((k / 16) * Math.PI * 2) * (h / 2) }))
+        : c.shape === "kite"
+          ? [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: 0 }, { x: 0, y: h / 2 + 2 }, { x: -w / 2, y: 0 }]
+          : c.shape === "banner"
+            ? [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: h / 2 }, { x: 0, y: h / 2 - 3 }, { x: -w / 2, y: h / 2 }]
+            : [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: 1 }, { x: 0, y: h / 2 }, { x: -w / 2, y: 1 }];
+    g.fillStyle(0x2a1e14, 1).fillPoints(outline.map((p) => new Phaser.Math.Vector2(p.x * 1.18, p.y * 1.14)), true);
+    g.fillStyle(field, 1).fillPoints(outline.map((p) => new Phaser.Math.Vector2(p.x, p.y)), true);
+    g.fillStyle(stripe, 1).fillTriangle(-w / 2, -h / 2 + 3, -w / 2 + 3, -h / 2, w / 2, h / 2 - 3).fillTriangle(-w / 2 + 3, -h / 2, w / 2, h / 2 - 3, w / 2 - 3, h / 2);
+    const icon = this.add.text(0, 0, EMBLEM_ICONS[c.emblem], { fontSize: "7px", resolution: 4 }).setOrigin(0.5);
+    return this.add.container(x, y, [g, icon]);
+  }
+
+  /** Adoption at the chapel: a child runs up, takes your hand, hearts and sparkles. */
+  private adoptScene(id: string, name: string, look: Appearance) {
+    const p = this.avatars.get(id)?.view;
+    if (!p) return;
+    let at = { x: p.feet.x - 40, y: p.feet.y + 6 };
+    const kid = new CharacterView(this, dollTexture(this, look), at.x, at.y, false);
+    kid.root.setScale(STAGE_SCALE.child).setAlpha(0);
+    this.tweens.add({ targets: kid.root, alpha: 1, duration: 300 });
+    const label = this.add.text(at.x, at.y - 14, name, { fontFamily: "system-ui, sans-serif", fontSize: "9px", color: "#ffe9b0", stroke: "#000000", strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(DEPTH.labels).setResolution(WORLD_ZOOM);
+    const goal = () => ({ x: p.feet.x - 12, y: p.feet.y + 2 });
+    const timer = this.time.addEvent({
+      delay: 16,
+      loop: true,
+      callback: () => {
+        const g = goal();
+        const dx = g.x - at.x;
+        const dy = g.y - at.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 0.5) at = { x: at.x + (dx / d) * Math.min(d, 0.9), y: at.y + (dy / d) * Math.min(d, 0.9) };
+        kid.update(at.x, at.y, 16);
+        label.setPosition(at.x, at.y - 14);
+      },
+    });
+    this.time.delayedCall(900, () => {
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2;
+        const s = this.add.text(at.x + 6, at.y - 10, i % 2 ? "✨" : "💛", { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+        this.tweens.add({ targets: s, x: at.x + 6 + Math.cos(ang) * 18, y: at.y - 10 + Math.sin(ang) * 12 - 6, alpha: 0, duration: 1000, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+      }
+    });
+    this.time.delayedCall(4200, () => {
+      this.tweens.add({
+        targets: [kid.root, label],
+        alpha: 0,
+        duration: 600,
+        onComplete: () => {
+          timer.remove();
+          kid.destroy();
+          label.destroy();
+        },
+      });
+    });
+  }
+
+  /** Spending time together: the child hops about, hearts float up. */
+  private childPlay(id: string, child: string) {
+    const kid = this.childArt.find((c) => c.id === child);
+    const p = this.avatars.get(id)?.view;
+    const at = kid ? kid.at() : p ? { x: p.feet.x, y: p.feet.y } : null;
+    if (!at) return;
+    if (kid) this.tweens.add({ targets: kid.view.root, y: "-=5", duration: 160, yoyo: true, repeat: 3, ease: "Quad.easeOut" });
+    for (let i = 0; i < 6; i++) {
+      const h = this.add.text(at.x + (Math.random() - 0.5) * 14, at.y - 12, i % 3 ? "❤" : "✨", { fontSize: "6px", color: "#ff8fb8", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+      this.tweens.add({ targets: h, y: h.y - 16 - Math.random() * 8, alpha: 0, delay: i * 120, duration: 900, onComplete: () => h.destroy() });
+    }
+  }
+
+  /** A new family name or crest: the crest rises over their head and shines. */
+  private crestGlow(id: string) {
+    const a = this.avatars.get(id);
+    const crest = parseCrest(this.room?.state.players.get(id)?.crest ?? "");
+    if (!a || !crest) return;
+    const art = this.crestArt(crest, a.view.feet.x, a.view.feet.y - 26).setDepth(200_001).setScale(0.2);
+    this.tweens.add({ targets: art, scale: 1.3, y: art.y - 8, duration: 600, ease: "Back.easeOut" });
+    const shine = this.add.circle(art.x, art.y - 8, 4, 0xfff2b0, 0.8).setDepth(200_002).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: shine, scale: 4, alpha: 0, delay: 450, duration: 600, onComplete: () => shine.destroy() });
+    this.tweens.add({ targets: art, alpha: 0, delay: 2400, duration: 500, onComplete: () => art.destroy() });
+  }
+
   /** Tapped the hall banner (opens the Hall tab) or the hall chest (open it, or walk over). */
   private tapGuildHall(at: Vec2): boolean {
     if (this.world?.name !== GUILD_HALL_MAP || !this.map) return false;
@@ -1928,13 +2100,14 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.labels)
       .setResolution(WORLD_ZOOM);
-    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", spouse: "", level: 0, label, interp: new Interpolator(100) };
+    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", spouse: "", family: "", level: 0, label, interp: new Interpolator(100) };
   }
 }
 
 /** A player's name label: their title (if any) above the name. */
-function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = "", level = 1, spouse = ""): string {
-  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}Lv ${level} ${guildTag ? `[${guildTag}] ` : ""}${isMe ? `${name} (you)` : name}${spouse ? " 💍" : ""}`;
+function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = "", level = 1, spouse = "", family = ""): string {
+  const full = family ? `${name} ${family}` : name;
+  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}Lv ${level} ${guildTag ? `[${guildTag}] ` : ""}${isMe ? `${full} (you)` : full}${spouse ? " 💍" : ""}`;
   return title ? `« ${title} »
 ${n}` : n;
 }

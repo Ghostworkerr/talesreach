@@ -26,6 +26,8 @@ export interface BondHooks {
   refreshInventory(sid: string): Promise<unknown>;
   notifyNear(sid: string, type: string, msg: unknown): void;
   broadcast(type: string, msg: unknown): void;
+  /** Bonds changed (a wedding or a divorce): family names may follow (task 3.7c). */
+  changed?(sid: string): Promise<unknown>;
   now?(): number;
 }
 
@@ -73,7 +75,10 @@ export class Bonds {
   }
 
   private async reload(...sids: (string | undefined)[]) {
-    for (const sid of sids) if (sid && this.h.account(sid)) await this.load(sid);
+    for (const sid of sids) if (sid && this.h.account(sid)) {
+      await this.load(sid);
+      await this.h.changed?.(sid);
+    }
   }
 
   /** My married partner's account id (players only). */
