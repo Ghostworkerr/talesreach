@@ -38,6 +38,7 @@ import { Quests } from "./quests.js";
 import { Farming } from "./farming.js";
 import { Market } from "./market.js";
 import { Law } from "./law.js";
+import { Guilds } from "./guilds.js";
 import { Reputations } from "./reputation.js";
 import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
@@ -58,6 +59,7 @@ const VIEW_EVERY_TICKS = 5;
 /** Read-only requests answered at most once per this many ms per player (see throttled()). */
 const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   mostWanted: 500,
+  guildInfo: 500,
   reputation: 500,
   inventory: 300,
   skills: 300,
@@ -101,6 +103,21 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   private readonly social = new Social({
     position: (sid) => this.state.players.get(sid),
     reject: (client, reason) => this.reject(client, reason),
+    guildMates: (sid) => this.guilds.mates(sid),
+  });
+  /** Guilds and guild chat (task 3.5). */
+  readonly guilds: Guilds = new Guilds({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    findPeer: (sid, pid) => this.social.findPeer(sid, pid),
+    nearBoard: (sid) => this.quests.nearBoard(sid),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
   });
   /** The inn: room rental, beds and chests. */
   private readonly inn: Inn = new Inn({
@@ -349,6 +366,14 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("bountyPost", (client, msg) => void this.law.bountyPost(client, msg).catch(() => undefined));
     this.handle("mostWanted", (client) => void this.law.mostWanted(client).catch(() => undefined));
     this.handle("pardon", (client, msg) => void this.law.pardon(client, msg).catch(() => undefined));
+    this.handle("guildCreate", (client, msg) => void this.guilds.create(client, msg).catch(() => undefined));
+    this.handle("guildInvite", (client, msg) => this.guilds.invite(client, msg));
+    this.handle("guildRespond", (client, msg) => void this.guilds.respond(client, msg).catch(() => undefined));
+    this.handle("guildLeave", (client) => void this.guilds.leaveGuild(client).catch(() => undefined));
+    this.handle("guildKick", (client, msg) => void this.guilds.kick(client, msg).catch(() => undefined));
+    this.handle("guildRank", (client, msg) => void this.guilds.rank(client, msg).catch(() => undefined));
+    this.handle("guildMotd", (client, msg) => void this.guilds.motd(client, msg).catch(() => undefined));
+    this.handle("guildInfo", (client) => void this.guilds.sendInfo(client).catch(() => undefined));
     this.handle("revive", (client, msg) => this.combat?.revive(client, msg));
     this.handle("respawn", (client) => void this.combat?.respawn(client));
     this.handle("equip", (client, msg) => this.combat?.equip(client, msg));
@@ -483,6 +508,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // Reputation first: a title you wear may come from it. Then the law (jail on return).
     await this.reps.join(client.sessionId);
     await this.law.join(client.sessionId);
+    await this.guilds.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
     await this.inventory.join(client.sessionId);
@@ -523,6 +549,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.accountBySession.delete(client.sessionId);
     if (account && this.sessionsByAccount.get(account.id) === client.sessionId) this.sessionsByAccount.delete(account.id);
     this.social.remove(client.sessionId);
+    this.guilds.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
     this.crafting.cancel(client.sessionId);

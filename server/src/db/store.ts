@@ -3,9 +3,9 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import {
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
-  type EquipSlot, type ItemView, type MarketView, type Needs, type Wallet,
+  type EquipSlot, type GuildRank, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, bounties, economyLog, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, bounties, economyLog, guildMembers, guilds, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
   type ListingRecord, type Offer, type OrderRecord, type TradePlan,
@@ -17,6 +17,12 @@ export type Report = typeof reports.$inferSelect;
 export type EconomyEntry = typeof economyLog.$inferSelect;
 export type CoinResult = "ok" | "poor" | "empty";
 export type ItemLogEntry = typeof itemLog.$inferSelect;
+export interface GuildRecord { id: number; name: string; tag: string; motd: string }
+export interface GuildMemberRecord { accountId: string; name: string; rank: GuildRank; joinedAt: number }
+export type GuildCreateResult = { ok: true; guild: GuildRecord } | { ok: false; why: "poor" | "name taken" | "tag taken" | "in a guild" | "missing" };
+export type GuildJoinResult = "ok" | "full" | "in a guild" | "missing";
+/** After leaving: whether the guild is gone, and who leads it now (if the leader left). */
+export type GuildLeaveResult = { guildId: number; disbanded: boolean; newLeader: string | null } | null;
 export type RepairResult = { result: "ok" | "poor" | "missing" | "fine"; cost: number };
 export type DiscardResult = "ok" | "missing" | "too many";
 /** Using up one of something (eating, cooking, pitching a camp). */
@@ -146,6 +152,18 @@ export interface AccountStore {
   bountyTotals(targetIds: string[]): Promise<Record<string, number>>;
   /** Someone downed the target: every bounty on them goes to the claimer (one transaction, logged). */
   claimBounties(targetId: string, claimerId: string): Promise<number>;
+  // --- guilds (task 3.5) ---
+  /** Found a guild: pays the fee (logged) and makes the founder its Leader, all at once. */
+  createGuild(founderId: string, name: string, tag: string, cost: number): Promise<GuildCreateResult>;
+  guildOf(accountId: string): Promise<{ guild: GuildRecord; rank: GuildRank } | null>;
+  guildMembers(guildId: number): Promise<GuildMemberRecord[]>;
+  /** Join (the guild row is locked so it can never pass `max`). */
+  joinGuild(guildId: number, accountId: string, max: number): Promise<GuildJoinResult>;
+  /** Leave (or be removed). If the Leader goes, the longest-serving Officer (else Member) leads; the last one out closes the guild. */
+  leaveGuild(accountId: string): Promise<GuildLeaveResult>;
+  /** Set a member's rank. Making someone Leader turns the old Leader into an Officer. */
+  setGuildRank(guildId: number, accountId: string, rank: GuildRank): Promise<boolean>;
+  setGuildMotd(guildId: number, motd: string): Promise<void>;
   /** Take/give items and coins in one transaction (crafting, gathering, shops). Logged. */
   exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult>;
   /** Coins earned selling to NPC shops since then (the daily cap). */
@@ -776,6 +794,107 @@ export class SqlAccountStore implements AccountStore {
     });
   }
 
+  // ---------- guilds (task 3.5) ----------
+  async createGuild(founderId: string, name: string, tag: string, cost: number): Promise<GuildCreateResult> {
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [a] = await tx.select().from(accounts).where(eq(accounts.id, founderId)).for("update");
+        if (!a) return { ok: false, why: "missing" } as const;
+        const [already] = await tx.select().from(guildMembers).where(eq(guildMembers.accountId, founderId));
+        if (already) return { ok: false, why: "in a guild" } as const;
+        const [byName] = await tx.select({ id: guilds.id }).from(guilds).where(eq(guilds.nameKey, name.toLowerCase()));
+        if (byName) return { ok: false, why: "name taken" } as const;
+        const [byTag] = await tx.select({ id: guilds.id }).from(guilds).where(eq(guilds.tagKey, tag.toUpperCase()));
+        if (byTag) return { ok: false, why: "tag taken" } as const;
+        if (a.coins < cost) return { ok: false, why: "poor" } as const;
+        const left = a.coins - cost;
+        await tx.update(accounts).set({ coins: left }).where(eq(accounts.id, founderId));
+        await tx.insert(economyLog).values({ accountId: founderId, coinsDelta: -cost, chestDelta: 0, coinsAfter: left, chestAfter: a.chestCoins, reason: "guild_found" });
+        const [g] = await tx.insert(guilds).values({ name, nameKey: name.toLowerCase(), tag, tagKey: tag.toUpperCase() }).returning();
+        await tx.insert(guildMembers).values({ accountId: founderId, guildId: g!.id, rank: "leader" });
+        return { ok: true, guild: { id: g!.id, name: g!.name, tag: g!.tag, motd: g!.motd } } as const;
+      });
+    } catch (err) {
+      // Two people founding the same name at the same moment: the unique index decides.
+      if (isUniqueViolation(err)) return { ok: false, why: "name taken" };
+      throw err;
+    }
+  }
+
+  async guildOf(accountId: string) {
+    const [row] = await this.db
+      .select({ id: guilds.id, name: guilds.name, tag: guilds.tag, motd: guilds.motd, rank: guildMembers.rank })
+      .from(guildMembers)
+      .innerJoin(guilds, eq(guilds.id, guildMembers.guildId))
+      .where(eq(guildMembers.accountId, accountId));
+    return row ? { guild: { id: row.id, name: row.name, tag: row.tag, motd: row.motd }, rank: row.rank as GuildRank } : null;
+  }
+
+  async guildMembers(guildId: number): Promise<GuildMemberRecord[]> {
+    const rows = await this.db
+      .select({ accountId: guildMembers.accountId, name: accounts.name, rank: guildMembers.rank, joinedAt: guildMembers.joinedAt })
+      .from(guildMembers)
+      .innerJoin(accounts, eq(accounts.id, guildMembers.accountId))
+      .where(eq(guildMembers.guildId, guildId))
+      .orderBy(guildMembers.joinedAt);
+    return rows.map((r) => ({ accountId: r.accountId, name: r.name, rank: r.rank as GuildRank, joinedAt: r.joinedAt.getTime() }));
+  }
+
+  async joinGuild(guildId: number, accountId: string, max: number): Promise<GuildJoinResult> {
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [g] = await tx.select().from(guilds).where(eq(guilds.id, guildId)).for("update");
+        if (!g) return "missing";
+        const [already] = await tx.select().from(guildMembers).where(eq(guildMembers.accountId, accountId));
+        if (already) return "in a guild";
+        const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(guildMembers).where(eq(guildMembers.guildId, guildId));
+        if (Number(n) >= max) return "full";
+        await tx.insert(guildMembers).values({ accountId, guildId, rank: "member" });
+        return "ok";
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) return "in a guild";
+      throw err;
+    }
+  }
+
+  async leaveGuild(accountId: string): Promise<GuildLeaveResult> {
+    return this.db.transaction(async (tx) => {
+      const [me] = await tx.select().from(guildMembers).where(eq(guildMembers.accountId, accountId));
+      if (!me) return null;
+      await tx.select().from(guilds).where(eq(guilds.id, me.guildId)).for("update");
+      await tx.delete(guildMembers).where(eq(guildMembers.accountId, accountId));
+      const rest = await tx.select().from(guildMembers).where(eq(guildMembers.guildId, me.guildId)).orderBy(guildMembers.joinedAt);
+      if (!rest.length) {
+        await tx.delete(guilds).where(eq(guilds.id, me.guildId));
+        return { guildId: me.guildId, disbanded: true, newLeader: null };
+      }
+      let newLeader: string | null = null;
+      if (me.rank === "leader") {
+        newLeader = (rest.find((r) => r.rank === "officer") ?? rest[0]!).accountId;
+        await tx.update(guildMembers).set({ rank: "leader" }).where(eq(guildMembers.accountId, newLeader));
+      }
+      return { guildId: me.guildId, disbanded: false, newLeader };
+    });
+  }
+
+  async setGuildRank(guildId: number, accountId: string, rank: GuildRank) {
+    return this.db.transaction(async (tx) => {
+      await tx.select().from(guilds).where(eq(guilds.id, guildId)).for("update");
+      const [m] = await tx.select().from(guildMembers).where(eq(guildMembers.accountId, accountId));
+      if (!m || m.guildId !== guildId) return false;
+      if (rank === "leader") {
+        await tx.update(guildMembers).set({ rank: "officer" }).where(and(eq(guildMembers.guildId, guildId), eq(guildMembers.rank, "leader")));
+      }
+      await tx.update(guildMembers).set({ rank }).where(eq(guildMembers.accountId, accountId));
+      return true;
+    });
+  }
+
+  async setGuildMotd(guildId: number, motd: string) {
+    await this.db.update(guilds).set({ motd }).where(eq(guilds.id, guildId));
+  }
+
   async plots(): Promise<PlotRecord[]> {
     const rows = await this.db.select().from(plots);
     return rows.map((r) => ({ id: r.id, accountId: r.accountId, ownerName: r.ownerName, until: r.rentUntil.getTime(), crops: r.crops }));
@@ -1399,6 +1518,79 @@ export class MemoryAccountStore implements AccountStore {
     claimer.coins += total;
     this.addLog(claimer, total, 0, "bounty_claim");
     return total;
+  }
+
+  // ---------- guilds (task 3.5) ----------
+  private readonly guildRows = new Map<number, GuildRecord>();
+  private readonly memberRows = new Map<string, { guildId: number; rank: GuildRank; joinedAt: number; seq: number }>();
+  private guildSeq = 1;
+  private joinSeq = 1;
+
+  async createGuild(founderId: string, name: string, tag: string, cost: number): Promise<GuildCreateResult> {
+    const a = this.accounts.get(founderId);
+    if (!a) return { ok: false, why: "missing" };
+    if (this.memberRows.has(founderId)) return { ok: false, why: "in a guild" };
+    const guilds = [...this.guildRows.values()];
+    if (guilds.some((g) => g.name.toLowerCase() === name.toLowerCase())) return { ok: false, why: "name taken" };
+    if (guilds.some((g) => g.tag.toUpperCase() === tag.toUpperCase())) return { ok: false, why: "tag taken" };
+    if (a.coins < cost) return { ok: false, why: "poor" };
+    a.coins -= cost;
+    this.addLog(a, -cost, 0, "guild_found");
+    const guild = { id: this.guildSeq++, name, tag, motd: "" };
+    this.guildRows.set(guild.id, guild);
+    this.memberRows.set(founderId, { guildId: guild.id, rank: "leader", joinedAt: Date.now(), seq: this.joinSeq++ });
+    return { ok: true, guild: { ...guild } };
+  }
+
+  async guildOf(accountId: string) {
+    const m = this.memberRows.get(accountId);
+    const g = m && this.guildRows.get(m.guildId);
+    return m && g ? { guild: { ...g }, rank: m.rank } : null;
+  }
+
+  async guildMembers(guildId: number): Promise<GuildMemberRecord[]> {
+    return [...this.memberRows.entries()]
+      .filter(([, m]) => m.guildId === guildId)
+      .sort((x, y) => x[1].seq - y[1].seq)
+      .map(([accountId, m]) => ({ accountId, name: this.accounts.get(accountId)?.name ?? "", rank: m.rank, joinedAt: m.joinedAt }));
+  }
+
+  async joinGuild(guildId: number, accountId: string, max: number): Promise<GuildJoinResult> {
+    if (!this.guildRows.has(guildId) || !this.accounts.has(accountId)) return "missing";
+    if (this.memberRows.has(accountId)) return "in a guild";
+    if ((await this.guildMembers(guildId)).length >= max) return "full";
+    this.memberRows.set(accountId, { guildId, rank: "member", joinedAt: Date.now(), seq: this.joinSeq++ });
+    return "ok";
+  }
+
+  async leaveGuild(accountId: string): Promise<GuildLeaveResult> {
+    const me = this.memberRows.get(accountId);
+    if (!me) return null;
+    this.memberRows.delete(accountId);
+    const rest = await this.guildMembers(me.guildId);
+    if (!rest.length) {
+      this.guildRows.delete(me.guildId);
+      return { guildId: me.guildId, disbanded: true, newLeader: null };
+    }
+    let newLeader: string | null = null;
+    if (me.rank === "leader") {
+      newLeader = (rest.find((r) => r.rank === "officer") ?? rest[0]!).accountId;
+      this.memberRows.get(newLeader)!.rank = "leader";
+    }
+    return { guildId: me.guildId, disbanded: false, newLeader };
+  }
+
+  async setGuildRank(guildId: number, accountId: string, rank: GuildRank) {
+    const m = this.memberRows.get(accountId);
+    if (!m || m.guildId !== guildId) return false;
+    if (rank === "leader") for (const o of this.memberRows.values()) if (o.guildId === guildId && o.rank === "leader") o.rank = "officer";
+    m.rank = rank;
+    return true;
+  }
+
+  async setGuildMotd(guildId: number, motd: string) {
+    const g = this.guildRows.get(guildId);
+    if (g) g.motd = motd;
   }
 
   private readonly plotRows = new Map<string, PlotRecord>();

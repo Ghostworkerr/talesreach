@@ -37,6 +37,8 @@ const INVITE_TTL_MS = 60_000;
 interface RoomHooks {
   position(sessionId: string): { x: number; y: number; map: string } | undefined;
   reject(client: Client, reason: string): void;
+  /** Online guild mates, you included (task 3.5). */
+  guildMates?(sessionId: string): string[];
 }
 
 /** Local + party chat, mute/block/report and parties for one room. */
@@ -104,8 +106,10 @@ export class Social {
     me.recent.push({ at: new Date().toISOString(), channel: msg.channel, text: msg.text.slice(0, 200) });
     if (me.recent.length > RECENT_LINES) me.recent.shift();
 
-    const recipients = msg.channel === "party" ? this.partyMembers(client.sessionId) : this.nearby(client.sessionId);
+    const recipients =
+      msg.channel === "party" ? this.partyMembers(client.sessionId) : msg.channel === "guild" ? (this.room.guildMates?.(client.sessionId) ?? []) : this.nearby(client.sessionId);
     if (msg.channel === "party" && recipients.length <= 1) return this.room.reject(client, "not in a party");
+    if (msg.channel === "guild" && !recipients.length) return this.room.reject(client, "not in a guild");
     for (const sid of recipients) {
       const r = this.players.get(sid);
       if (!r || this.hiddenBetween(me, r)) continue;

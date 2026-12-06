@@ -68,7 +68,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 3.3 Reputation per town/faction; Fame/Infamy; titles shown above names.
 - [x] 3.4 Crime, Wanted levels, guards, fines/jail/pardon; PvP lawless zones; player
       bounties; bandit life + Thieves' Den with anti-grief rules.
-- [ ] 3.5 Guilds + guild chat.
+- [x] 3.5 Guilds + guild chat.
 - [ ] 3.6 Housing (inn room decoration → instanced wards, furniture, permissions, upkeep).
 - [ ] 3.7 Friendship + NPC courtship + weddings + NPC spouse; player marriage (18+ only);
       adoption; family name and crest. Safety tests for every age rule.

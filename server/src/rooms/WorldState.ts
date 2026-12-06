@@ -46,6 +46,8 @@ export class PlayerState extends Schema {
   @type("uint8") wanted = 0;
   /** Arrested or in jail. */
   @type("boolean") jailed = false;
+  /** Guild tag shown by the name, e.g. "OAK" (task 3.5). */
+  @type("string") guildTag = "";
   // ---- survival (task 2.8) ----
   /** How they feel, e.g. "cold,hungry" (others see them shiver or clutch their belly). */
   @type("string") needs = "";

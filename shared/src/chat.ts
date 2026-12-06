@@ -20,7 +20,7 @@ export const PlayerId = z.string().regex(/^[a-f0-9]{12}$/);
 
 export const ChatMessage = z
   .object({
-    channel: z.enum(["local", "party"]),
+    channel: z.enum(["local", "party", "guild"]),
     text: z.string().min(1).max(CHAT_MAX),
   })
   .strict();

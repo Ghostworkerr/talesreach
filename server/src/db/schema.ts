@@ -99,6 +99,25 @@ export const bounties = pgTable("bounties", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Guilds (task 3.5). Names and tags are unique ignoring capitals (`name_key`, `tag_key`). */
+export const guilds = pgTable("guilds", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull().unique(),
+  tag: text("tag").notNull(),
+  tagKey: text("tag_key").notNull().unique(),
+  motd: text("motd").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One row per guild member; an account is in at most one guild (primary key). */
+export const guildMembers = pgTable("guild_members", {
+  accountId: text("account_id").primaryKey().references(() => accounts.id, { onDelete: "cascade" }),
+  guildId: integer("guild_id").notNull().references(() => guilds.id, { onDelete: "cascade" }),
+  rank: text("rank").notNull(),
+  joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Append-only record of every item that appears, changes hands, merges or is destroyed. */
 export const itemLog = pgTable("item_log", {
   id: serial("id").primaryKey(),
@@ -275,4 +294,20 @@ export const CREATE_TABLES = [
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
   sql`CREATE INDEX IF NOT EXISTS bounties_target_idx ON bounties(target_id)`,
+  sql`CREATE TABLE IF NOT EXISTS guilds (
+    id serial PRIMARY KEY,
+    name text NOT NULL,
+    name_key text NOT NULL UNIQUE,
+    tag text NOT NULL,
+    tag_key text NOT NULL UNIQUE,
+    motd text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  sql`CREATE TABLE IF NOT EXISTS guild_members (
+    account_id text PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    guild_id integer NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    rank text NOT NULL,
+    joined_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  sql`CREATE INDEX IF NOT EXISTS guild_members_guild_idx ON guild_members(guild_id)`,
 ];

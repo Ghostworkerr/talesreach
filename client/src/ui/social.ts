@@ -26,14 +26,17 @@ export interface SocialHooks {
   isMe(pid: string): boolean;
   /** Called when typing starts/stops (the game ignores movement keys while typing). */
   typing(active: boolean): void;
+  /** Am I an Officer or Leader of a guild (may invite)? */
+  canGuildInvite?(): boolean;
 }
+type Channel = "local" | "party" | "guild";
 
 export class SocialUI {
   private readonly log: HTMLElement;
   private readonly bar: HTMLFormElement;
   private readonly input: HTMLInputElement;
   private readonly partyBox: HTMLElement;
-  private channel: "local" | "party" = "local";
+  private channel: Channel = "local";
   private partyMembers: { pid: string; name: string }[] = [];
   private readonly muted = new Set<string>(loadMuted());
   private readonly blocked = new Set<string>();
@@ -53,6 +56,7 @@ export class SocialUI {
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-ch="local" aria-selected="true">Local</button>
         <button type="button" role="tab" data-ch="party" aria-selected="false" disabled>Party</button>
+        <button type="button" role="tab" data-ch="guild" aria-selected="false" disabled>Guild</button>
       </div>
       <input name="text" maxlength="${CHAT_MAX}" autocomplete="off" enterkeyhint="send" placeholder="Say something nice…" aria-label="Chat message" />
       <button class="btn" type="submit">Send</button>`;
@@ -62,7 +66,7 @@ export class SocialUI {
       this.send();
     });
     this.bar.querySelectorAll<HTMLButtonElement>("[data-ch]").forEach((b) =>
-      b.addEventListener("click", () => this.setChannel(b.dataset.ch as "local" | "party")),
+      b.addEventListener("click", () => this.setChannel(b.dataset.ch as Channel)),
     );
     this.input.addEventListener("focus", () => hooks.typing(true));
     this.input.addEventListener("blur", () => hooks.typing(false));
@@ -91,11 +95,22 @@ export class SocialUI {
 
     room.onMessage("chat", (m: { pid: string; name: string; channel: string; text: string }) => {
       if (this.muted.has(m.pid)) return;
-      this.addLine(m.channel === "party" ? "party" : "local", m.name, m.text);
+      this.addLine(m.channel === "party" ? "party" : m.channel === "guild" ? "guild" : "local", m.name, m.text);
       if (m.channel === "local") hooks.bubble(m.pid, m.text);
       if (!hooks.isMe(m.pid)) audio.play("select", { volume: 0.25 });
     });
     room.onMessage("notice", (m: { text: string }) => this.addSystem(m.text));
+    // Guilds (task 3.5): a Guild chat tab while you're in one; guild news in the log.
+    room.onMessage("guild", (m: { guild: { name: string } | null }) => {
+      const tab = this.bar.querySelector<HTMLButtonElement>('[data-ch="guild"]')!;
+      tab.disabled = !m.guild;
+      if (!m.guild && this.channel === "guild") this.setChannel("local");
+    });
+    room.onMessage("guildNews", (m: { text: string }) => {
+      const line = el("p", "line guild system");
+      line.textContent = `🛡️ ${m.text}`;
+      this.push(line);
+    });
     room.onMessage("blocked", (m: { pid: string }) => {
       this.blocked.add(m.pid);
       this.addSystem("Blocked. You won't see each other's messages or invites.");
@@ -113,6 +128,7 @@ export class SocialUI {
         "no spamming": "Please don't repeat the same message.",
         "not in a party": "You're not in a party yet. Tap a player to invite them.",
         "party is full": "Parties can have up to 5 travellers.",
+        "not in a guild": "You're not in a guild. Tap 🛡️ to found one.",
         "too many reports": "You've sent several reports. Thank you — a moderator will look.",
         "player not found": "That traveller isn't here any more.",
       };
@@ -133,11 +149,13 @@ export class SocialUI {
     this.input.blur();
   }
 
-  private setChannel(ch: "local" | "party") {
+  private setChannel(ch: Channel) {
     if (ch === "party" && this.partyMembers.length < 2) return;
+    if (ch === "guild" && this.bar.querySelector<HTMLButtonElement>('[data-ch="guild"]')!.disabled) return;
     this.channel = ch;
     this.bar.querySelectorAll<HTMLButtonElement>("[data-ch]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.ch === ch)));
     this.bar.classList.toggle("party", ch === "party");
+    this.bar.classList.toggle("guild", ch === "guild");
   }
 
   private send() {
@@ -149,10 +167,10 @@ export class SocialUI {
     if (matchMedia("(pointer: coarse)").matches) this.closeBar();
   }
 
-  private addLine(kind: "local" | "party", name: string, text: string) {
+  private addLine(kind: Channel, name: string, text: string) {
     const line = el("p", `line ${kind}`);
     const who = el("b");
-    who.textContent = kind === "party" ? `[Party] ${name}: ` : `${name}: `;
+    who.textContent = kind === "party" ? `[Party] ${name}: ` : kind === "guild" ? `[Guild] ${name}: ` : `${name}: `;
     line.append(who, document.createTextNode(text));
     this.push(line);
   }
@@ -173,7 +191,7 @@ export class SocialUI {
 
   // ------------------------------------------------------------------ player menu
   /** Tapped another player: invite, mute, block or report. */
-  openPlayerMenu(pid: string, name: string, screenX: number, screenY: number, renown?: { fame: number; infamy: number }) {
+  openPlayerMenu(pid: string, name: string, screenX: number, screenY: number, renown?: { fame: number; infamy: number; guildTag?: string }) {
     this.closeMenu();
     const menu = el("div", "player-menu panel");
     menu.setAttribute("role", "menu");
@@ -183,7 +201,7 @@ export class SocialUI {
     // Fame and Infamy are public (task 3.3).
     if (renown) {
       const line = el("p", "renown");
-      line.textContent = `⭐ Fame ${renown.fame} · 💀 Infamy ${renown.infamy}`;
+      line.textContent = `${renown.guildTag ? `🛡️ [${renown.guildTag}] · ` : ""}⭐ Fame ${renown.fame} · 💀 Infamy ${renown.infamy}`;
       menu.append(line);
     }
     const add = (label: string, fn: () => void, danger = false) => {
@@ -200,6 +218,7 @@ export class SocialUI {
     };
     if (!this.blocked.has(pid)) add("Invite to party", () => this.room.send("partyInvite", { pid }));
     if (!this.blocked.has(pid)) add("Trade", () => this.room.send("tradeInvite", { pid }));
+    if (!this.blocked.has(pid) && !renown?.guildTag && this.hooks.canGuildInvite?.()) add("🛡️ Invite to guild", () => this.room.send("guildInvite", { pid }));
     if (this.muted.has(pid)) add("Unmute", () => this.setMuted(pid, false, name));
     else add("Mute", () => this.setMuted(pid, true, name));
     if (this.blocked.has(pid)) add("Unblock", () => this.room.send("unblock", { pid }));

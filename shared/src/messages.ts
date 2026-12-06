@@ -11,6 +11,7 @@ import {
 } from "./market.js";
 import { JobAnswerMessage, JobQuitMessage, JobStartMessage } from "./jobs.js";
 import { ReputationRequestMessage } from "./reputation.js";
+import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
 import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
 import { HarvestMessage, PlantMessage, PlotRentMessage, WaterMessage } from "./farming.js";
 import { BoardOpenMessage, QuestAbandonMessage, QuestAcceptMessage, QuestLogMessage, QuestTurnInMessage } from "./quests.js";
@@ -75,6 +76,14 @@ export const ClientMessageSchemas = {
   bountyPost: BountyPostMessage,
   mostWanted: MostWantedMessage,
   pardon: PardonMessage,
+  guildCreate: GuildCreateMessage,
+  guildInvite: GuildInviteMessage,
+  guildRespond: GuildRespondMessage,
+  guildLeave: EmptyMessage,
+  guildKick: GuildKickMessage,
+  guildRank: GuildRankMessage,
+  guildMotd: GuildMotdMessage,
+  guildInfo: EmptyMessage,
   lowerSkill: LowerSkillMessage,
   inventory: InventoryRequestMessage,
   moveItem: MoveItemMessage,

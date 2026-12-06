@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.4** is finished, tested (329 tests) and on `main`.
-**Next task: 3.5 (guilds + guild chat)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
+Everything up to and including **task 3.5** is finished, tested (338 tests) and on `main`.
+**Next task: 3.6 (housing)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -282,6 +282,17 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   chests. `PlayerState.wanted/jailed` are public. Client: `client/src/ui/lawPanel.ts` (Wanted banner,
   arrest choice, jail panel, Most Wanted tab on the quest board), ★ stars by names, pickpocket option in
   NPC talk. Tests: `tests/law.test.ts` (live server on port 2613).
+- Guilds (from 3.5): rules in `shared/src/guilds.ts` (`GUILD_FOUND_COST` 250, max 30 members, ranks
+  leader/officer/member, `cleanGuildName`/`cleanGuildTag`, `canInvite`/`canKick`; messages guildCreate/
+  guildInvite/guildRespond/guildLeave/guildKick/guildRank/guildMotd/guildInfo; chat channel "guild").
+  Tables `guilds` (unique name_key/tag_key) and `guild_members` (account_id primary key = one guild each);
+  store methods createGuild (fee logged "guild_found")/guildOf/guildMembers/joinGuild (guild row locked)/
+  leaveGuild (passes leadership to the longest-serving Officer, else Member; last out closes it)/
+  setGuildRank/setGuildMotd. Server: `server/src/rooms/guilds.ts` (class `Guilds`: online members per
+  guild, tag on `PlayerState.guildTag`, invites that expire, rank checks, MOTD cleaned of contact info).
+  Guild chat goes through `Social.chat` via the `guildMates` hook (same filters as all chat). Client:
+  `client/src/ui/guildPanel.ts` (🛡️ button / G key), Guild chat tab, "Invite to guild" in the player
+  menu, [TAG] in name labels, shield-and-sparks cheer. Tests: `tests/guilds.test.ts` (port 2614).
 
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
@@ -329,6 +340,7 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
 | 3.2 Professions, quality, NPC jobs | done | workbench, loom, alchemy table, brewing barrel; Crude→Masterwork gear with maker's name; shifts for Tobin, Marta and Bram with wages and promotions |
 | 3.3 Reputation, Fame/Infamy, titles | done | standing with the Crossroads and five factions, public Fame/Infamy, titles for Honoured/famous, prices follow standing |
+| 3.5 Guilds + guild chat | done | found a guild at the notice board (250 coins), tag by names, ranks, message of the day, guild chat |
 | 3.4 Crime, the Watch, jail, bounties | done | pickpocketing, Wanted stars, guards who chase and arrest, fine or jail (break rocks), bounties, pardons, lawless-land PvP Infamy, Thieves' Den fence |
 | 3.2 | not started | next: professions, crafting chains, quality tiers, NPC jobs |
 
@@ -376,3 +388,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 3.2 done — professions. Four new workshops by the anvil (workbench, loom, alchemy table, brewing barrel) with recipes for flour, planks, a bow, linen clothes, healing and stamina potions and ale; new crops barley, hops and flax. Crafted gear now comes out Crude, Common, Fine or Masterwork depending on skill (Masterwork carries your name and is tougher). Work shifts: Tobin (serving tables), Marta (stables) and Bram (copying notices) pay wages for a quick tapping game, with promotions and a daily cap; the NPC waits for you while you work. 301 tests.
 - 2026-12-06: 3.3 done — reputation. Every character now has a standing with the Crossroads, the Adventurers' Guild, the Merchants' League, the Farmers' Commons and the Church (Hated → Honoured), plus public Fame and Infamy. Quests, shifts, trading, harvests, Masterworks and hunting monsters raise them (a little "+8 🏘️" floats over your head; a cheer when your standing rises). Being Honoured or famous earns titles to wear above your name. Shops charge friends less and refuse those they hate. See it under Skills → 🏅 Standing. 312 tests.
 - 2026-12-06: 3.4 done — crime and the law. Talk to townsfolk and you can try to pick their pocket: a clean lift pays a few coins and trains Stealth, but get caught (or seen by the Watch) and you're Wanted — red stars by your name. Two guards, Hale and Brienne, patrol town and chase Wanted players; when they catch you, pay the fine or go to jail, where breaking rocks shortens your time. Stars fade if you lie low. Criminals get no inn beds. At the quest board a new 🪧 Most Wanted tab lists outlaws: put coins on their heads, and whoever brings them down outside town collects. Downing innocent players in lawless land raises your Infamy; with enough, the hooded fence Sly Wren in the west will trade with you. Pay the Watch to pardon your Infamy. New characters are shielded from player fights for 2 hours. 329 tests.
+- 2026-12-06: 3.5 done — guilds. Tap the new 🛡️ button (or press G). Stand by the notice board on the market square and found a guild for 250 coins: pick a name and a 2–4 letter tag, which then shows in front of every member's name. Leaders and Officers can tap another player → "Invite to guild". Members get a private Guild chat tab that reaches guild mates anywhere. Leaders promote Officers, hand over the guild or remove people; Officers can remove Members and set a message of the day. If the Leader leaves, the longest-serving Officer takes over. A shield with sparks pops over your head when you found, join or get promoted. Chat safety filters apply to guild chat as everywhere. 338 tests.

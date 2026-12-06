@@ -61,6 +61,7 @@ import { MarketPanel } from "../ui/marketPanel";
 import { TradePanel } from "../ui/tradePanel";
 import { JobPanel } from "../ui/jobPanel";
 import { LawPanel } from "../ui/lawPanel";
+import { GuildPanel } from "../ui/guildPanel";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -68,6 +69,8 @@ interface PlayerView extends Appearance {
   title?: string;
   /** Wanted stars, Fame and Infamy (tasks 3.3–3.4). */
   wanted?: number;
+  /** Guild tag (task 3.5). */
+  guildTag?: string;
   fame?: number;
   infamy?: number;
   pid: string;
@@ -121,6 +124,7 @@ interface Avatar {
   title: string;
   /** Wanted stars shown with the name (task 3.4). */
   wanted: number;
+  guildTag: string;
   label: Phaser.GameObjects.Text;
   interp: Interpolator;
 }
@@ -150,6 +154,7 @@ const DEPTH = { ground: 0, walls: 1, decor: 2, furniture: 3, above: 100_000, wea
 export class WorldScene extends Phaser.Scene {
   /** Crime and the law UI (task 3.4). */
   private lawPanel: LawPanel | null = null;
+  guildPanel: GuildPanel | null = null;
   private room: Room | null = null;
   private avatars = new Map<string, Avatar>();
   private map!: GameMap;
@@ -286,7 +291,7 @@ export class WorldScene extends Phaser.Scene {
       if (other && this.social) {
         const id = [...this.avatars].find(([, a]) => a === other)?.[0];
         const st = id ? this.room?.state.players.get(id) : undefined;
-        this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0 } : undefined);
+        this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0, guildTag: st.guildTag ?? "" } : undefined);
       }
       else this.walkTo(p);
     });
@@ -428,6 +433,7 @@ export class WorldScene extends Phaser.Scene {
           typing: (on) => {
             if (ui.moveInput) ui.moveInput.typing = on;
           },
+          canGuildInvite: () => this.guildPanel?.canInvite() ?? false,
         });
       }
       room.onStateChange(() => this.onServerUpdate(room));
@@ -493,6 +499,13 @@ export class WorldScene extends Phaser.Scene {
           this.avatars.get(m.id)?.view.crouch(900);
         });
         room.onMessage("rockBroken", () => undefined);
+        // Guilds (task 3.5).
+        this.guildPanel = new GuildPanel(uiRoot, room, {
+          toast: (text) => combatUi.toast(text),
+          coins: () => this.hud?.wallet.coins ?? 0,
+          isMe: (pid) => this.room?.state.players.get(this.room.sessionId)?.pid === pid,
+        });
+        room.onMessage("guildCheer", (m: { id: string }) => this.guildCheer(m.id));
         // Reputation (task 3.3): little "+8 🏘️" floats for every gain; a banner when standing rises.
         room.onMessage("repGain", (m: RepGain) => this.repGain(m, (text) => combatUi.toast(text)));
         room.onMessage("repCheer", (m: { id: string }) => this.jobCheer(m.id, "promoted"));
@@ -638,11 +651,12 @@ export class WorldScene extends Phaser.Scene {
       } else {
         a.interp.add(now, { x: p.x, y: p.y });
       }
-      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted) {
+      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag) {
         const newlyWanted = (p.wanted ?? 0) > a.wanted;
         a.title = p.title ?? "";
         a.wanted = p.wanted ?? 0;
-        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted));
+        a.guildTag = p.guildTag ?? "";
+        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag));
         // Criminals' names glow red; a fresh star makes the name jump.
         a.label.setColor(a.wanted > 0 ? "#ff8a7a" : "#f3e6c8");
         if (newlyWanted) this.tweens.add({ targets: a.label, scale: { from: 1.35, to: 1 }, duration: 400, ease: "Back.easeOut" });
@@ -930,6 +944,23 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** Founded or joined a guild, or promoted in one: a shield rises over their head with a little fanfare of sparks. */
+  private guildCheer(id: string) {
+    const view = this.avatars.get(id)?.view;
+    if (!view) return;
+    view.bob(2, -5, 160);
+    const x = view.feet.x;
+    const y = view.feet.y - 26;
+    const shield = this.add.text(x, y + 6, "🛡️", { fontSize: "10px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setScale(0.3).setAlpha(0);
+    this.tweens.add({ targets: shield, y, scale: 1, alpha: 1, duration: 380, ease: "Back.easeOut" });
+    this.tweens.add({ targets: shield, y: y - 10, alpha: 0, delay: 1300, duration: 500, onComplete: () => shield.destroy() });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const s = this.add.text(x, y, i % 2 ? "✨" : "⭐", { fontSize: "7px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+      this.tweens.add({ targets: s, x: x + Math.cos(a) * 20, y: y + Math.sin(a) * 14, alpha: 0, delay: 250, duration: 800, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+    }
+  }
+
   private coinShower(x: number, y: number) {
     for (let i = 0; i < 10; i++) {
       const t = this.add
@@ -1071,13 +1102,13 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.labels)
       .setResolution(WORLD_ZOOM);
-    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, label, interp: new Interpolator(100) };
+    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", label, interp: new Interpolator(100) };
   }
 }
 
 /** A player's name label: their title (if any) above the name. */
-function nameLine(name: string, title: string, isMe: boolean, wanted = 0): string {
-  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}${isMe ? `${name} (you)` : name}`;
+function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = ""): string {
+  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}${guildTag ? `[${guildTag}] ` : ""}${isMe ? `${name} (you)` : name}`;
   return title ? `« ${title} »
 ${n}` : n;
 }
