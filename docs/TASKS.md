@@ -80,8 +80,12 @@ reached, with simple step-by-step instructions written for a non-programmer on a
       trophy wall; Rested bonus; Homeward charm.
 - [x] 3.6d Guild treasury (logged deposits/withdrawals by rank) and guild halls with a shared
       chest, stations, banner and upgrades; upkeep from the treasury.
-- [ ] 3.7 Friendship + NPC courtship + weddings + NPC spouse; player marriage (18+ only);
-      adoption; family name and crest. Safety tests for every age rule.
+- [x] 3.7a Friendship with villagers (talk, gifts with loves/likes, quests), courting (adults
+      only), proposal (home + ring), chapel wedding, NPC spouse at home with daily notes and gifts.
+- [ ] 3.7b Player friends and bonds (best friends / sworn siblings for everyone); player marriage
+      (both 18+, friends 7+ days): shared house and chest, buff near each other, divorce.
+- [ ] 3.7c Adoption from the chapel orphanage; children who grow and help; family name and crest.
+      Safety tests for every age rule.
 - [ ] 3.8 The Herald + Most Wanted public pages; Discord bot.
 - [ ] 3.9 Cosmetic shop + supporter pass via Xsolla. **[OWNER]** sign up with Xsolla
       (and optionally Paystack) and add payout details when asked.

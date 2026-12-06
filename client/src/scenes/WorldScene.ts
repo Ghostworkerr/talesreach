@@ -33,6 +33,7 @@ import {
   GUILD_UPGRADE_IDS,
   STATION_RANGE,
   hallStations,
+  type GiftTaste,
 } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
@@ -69,6 +70,7 @@ import { TradePanel } from "../ui/tradePanel";
 import { JobPanel } from "../ui/jobPanel";
 import { LawPanel } from "../ui/lawPanel";
 import { GuildPanel } from "../ui/guildPanel";
+import { HeartsPanel } from "../ui/heartsPanel";
 import { HousePanel } from "../ui/housePanel";
 import { MealPanel } from "../ui/mealPanel";
 import { Minimap } from "../ui/minimap";
@@ -88,6 +90,8 @@ interface PlayerView extends Appearance {
   wanted?: number;
   /** Guild tag (task 3.5). */
   guildTag?: string;
+  /** Married to a villager (task 3.7a). */
+  spouse?: string;
   /** Character level (sum of skill levels earned). */
   level?: number;
   fame?: number;
@@ -144,6 +148,7 @@ interface Avatar {
   /** Wanted stars shown with the name (task 3.4). */
   wanted: number;
   guildTag: string;
+  spouse: string;
   /** Character level shown by the name (0 = not drawn yet). */
   level: number;
   label: Phaser.GameObjects.Text;
@@ -196,6 +201,10 @@ export class WorldScene extends Phaser.Scene {
   /** The guild hall I'm in (task 3.6d): its tag, banner colour and upgrades, and what's drawn for it. */
   private hallLook: { tag: string; banner: number; upgrades: string[] } | null = null;
   private hallArt: Phaser.GameObjects.GameObject[] = [];
+  /** Friendship and family (task 3.7a): the 💞 sheet; my spouse standing in my cottage. */
+  private hearts: HeartsPanel | null = null;
+  private atHome = false;
+  private spouseArt: { view: CharacterView; label: Phaser.GameObjects.Text; timer: Phaser.Time.TimerEvent } | null = null;
   /** Tapped a waystone that's a walk away: open it once we arrive. */
   private pendingStone: { id: string; x: number; y: number } | null = null;
   /** Who owns which cottage on the ward street (task 3.6b), and the labels drawn for them. */
@@ -310,6 +319,8 @@ export class WorldScene extends Phaser.Scene {
     this.drawHouseLabels();
     this.drawWaystones();
     this.drawGuildHall();
+    this.atHome = false;
+    this.drawSpouse();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -670,6 +681,20 @@ export class WorldScene extends Phaser.Scene {
         });
         room.onMessage("hallChest", (m: { id: string }) => this.avatars.get(m.id)?.view.bob(1, -2, 120));
         room.onMessage("guildCheer", (m: { id: string }) => this.guildCheer(m.id));
+        // Friendship, courting, weddings (task 3.7a).
+        this.hearts = new HeartsPanel(uiRoot, room, {
+          toast: (text) => combatUi.toast(text),
+          bag: () => bag.contents,
+          reaction: () => undefined,
+        });
+        room.onMessage("giftGiven", (m: { id: string; npc: string; taste: GiftTaste }) => this.giftHearts(m.id, m.npc, m.taste));
+        room.onMessage("romanceGlow", (m: { id: string; npc: string; kind: string }) => this.romanceGlow(m.id, m.npc, m.kind));
+        room.onMessage("weddingScene", (m: { id: string; npc: string; name: string; frame: number }) => this.weddingScene(m));
+        room.onMessage("hearts", () => this.drawSpouse());
+        room.onMessage("atHome", (m: { home: boolean }) => {
+          this.atHome = m.home;
+          this.drawSpouse();
+        });
         // Houses (task 3.6b).
         this.housePanel = new HousePanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
@@ -727,6 +752,7 @@ export class WorldScene extends Phaser.Scene {
         });
         if (this.hud)
           this.hud.onChoice = (id, speaker) => {
+            if (this.hearts?.choose(id)) return true;
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
             else if (id.startsWith("pickpocket:")) this.lawPanel?.pickpocket(id.slice(11));
             else if (id === "pray") room.send("pray", {});
@@ -951,15 +977,16 @@ export class WorldScene extends Phaser.Scene {
       } else {
         a.interp.add(now, { x: p.x, y: p.y });
       }
-      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag || (p.level ?? 1) !== a.level) {
+      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag || (p.level ?? 1) !== a.level || (p.spouse ?? "") !== a.spouse) {
         const newlyWanted = (p.wanted ?? 0) > a.wanted;
         const levelled = a.level > 0 && (p.level ?? 1) > a.level;
         const newBand = levelled && levelBand(p.level ?? 1) !== levelBand(a.level);
         a.title = p.title ?? "";
         a.wanted = p.wanted ?? 0;
         a.guildTag = p.guildTag ?? "";
+        a.spouse = p.spouse ?? "";
         a.level = p.level ?? 1;
-        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag, a.level));
+        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag, a.level, a.spouse));
         // Criminals' names glow red; otherwise the higher your level, the brighter your name.
         const band = levelBand(a.level);
         a.label.setColor(a.wanted > 0 ? "#ff8a7a" : band.from > 1 ? band.colour : "#f3e6c8");
@@ -1401,6 +1428,147 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** Hearts (or a scowl) float up over a villager who was just given a gift. */
+  private giftHearts(id: string, npc: string, taste: GiftTaste) {
+    const n = this.npcs.get(npc)?.view;
+    const p = this.avatars.get(id)?.view;
+    p?.bob(1, -2, 120);
+    if (!n) return;
+    n.bob(taste === "loved" ? 3 : 1, -3, 140);
+    const icon = taste === "loved" ? "❤️" : taste === "liked" ? "💗" : taste === "disliked" ? "💢" : "🙂";
+    const count = taste === "loved" ? 6 : taste === "liked" ? 3 : 1;
+    const { x, y } = n.feet;
+    for (let i = 0; i < count; i++) {
+      const s = this.add.text(x + (i - (count - 1) / 2) * 5, y - 26, icon, { fontSize: "8px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setScale(0.3);
+      this.tweens.add({ targets: s, scale: 1, y: y - 40 - Math.random() * 8, x: s.x + (Math.random() - 0.5) * 10, duration: 700, delay: i * 90, ease: "Back.easeOut" });
+      this.tweens.add({ targets: s, alpha: 0, delay: 1100 + i * 90, duration: 400, onComplete: () => s.destroy() });
+    }
+  }
+
+  /** Courting: a ring of hearts. Proposing: you kneel, a ring sparkles, hearts burst. */
+  private romanceGlow(id: string, npc: string, kind: string) {
+    const p = this.avatars.get(id)?.view;
+    const n = this.npcs.get(npc)?.view;
+    if (!p) return;
+    const at = n ? { x: (p.feet.x + n.feet.x) / 2, y: (p.feet.y + n.feet.y) / 2 - 14 } : { x: p.feet.x, y: p.feet.y - 24 };
+    if (kind === "propose") {
+      p.crouch(1600);
+      const ring = this.add.text(p.feet.x, p.feet.y - 14, "💍", { fontSize: "8px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setScale(0.2);
+      this.tweens.add({ targets: ring, scale: 1.2, y: p.feet.y - 24, duration: 600, ease: "Back.easeOut" });
+      this.tweens.add({ targets: ring, alpha: 0, delay: 2200, duration: 500, onComplete: () => ring.destroy() });
+      const glint = this.add.circle(p.feet.x, p.feet.y - 24, 3, 0xffffff, 0.8).setDepth(200_002).setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({ targets: glint, scale: 4, alpha: 0, delay: 500, duration: 600, onComplete: () => glint.destroy() });
+    }
+    const hearts = kind === "propose" ? 12 : 8;
+    for (let i = 0; i < hearts; i++) {
+      const a = (i / hearts) * Math.PI * 2;
+      const s = this.add.text(at.x, at.y, i % 3 ? "💕" : "🌹", { fontSize: "7px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setAlpha(0);
+      this.tweens.add({ targets: s, alpha: 1, x: at.x + Math.cos(a) * 22, y: at.y + Math.sin(a) * 14, duration: 700, delay: (kind === "propose" ? 700 : 0) + i * 40, ease: "Quad.easeOut" });
+      this.tweens.add({ targets: s, alpha: 0, y: s.y - 30, delay: 1700 + i * 40, duration: 700, onComplete: () => s.destroy() });
+    }
+    n?.bob(2, -4, 160);
+  }
+
+  /**
+   * The wedding at the chapel: your betrothed walks in beside you, the bells ring, petals drift down
+   * over everyone there and a banner says "Just married!".
+   */
+  private weddingScene(m: { id: string; npc: string; name: string; frame: number }) {
+    const p = this.avatars.get(m.id)?.view;
+    if (!p) return;
+    const { x, y } = p.feet;
+    const partner = new CharacterView(this, { key: SHEETS.chars.key, frame: m.frame }, x + 30, y, false);
+    partner.root.setAlpha(0);
+    this.tweens.add({ targets: partner.root, alpha: 1, duration: 600 });
+    const tag = this.add.text(x + 14, y - PLAYER_RADIUS - 16, `${m.name}`, { fontFamily: "system-ui, sans-serif", fontSize: "10px", color: "#ffd0e6", stroke: "#000000", strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(DEPTH.labels).setResolution(WORLD_ZOOM).setAlpha(0);
+    this.tweens.add({ targets: tag, alpha: 1, delay: 600, duration: 400 });
+    // They walk up beside you.
+    let walked = 0;
+    const walk = this.time.addEvent({
+      delay: 16,
+      repeat: 60,
+      callback: () => {
+        walked = Math.min(1, walked + 1 / 60);
+        partner.update(x + 30 - 16 * walked, y, 16);
+        tag.setX(x + 30 - 16 * walked);
+      },
+    });
+    audio.play("jingleQuest", { volume: 0.6 });
+    this.time.delayedCall(900, () => audio.play("jingleWelcome", { volume: 0.5 }));
+    // Petals over the whole view.
+    const cam = this.cameras.main;
+    for (let i = 0; i < 40; i++) {
+      const px = cam.worldView.x + Math.random() * cam.worldView.width;
+      const s = this.add.text(px, cam.worldView.y - 10, i % 4 ? "🌸" : "💮", { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(200_000);
+      this.tweens.add({ targets: s, y: cam.worldView.y + cam.worldView.height + 10, x: px + (Math.random() - 0.5) * 60, angle: 360 * (Math.random() > 0.5 ? 1 : -1), duration: 3000 + Math.random() * 2500, delay: Math.random() * 3000, onComplete: () => s.destroy() });
+    }
+    this.time.delayedCall(1100, () => {
+      p.bob(3, -4, 160);
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const h = this.add.text(x + 7, y - 20, "💖", { fontSize: "7px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+        this.tweens.add({ targets: h, x: x + 7 + Math.cos(a) * 26, y: y - 20 + Math.sin(a) * 16, alpha: 0, duration: 1200, ease: "Quad.easeOut", onComplete: () => h.destroy() });
+      }
+    });
+    const banner = document.createElement("div");
+    banner.className = "romance-banner wedding";
+    banner.innerHTML = `<h2>💒 Just married!</h2><p>The bells ring for ${m.name}.</p>`;
+    document.getElementById("ui")?.append(banner);
+    banner.animate(
+      [{ opacity: 0, transform: "translate(-50%, -50%) scale(0.7)" }, { opacity: 1, transform: "translate(-50%, -50%) scale(1.05)", offset: 0.12 }, { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.9 }, { opacity: 0, transform: "translate(-50%, -56%)" }],
+      { duration: 5500, easing: "ease-out" },
+    ).onfinish = () => banner.remove();
+    // Later they head home to your cottage.
+    this.time.delayedCall(8000, () => {
+      walk.remove();
+      this.tweens.add({ targets: [partner.root, tag], alpha: 0, duration: 800, onComplete: () => { partner.destroy(); tag.destroy(); } });
+    });
+  }
+
+  /** My spouse at home: they stand by the hearth and wander between it and the window. */
+  private drawSpouse() {
+    if (this.spouseArt) {
+      this.spouseArt.timer.remove();
+      this.spouseArt.view.destroy();
+      this.spouseArt.label.destroy();
+      this.spouseArt = null;
+    }
+    const id = this.hearts?.spouse();
+    const npc = id ? this.room?.state.npcs?.get(id) : undefined;
+    const fire = this.map?.points.find((p) => p.name === "campfire_home");
+    if (!this.atHome || !npc || !fire || this.world?.name !== "house") return;
+    const spots = [{ x: fire.x + 26, y: fire.y + 10 }, { x: fire.x + 90, y: fire.y + 4 }, { x: fire.x + 60, y: fire.y + 30 }];
+    let at = { ...spots[0]! };
+    const view = new CharacterView(this, { key: SHEETS.chars.key, frame: npc.frame }, at.x, at.y, false);
+    const label = this.add
+      .text(at.x, at.y - PLAYER_RADIUS - 6, `${npc.name} 💍`, { fontFamily: "system-ui, sans-serif", fontSize: "10px", color: "#ffd0e6", stroke: "#000000", strokeThickness: 3 })
+      .setOrigin(0.5, 1)
+      .setDepth(DEPTH.labels)
+      .setResolution(WORLD_ZOOM);
+    view.root.setAlpha(0);
+    this.tweens.add({ targets: view.root, alpha: 1, duration: 500 });
+    let target = at;
+    let i = 0;
+    const timer = this.time.addEvent({
+      delay: 16,
+      loop: true,
+      callback: () => {
+        const dx = target.x - at.x;
+        const dy = target.y - at.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.5) {
+          if (Math.random() < 0.004) target = spots[++i % spots.length]!;
+        } else {
+          const step = Math.min(d, 0.5);
+          at = { x: at.x + (dx / d) * step, y: at.y + (dy / d) * step };
+        }
+        view.update(at.x, at.y, 16);
+        label.setPosition(at.x, at.y - PLAYER_RADIUS - 6);
+      },
+    });
+    this.spouseArt = { view, label, timer };
+  }
+
   /** Tapped the hall banner (opens the Hall tab) or the hall chest (open it, or walk over). */
   private tapGuildHall(at: Vec2): boolean {
     if (this.world?.name !== GUILD_HALL_MAP || !this.map) return false;
@@ -1688,13 +1856,13 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.labels)
       .setResolution(WORLD_ZOOM);
-    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", level: 0, label, interp: new Interpolator(100) };
+    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", spouse: "", level: 0, label, interp: new Interpolator(100) };
   }
 }
 
 /** A player's name label: their title (if any) above the name. */
-function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = "", level = 1): string {
-  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}Lv ${level} ${guildTag ? `[${guildTag}] ` : ""}${isMe ? `${name} (you)` : name}`;
+function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = "", level = 1, spouse = ""): string {
+  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}Lv ${level} ${guildTag ? `[${guildTag}] ` : ""}${isMe ? `${name} (you)` : name}${spouse ? " 💍" : ""}`;
   return title ? `« ${title} »
 ${n}` : n;
 }

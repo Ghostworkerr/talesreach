@@ -45,6 +45,8 @@ import { Law } from "./law.js";
 import { Guilds } from "./guilds.js";
 import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
 import { GuildHall } from "./guildHall.js";
+import { Romance } from "./romance.js";
+import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
 import { QuestGuide } from "./questGuide.js";
@@ -71,6 +73,7 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   mostWanted: 500,
   guildInfo: 500,
   guildHallInfo: 500,
+  heartsInfo: 500,
   guildChestOpen: 300,
   houseInfo: 500,
   questTrack: 300,
@@ -223,6 +226,27 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     hasAssets: (guildId) => this.guildHall.hasAssets(guildId),
   });
   /** Guild treasuries and halls (task 3.6d). */
+  /** Friendship, courting, weddings and NPC spouses (task 3.7a). */
+  readonly romance: Romance = new Romance({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    near: (client, npc) => !!this.npcs?.isNear(client, npc),
+    npc: (id) => {
+      const d = NPC_DEFS.find((n) => n.id === id);
+      return d ? { name: d.name, title: d.title, frame: d.frame } : undefined;
+    },
+    ownsHouse: async (accountId) => (await getAccountStore().houses()).some((h) => h.ownerId === accountId),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+    broadcast: (type, msg) => this.broadcast(type, msg),
+    helped: (sid, npc) => this.quests.recall(sid, npc).helped,
+  });
   readonly guildHall: GuildHall = new GuildHall({
     maps: this.maps,
     account: (sid) => this.accountBySession.get(sid),
@@ -423,6 +447,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       nearNpc: (client, npc) => this.npcs?.isNear(client, npc) ?? false,
       areas: () => this.combat?.areaStatus() ?? [],
       deed: (sid, deed) => this.reps.deed(sid, deed),
+      helped: (sid, npc) => this.romance.helped(sid, npc),
       traderShortOf: (def) => this.vendors.isShortOf("trader", def),
       practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill, amount),
       sendWallet: (client) => this.inn.sendWallet(client),
@@ -444,6 +469,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       met: (sid, npc) => this.quests.remember(sid, npc, "met", 3),
       questOptions: (sid, npc) => [...this.quests.npcOptions(sid, npc), ...this.jobs.npcOptions(npc)],
       renown: (sid) => ({ infamy: this.reps.of(sid).infamy, wanted: this.law.wanted(sid) }),
+      talked: (sid, npc) => this.romance.talked(sid, npc),
+      hello: (sid, npc) => this.romance.hello(sid, npc),
+      romanceOptions: (sid, npc) => this.romance.options(sid, npc),
     });
 
     this.combat = new Combat({
@@ -483,6 +511,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => this.restSeated(), 1000);
     this.clock.setInterval(() => this.waystones.update(), 1000);
     this.clock.setInterval(() => void this.guildHall.update().catch(() => undefined), 1000);
+    this.clock.setInterval(() => void this.romance.update().catch(() => undefined), 60_000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -542,6 +571,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("guildChestOpen", (client) => void this.guildHall.openChest(client).catch(() => undefined));
     this.handle("guildChestPut", (client, msg) => void this.guildHall.chest(client, msg.item, true).catch(() => undefined));
     this.handle("guildChestTake", (client, msg) => void this.guildHall.chest(client, msg.item, false).catch(() => undefined));
+    this.handle("npcGift", (client, msg) => void this.romance.gift(client, msg).catch(() => undefined));
+    this.handle("romance", (client, msg) => void this.romance.act(client, msg).catch(() => undefined));
+    this.handle("heartsInfo", (client) => this.romance.sendView(client));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
     this.handle("stand", (client) => this.standUp(client.sessionId));
@@ -803,6 +835,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.law.join(client.sessionId);
     await this.guilds.join(client.sessionId);
     await this.guildHall.load(this.guilds.guildOf(client.sessionId)).catch(() => undefined);
+    await this.romance.load(client.sessionId).catch(() => undefined);
     await this.waystones.join(client.sessionId);
     this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
@@ -852,6 +885,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.guide.leave(client.sessionId);
     this.home.leave(client.sessionId);
     this.guildHall.leave(client.sessionId);
+    this.romance.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     const here = this.state.players.get(client.sessionId);
     if (account && here) {

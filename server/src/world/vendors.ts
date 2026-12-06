@@ -38,13 +38,13 @@ export const VENDOR_DEFS: Record<VendorId, VendorDef> = {
   smith: {
     npc: "smith",
     name: "Gareth's smithy",
-    stock: { rusty_sword: 22, iron_sword: 70, iron_helm: 55, leather_cap: 16, iron_ingot: 14, watering_can: 8 },
+    stock: { rusty_sword: 22, iron_sword: 70, iron_helm: 55, leather_cap: 16, iron_ingot: 14, watering_can: 8, silver_ring: 90 },
     buyShare: 0.5,
   },
   grocer: {
     npc: "grocer",
     name: "Pell's General Store",
-    stock: { bread: 3, apple: 2, cooked_meat: 6, ale: 4, camp_kit: 18, logs: 4, worn_boots: 9, traveller_coat: 14, linen_hood: 16, candle_stand: 4, wooden_stool: 8, homeward_charm: 60 },
+    stock: { bread: 3, apple: 2, cooked_meat: 6, ale: 4, camp_kit: 18, logs: 4, worn_boots: 9, traveller_coat: 14, linen_hood: 16, candle_stand: 4, wooden_stool: 8, homeward_charm: 60, posy: 4 },
     buyShare: 0.4,
   },
   miller: {

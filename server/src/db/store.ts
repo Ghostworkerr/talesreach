@@ -160,6 +160,13 @@ export interface AccountStore {
   /** Where you logged out (JSON, "" = never): you come back there. */
   lastPlace(accountId: string): Promise<string>;
   saveLastPlace(accountId: string, place: string): Promise<void>;
+  /** Friendship and marriage with villagers (JSON, "" = none yet; task 3.7a). */
+  romance(accountId: string): Promise<string>;
+  saveRomance(accountId: string, json: string): Promise<void>;
+  /** Hand one of an item from your bags to a villager (a gift, a ring): gone for good, logged. */
+  giveAway(accountId: string, itemId: string, reason: string): Promise<{ result: "ok"; def: string } | { result: "missing" }>;
+  /** Take one item of this kind from your bags (the first found), logged. */
+  takeOne(accountId: string, def: string, reason: string): Promise<boolean>;
   /** Remember a newly found waystone; returns the full list. */
   addWaystone(accountId: string, id: string): Promise<string[]>;
   saveLaw(accountId: string, json: string): Promise<void>;
@@ -817,6 +824,34 @@ export class SqlAccountStore implements AccountStore {
     await this.db.update(accounts).set({ lastPlace: place.slice(0, 200) }).where(eq(accounts.id, accountId));
   }
 
+  async romance(accountId: string): Promise<string> {
+    const [a] = await this.db.select({ r: accounts.romance }).from(accounts).where(eq(accounts.id, accountId));
+    return a?.r ?? "";
+  }
+
+  async saveRomance(accountId: string, json: string) {
+    await this.db.update(accounts).set({ romance: json.slice(0, 20_000) }).where(eq(accounts.id, accountId));
+  }
+
+  async giveAway(accountId: string, itemId: string, reason: string) {
+    return this.db.transaction(async (tx) => {
+      await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const [row] = await tx.select().from(items).where(and(eq(items.id, itemId), eq(items.accountId, accountId))).for("update");
+      if (!row || !isBagPlace(row.place)) return { result: "missing" as const };
+      if (row.qty <= 1) await tx.delete(items).where(eq(items.id, itemId));
+      else await tx.update(items).set({ qty: row.qty - 1 }).where(eq(items.id, itemId));
+      await tx.insert(itemLog).values({ accountId, itemId, def: row.def, qtyDelta: -1, reason: reason.slice(0, 40) });
+      return { result: "ok" as const, def: row.def };
+    });
+  }
+
+  async takeOne(accountId: string, def: string, reason: string) {
+    const rows = await this.db.select({ id: items.id, place: items.place }).from(items).where(and(eq(items.accountId, accountId), eq(items.def, def)));
+    const row = rows.find((r) => isBagPlace(r.place));
+    if (!row) return false;
+    return (await this.giveAway(accountId, row.id, reason)).result === "ok";
+  }
+
   async waystones(accountId: string): Promise<string[]> {
     const [a] = await this.db.select({ w: accounts.waystones }).from(accounts).where(eq(accounts.id, accountId));
     return a?.w ? a.w.split(",") : [];
@@ -1404,7 +1439,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -1840,6 +1875,30 @@ export class MemoryAccountStore implements AccountStore {
     if (a) a.lastPlace = place.slice(0, 200);
   }
 
+  async romance(accountId: string) {
+    return this.accounts.get(accountId)?.romance ?? "";
+  }
+
+  async saveRomance(accountId: string, json: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.romance = json.slice(0, 20_000);
+  }
+
+  async giveAway(accountId: string, itemId: string, reason: string) {
+    const row = this.items.get(itemId);
+    if (!row || row.accountId !== accountId || !isBagPlace(row.place)) return { result: "missing" as const };
+    if (row.qty <= 1) this.items.delete(itemId);
+    else row.qty -= 1;
+    this.logItem(accountId, itemId, row.def, -1, reason.slice(0, 40));
+    return { result: "ok" as const, def: row.def };
+  }
+
+  async takeOne(accountId: string, def: string, reason: string) {
+    const row = [...this.items.values()].find((i) => i.accountId === accountId && i.def === def && isBagPlace(i.place));
+    if (!row) return false;
+    return (await this.giveAway(accountId, row.id, reason)).result === "ok";
+  }
+
   async waystones(accountId: string) {
     const w = this.accounts.get(accountId)?.waystones;
     return w ? w.split(",") : [];
@@ -2118,7 +2177,7 @@ export class MemoryAccountStore implements AccountStore {
       const at = new Date(now);
       this.accounts.set(id, {
         id, dob: "2000-01-01", name: vaultName.slice(0, 40), appearance: "{}", saveCodeHash: null, createdAt: at, lastSeenAt: at,
-        coins: 0, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "",
+        coins: 0, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "",
       });
     }
     return "ok" as const;

@@ -27,6 +27,10 @@ interface RoomHooks {
   questOptions?(sessionId: string, npc: string): DialogOption[];
   /** Infamy and Wanted stars (task 3.4). */
   renown?(sessionId: string): { infamy: number; wanted: number };
+  /** Friendship and romance (task 3.7a): a chat counts, a greeting, extra choices. */
+  talked?(sessionId: string, npc: string): void;
+  hello?(sessionId: string, npc: string): string;
+  romanceOptions?(sessionId: string, npc: string): DialogOption[];
 }
 
 /** The inn staff: their routines run here; everyone sees them through the room state. */
@@ -130,7 +134,10 @@ export class Npcs {
       const line = memoryLine(id, memory, Date.now());
       if (line) dialog.text = `${line} ${dialog.text}`;
     }
-    const quests = this.room.questOptions?.(client.sessionId, id) ?? [];
+    const hello = this.room.hello?.(client.sessionId, id);
+    if (hello) dialog.text = `${hello} ${dialog.text}`;
+    this.room.talked?.(client.sessionId, id);
+    const quests = [...(this.room.questOptions?.(client.sessionId, id) ?? []), ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
     if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
     // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.
     if (npc.def.title !== "Watch" && id !== "fence" && id !== "captain" && id !== "priestess") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });

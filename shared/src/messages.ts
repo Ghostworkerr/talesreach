@@ -17,6 +17,7 @@ import { WaystoneTravelMessage } from "./waystones.js";
 import { QuestTrackMessage } from "./questGuide.js";
 import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePlaceMessage } from "./furniture.js";
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
+import { NpcGiftMessage, RomanceMessage } from "./romance.js";
 import { GuildBannerMessage, GuildChestPutMessage, GuildChestTakeMessage, GuildTreasuryMessage, GuildUpgradeMessage } from "./guildHall.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
 import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
@@ -99,6 +100,10 @@ export const ClientMessageSchemas = {
   guildChestOpen: EmptyMessage,
   guildChestPut: GuildChestPutMessage,
   guildChestTake: GuildChestTakeMessage,
+  // Task 3.7a: friendship, courting, weddings.
+  npcGift: NpcGiftMessage,
+  romance: RomanceMessage,
+  heartsInfo: EmptyMessage,
   pray: EmptyMessage,
   houseBuy: HouseBuyMessage,
   houseAccess: HouseAccessMessage,

@@ -113,6 +113,8 @@ export interface QuestHooks {
   random?: () => number;
   /** A deed for reputation (task 3.3). */
   deed?(sessionId: string, deed: "quest:story" | "quest:job" | "quest:bounty"): void;
+  /** Helped a villager (friendship, task 3.7a). */
+  helped?(sessionId: string, npc: string): void;
 }
 
 const NPC_NAMES: Record<string, string> = Object.fromEntries(NPC_DEFS.map((d) => [d.id, d.name]));
@@ -313,7 +315,10 @@ export class Quests {
       const bounty = BOUNTY_BY_ID[q.id];
       if (bounty) j.wait[q.id] = Date.now() + bounty.waitMs;
       if (q.reward.xp) this.h.practise(sid, q.reward.xp.skill as SkillId, q.reward.xp.amount);
-      if (q.giver !== "board") j.memory = remember(j.memory, { npc: q.giver, event: "helped", note: q.title, weight: 3, at: Date.now() }, Date.now());
+      if (q.giver !== "board") {
+        j.memory = remember(j.memory, { npc: q.giver, event: "helped", note: q.title, weight: 3, at: Date.now() }, Date.now());
+        this.h.helped?.(sid, q.giver);
+      }
       this.dirty.add(sid);
       this.h.deed?.(sid, `quest:${q.kind}`);
       client.send("questDone", {

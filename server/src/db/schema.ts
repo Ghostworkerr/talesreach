@@ -39,6 +39,8 @@ export const accounts = pgTable("accounts", {
   waystones: text("waystones").notNull().default(""),
   /** Where you logged out and the practice weapon you held, as JSON {map,x,y,weapon}; "" = never. */
   lastPlace: text("last_place").notNull().default(""),
+  /** Friendship, courting and marriage with villagers (task 3.7a), JSON. */
+  romance: text("romance").notNull().default(""),
 });
 
 /**
@@ -331,6 +333,7 @@ export const CREATE_TABLES = [
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS law text NOT NULL DEFAULT ''`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS waystones text NOT NULL DEFAULT ''`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS last_place text NOT NULL DEFAULT ''`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS romance text NOT NULL DEFAULT ''`,
   sql`CREATE TABLE IF NOT EXISTS bounties (
     id serial PRIMARY KEY,
     target_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

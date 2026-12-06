@@ -132,6 +132,9 @@ export const ITEMS: Record<string, ItemDef> = {
   food_crates: stuff("food_crates", "Crate of food", "📦", "furniture", 10, "Apples and turnips for the winter.", 3),
   home_workbench: stuff("home_workbench", "Home workbench", "🪚", "furniture", 40, "A carpenter's bench of your own: craft at home.", 1),
   candle_stand: stuff("candle_stand", "Candle", "🕯️", "furniture", 4, "A little light for a long evening.", 5),
+  // ---- gifts and courting (task 3.7a) ----
+  posy: stuff("posy", "Posy of flowers", "💐", "material", 3, "A little bunch of meadow flowers tied with string. Most people smile at one."),
+  silver_ring: stuff("silver_ring", "Silver ring", "💍", "tool", 90, "A plain, bright band from Gareth's forge. For a proposal, when the time is right.", 1),
   homeward_charm: { ...stuff("homeward_charm", "Homeward charm", "🧿", "tool", 60, "A blue glass bead on a cord. Hold it and think of home: it takes you to your cottage (rest a while before using it again).", 1), use: "homeward" },
 };
 

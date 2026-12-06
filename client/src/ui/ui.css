@@ -763,6 +763,47 @@
 .guild-panel .ledger .plus { color: #2f7a35; }
 .guild-panel .ledger .minus { color: #a3352b; }
 .guild-chest { border-color: #d9b45a; }
+
+/* Friends & family (task 3.7a): the 💞 sheet, gift picker, banners and the spouse's note. */
+.hearts-btn { right: calc(402px + var(--safe-right)); }
+.hearts-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); right: calc(10px + var(--safe-right));
+  width: min(420px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; font-size: 13px;
+}
+.hearts-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.hearts-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.hearts-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.hearts-panel .note { color: var(--ink-soft); font-size: 12px; margin: 4px 0; }
+.hearts-panel .spouse { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: rgba(232, 120, 170, 0.16); }
+.hearts-panel .villagers { list-style: none; margin: 4px 0; padding: 0; }
+.hearts-panel .villagers li { padding: 6px 2px; border-bottom: 1px solid #d9c7a0; }
+.hearts-panel .villagers li.spouse, .hearts-panel .villagers li.engaged, .hearts-panel .villagers li.courting { background: rgba(232, 120, 170, 0.1); }
+.hearts-panel .chip { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #f6c9dc; color: #7a2a4a; }
+.hearts-panel .hearts { display: flex; align-items: center; gap: 1px; font-size: 13px; letter-spacing: 1px; }
+.hearts-panel .hearts .full { color: #d6336c; }
+.hearts-panel .hearts .empty { color: #c9b28f; }
+.hearts-panel .bar { margin-left: 6px; width: 40px; height: 5px; border-radius: 3px; background: #e8dcc0; overflow: hidden; display: inline-block; }
+.hearts-panel .bar span { display: block; height: 100%; background: #e86b9a; }
+.hearts-panel .today { font-size: 12px; margin-top: 2px; }
+.hearts-panel .today s { opacity: 0.35; }
+.hearts-panel .tastes { margin-left: 6px; }
+.gift-picker { border-color: #e86b9a; }
+.romance-banner {
+  position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); pointer-events: none; text-align: center; max-width: min(460px, 90vw);
+  padding: 14px 24px; border-radius: 14px; background: rgba(60, 18, 38, 0.9); color: #ffe6f0; box-shadow: 0 0 26px rgba(255, 140, 190, 0.6);
+}
+.romance-banner h2 { margin: 2px 0 6px; font: 700 22px Georgia, serif; color: #ffb3cf; }
+.romance-banner p { margin: 0; font-size: 14px; }
+.romance-banner.sad { background: rgba(30, 30, 44, 0.9); box-shadow: 0 0 20px rgba(140, 150, 200, 0.5); }
+.romance-banner.sad h2 { color: #b8c4f0; }
+.romance-banner.wedding { top: 30%; }
+.spouse-note {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(360px, 90vw); text-align: center;
+  background: #fbf1dc; border-color: #c99a6b;
+}
+.spouse-note h2 { margin: 2px 0 6px; font: 700 18px Georgia, serif; color: #8a3a5a; }
+.spouse-note .letter { font: italic 15px/1.45 Georgia, serif; color: #4a3322; margin: 6px 4px; }
+.spouse-note .gift { font-size: 13px; }
 .guild-banner {
   position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); pointer-events: none; text-align: center;
   padding: 14px 26px; border-radius: 14px; background: rgba(40, 28, 12, 0.88); color: #f8e6b8; box-shadow: 0 0 24px rgba(242, 207, 122, 0.6);

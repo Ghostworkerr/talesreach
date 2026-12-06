@@ -50,6 +50,8 @@ export class PlayerState extends Schema {
   @type("boolean") jailed = false;
   /** Guild tag shown by the name, e.g. "OAK" (task 3.5). */
   @type("string") guildTag = "";
+  /** Married to a villager (their name; task 3.7a): a 💍 by the name. */
+  @type("string") spouse = "";
   // ---- survival (task 2.8) ----
   /** How they feel, e.g. "cold,hungry" (others see them shiver or clutch their belly). */
   @type("string") needs = "";
