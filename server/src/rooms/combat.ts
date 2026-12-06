@@ -37,6 +37,7 @@ import {
   canHurtPlayer,
   computeDamage,
   dangerAt,
+  SAFE_NEED_FLOOR,
   feetBlocked,
   findPath,
   inArc,
@@ -113,7 +114,7 @@ interface PlayerFighter extends Fighter {
   lastAttacker: { sid: string; accountId: string; at: number } | null;
   revive: { target: string; start: number; from: Vec } | null;
   /** Hunger, thirst and cold (task 2.8): how fast stamina and health come back. */
-  needs: { stamina: number; health: number };
+  needs: { stamina: number; health: number; power: number; drain: number };
 }
 
 type MobKind = "dummy" | "scarecrow" | MonsterKind;
@@ -311,7 +312,7 @@ export class Combat {
       stamina: MAX_STAMINA, lastSpend: 0, combo: 0, comboUntil: 0, busyUntil: 0, pending: null,
       dodge: null, dodgeReadyAt: 0, guardOn: false, guardSince: 0, downedUntil: 0, downedAt: 0, downedDanger: "safe",
       lastAttacker: null, revive: null, weapon: "unarmed", skills: {}, cooldowns: {}, titleId: "", gear: {}, worn: new Set(),
-      needs: { stamina: 1, health: 1 },
+      needs: { stamina: 1, health: 1, power: 1, drain: 0 },
     });
     p.weapon = "unarmed";
     Object.assign(p, { hp: MAX_HP, maxHp: MAX_HP, stamina: MAX_STAMINA, action: "", statuses: "", downedUntil: 0 });
@@ -340,9 +341,9 @@ export class Combat {
   }
 
   /** Hunger, thirst and cold slow (or, well fed, speed up) stamina and health coming back. */
-  setNeedEffects(sessionId: string, e: { stamina: number; health: number }) {
+  setNeedEffects(sessionId: string, e: { stamina: number; health: number; power?: number; drain?: number }) {
     const f = this.players.get(sessionId);
-    if (f) f.needs = { stamina: e.stamina, health: e.health };
+    if (f) f.needs = { stamina: e.stamina, health: e.health, power: e.power ?? 1, drain: e.drain ?? 0 };
   }
 
   /**
@@ -725,6 +726,20 @@ export class Combat {
     }
     if (!f.guardOn && now - f.lastSpend >= STAMINA_REGEN_DELAY_MS) f.stamina = Math.min(MAX_STAMINA, f.stamina + STAMINA_REGEN * f.needs.stamina * dt);
     if (now - f.lastHitAt >= OUT_OF_COMBAT_MS && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + HP_REGEN * f.needs.health * dt);
+    // Starving, parched or freezing: health slowly drains (task 3.5 follow-up). Out in the
+    // wilds that can knock you out; on safe ground it stops at SAFE_NEED_FLOOR.
+    if (f.needs.drain > 0) {
+      const map = this.room.maps[p.map];
+      const safe = !map || dangerAt(map, p.x, p.y) === "safe";
+      const floor = safe ? Math.min(f.hp, SAFE_NEED_FLOOR) : 0;
+      f.hp = Math.max(floor, f.hp - f.needs.drain * dt);
+      if (f.hp <= 0) {
+        this.room.client(sid)?.send("needsDowned", {});
+        this.down(sid, f, p, now);
+        this.sync(p, f, now);
+        return;
+      }
+    }
 
     if (f.dodge) {
       const speed = DODGE.distance / (DODGE.durationMs / 1000);
@@ -935,7 +950,7 @@ export class Combat {
   private hurtMob(m: MobFighter, base: number, type: DamageType, by: PlayerFighter, now: number, status: StatusName | null, bySid: string, move?: Move) {
     if (m.brain) return this.hurtMonster(m, base, type, by, now, status, bySid, move);
     if (move) this.trainOnHit(bySid, by, move, TRAINING_KINDS.has(m.kind));
-    const amount = computeDamage(base, { type, resist: m.resist, weakened: this.has(by, "weakened", now), weatherFire: this.room.weatherFire(m.state.map) });
+    const amount = computeDamage(base * by.needs.power, { type, resist: m.resist, weakened: this.has(by, "weakened", now), weatherFire: this.room.weatherFire(m.state.map) });
     m.hp = Math.max(0, m.hp - amount);
     m.lastHitAt = now;
     if (status) addStatus(m.statuses, status, now);
@@ -1003,7 +1018,8 @@ export class Combat {
       status = "stun";
     }
     const weakened = by.f ? this.has(by.f, "weakened", now) : by.mob ? this.has(by.mob, "weakened", now) : false;
-    const amount = computeDamage(base, { type, resist: t.resist, weakened, weatherFire: this.room.weatherFire(tp.map) });
+    const might = by.f && "needs" in by.f ? (by.f as PlayerFighter).needs.power : 1;
+    const amount = computeDamage(base * might, { type, resist: t.resist, weakened, weatherFire: this.room.weatherFire(tp.map) });
     this.applyPlayerDamage(sid, t, tp, amount, type, by, now, status, false);
     return "hit";
   }
@@ -1784,7 +1800,7 @@ export class Combat {
       return;
     }
     if (move) this.trainOnHit(bySid, by, move, false);
-    const amount = computeDamage(base, { type, resist: m.resist, weakened: this.has(by, "weakened", now), weatherFire: this.room.weatherFire(m.state.map) });
+    const amount = computeDamage(base * by.needs.power, { type, resist: m.resist, weakened: this.has(by, "weakened", now), weatherFire: this.room.weatherFire(m.state.map) });
     m.hp = Math.max(0, m.hp - amount);
     m.lastHitAt = now;
     if (type === "fire") b.noRegenUntil = now + FIRE_STOPS_REGEN_MS;

@@ -506,6 +506,7 @@ export class WorldScene extends Phaser.Scene {
           isMe: (pid) => this.room?.state.players.get(this.room.sessionId)?.pid === pid,
         });
         room.onMessage("guildCheer", (m: { id: string }) => this.guildCheer(m.id));
+        room.onMessage("needsDowned", () => combatUi.toast("You collapsed from hunger, thirst or cold… Eat, drink and keep warm out in the wilds!"));
         // Reputation (task 3.3): little "+8 🏘️" floats for every gain; a banner when standing rises.
         room.onMessage("repGain", (m: RepGain) => this.repGain(m, (text) => combatUi.toast(text)));
         room.onMessage("repCheer", (m: { id: string }) => this.jobCheer(m.id, "promoted"));

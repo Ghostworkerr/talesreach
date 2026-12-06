@@ -7,6 +7,10 @@ import {
   HUNGER_EMPTY_MINUTES,
   ITEMS,
   needEffects,
+  PARCHED_DRAIN,
+  SAFE_NEED_FLOOR,
+  STARVING_DRAIN,
+  dangerAt,
   needStates,
   parseClientMessage,
   parseTiledMap,
@@ -58,7 +62,7 @@ describe("survival rules", () => {
     expect(cold.warmth - 20).toBeGreaterThan(80 - cooling.warmth);
   });
 
-  it("needs slow you and your healing, but never kill; a full belly helps", () => {
+  it("needs slow you and your healing; a full belly helps", () => {
     expect(needStates(FULL_NEEDS)).toEqual(["fed"]);
     expect(needEffects(FULL_NEEDS).health).toBeGreaterThan(1);
     const awful = needEffects({ hunger: 0, thirst: 0, warmth: 0 });
@@ -254,6 +258,37 @@ describe("survival in the world", () => {
     await t.survival.useItem(t.client, { id: kits[1]!.id });
     expect(t.rejected).toContain("camp too close");
     expect(t.state.camps.size).toBe(1);
+  });
+
+  it("starving and parched hurt: weaker blows, health drains — out cold in the wilds, never below a floor in town", async () => {
+    expect(needEffects({ hunger: 0, thirst: 100, warmth: 100 })).toMatchObject({ drain: STARVING_DRAIN, health: 0 });
+    expect(needEffects({ hunger: 100, thirst: 0, warmth: 100 }).drain).toBe(PARCHED_DRAIN);
+    expect(needEffects({ hunger: 0, thirst: 0, warmth: 100 }).power).toBeLessThan(0.75);
+    expect(needEffects({ hunger: 20, thirst: 100, warmth: 100 }).power).toBe(0.9);
+    expect(needEffects(FULL_NEEDS)).toMatchObject({ drain: 0, power: 1 });
+
+    const t = await setup();
+    const wilds = maps.crossroads!.points.find((p) => dangerAt(maps.crossroads!, p.x, p.y) !== "safe")!;
+    Object.assign(t.p, { x: wilds.x, y: wilds.y });
+    t.survival.setNeeds("a", { hunger: 0, thirst: 0, warmth: 100 });
+    const f = t.combat.debugPlayer("a")!;
+    const start = f.hp;
+    let now = Date.now();
+    t.combat.update(now, 10);
+    expect(f.hp).toBeCloseTo(start - (STARVING_DRAIN + PARCHED_DRAIN) * 10, 3);
+    for (let i = 0; i < 20 && !t.combat.isDowned("a"); i++) t.combat.update((now += 10_000), 10);
+    expect(t.combat.isDowned("a")).toBe(true);
+    expect(t.sent.some((m) => m.type === "needsDowned")).toBe(true);
+
+    // In town it wears you down but stops at the floor.
+    const t2 = await setup();
+    const square = maps.crossroads!.points.find((p) => dangerAt(maps.crossroads!, p.x, p.y) === "safe")!;
+    Object.assign(t2.p, { x: square.x, y: square.y });
+    t2.survival.setNeeds("a", { hunger: 0, thirst: 0, warmth: 100 });
+    let now2 = Date.now();
+    for (let i = 0; i < 30; i++) t2.combat.update((now2 += 10_000), 10);
+    expect(t2.combat.isDowned("a")).toBe(false);
+    expect(t2.combat.debugPlayer("a")!.hp).toBe(SAFE_NEED_FLOOR);
   });
 
   it("going hungry slows your walk; clothes keep out the snow", async () => {

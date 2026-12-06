@@ -83,35 +83,73 @@ export function needStates(n: Needs): NeedState[] {
 export const NEED_LABELS: Record<NeedState, { icon: string; text: string; hint: string }> = {
   fed: { icon: "😊", text: "Well fed", hint: "Stamina and health come back faster." },
   hungry: { icon: "🍞", text: "Hungry", hint: "Eat something (🎒). Stamina comes back slower." },
-  starving: { icon: "🦴", text: "Starving", hint: "You're slow and won't heal on your own. Eat!" },
+  starving: { icon: "🦴", text: "Starving", hint: "You're weak, slow and losing health. Eat!" },
   thirsty: { icon: "💧", text: "Thirsty", hint: "Drink at a well or a pond." },
-  parched: { icon: "🏜️", text: "Parched", hint: "You're slow. Find water!" },
+  parched: { icon: "🏜️", text: "Parched", hint: "You're weak, slow and losing health. Find water!" },
   cold: { icon: "🥶", text: "Cold", hint: "Find a fire, go indoors, or wear something warm." },
-  freezing: { icon: "❄️", text: "Freezing", hint: "You're slow and tire quickly. Get warm!" },
+  freezing: { icon: "❄️", text: "Freezing", hint: "You're slow, tire quickly and the cold hurts. Get warm!" },
 };
 
-/** What needs do to you: stamina/health regeneration multipliers and walking speed (never death). */
-export function needEffects(n: Needs): { stamina: number; health: number; speed: number } {
+/** Health lost each second while starving / parched / freezing. 100 HP lasts about 4 / 3 / 5 minutes. */
+export const STARVING_DRAIN = 0.4;
+export const PARCHED_DRAIN = 0.55;
+export const FREEZING_DRAIN = 0.3;
+/** On safe ground (towns) hunger and thirst wear you down to this but never knock you out. */
+export const SAFE_NEED_FLOOR = 10;
+
+export interface NeedEffects {
+  /** Stamina and health regeneration multipliers. */
+  stamina: number;
+  health: number;
+  /** Walking speed multiplier. */
+  speed: number;
+  /** Damage you deal (1 = normal): an empty belly makes weak blows. */
+  power: number;
+  /** Health lost per second. */
+  drain: number;
+}
+
+/**
+ * What needs do to you. Hungry or thirsty: tired and a little weaker. Starving, parched or
+ * freezing: slow, weak, no natural healing and health slowly drains away — in the wilds it can
+ * knock you out; in town it wears you down but never past SAFE_NEED_FLOOR.
+ */
+export function needEffects(n: Needs): NeedEffects {
   const s = needStates(n);
   let stamina = 1;
   let health = 1;
   let speed = 1;
+  let power = 1;
+  let drain = 0;
   if (s.includes("fed")) {
     stamina *= 1.25;
     health *= 1.5;
   }
-  if (s.includes("hungry") || s.includes("thirsty")) stamina *= 0.75;
+  if (s.includes("hungry") || s.includes("thirsty")) {
+    stamina *= 0.75;
+    power *= 0.9;
+  }
   if (s.includes("cold")) stamina *= 0.75;
   if (s.includes("starving")) {
     speed *= 0.8;
+    stamina *= 0.6;
     health = 0;
+    power *= 0.75;
+    drain += STARVING_DRAIN;
   }
-  if (s.includes("parched")) speed *= 0.85;
+  if (s.includes("parched")) {
+    speed *= 0.85;
+    stamina *= 0.6;
+    health = 0;
+    power *= 0.8;
+    drain += PARCHED_DRAIN;
+  }
   if (s.includes("freezing")) {
     speed *= 0.85;
     stamina *= 0.5;
+    drain += FREEZING_DRAIN;
   }
-  return { stamina, health, speed: Math.max(0.6, speed) };
+  return { stamina, health, speed: Math.max(0.6, speed), power: Math.max(0.5, power), drain };
 }
 
 /** What eating or drinking something gives (food items in shared/src/items.ts point here). */
