@@ -69,7 +69,17 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 3.4 Crime, Wanted levels, guards, fines/jail/pardon; PvP lawless zones; player
       bounties; bandit life + Thieves' Den with anti-grief rules.
 - [x] 3.5 Guilds + guild chat.
-- [ ] 3.6 Housing (inn room decoration → instanced wards, furniture, permissions, upkeep).
+- [ ] 3.6a World expansion: enterable Smithy, General Store, Chapel, Watch House in the
+      Crossroads (interiors behind a fade); the road east to a second town, Millbrook, with its
+      own inn, market, NPCs and quests (see docs/RESEARCH.md).
+- [ ] 3.6b Player housing: the Hearthside Ward with plots; every house interior is its own
+      instance; buy/rent, permissions (private/friends/guild/everyone), knock to visit,
+      weekly upkeep from a strongbox, dormant instead of deleted.
+- [ ] 3.6c Build mode + furniture: craft furniture and garden pieces, place them on a grid in
+      what you own (server-checked, unique ids, logged); house chest, bed, stations, farm beds,
+      trophy wall; Rested bonus; Homeward charm.
+- [ ] 3.6d Guild treasury (logged deposits/withdrawals by rank) and guild halls with a shared
+      chest, stations, banner and upgrades; upkeep from the treasury.
 - [ ] 3.7 Friendship + NPC courtship + weddings + NPC spouse; player marriage (18+ only);
       adoption; family name and crest. Safety tests for every age rule.
 - [ ] 3.8 The Herald + Most Wanted public pages; Discord bot.
