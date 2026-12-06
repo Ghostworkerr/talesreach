@@ -90,6 +90,8 @@ export interface DamageContext {
   weatherFire?: number;
   /** Target guarded the hit from the front. */
   guarded?: boolean;
+  /** Share of damage that gets through the guard (a shield lets less through). */
+  guardFactor?: number;
 }
 
 /** How much damage a hit does after resistances, weakness, weather and guarding (whole points, at least 1 unless parried). */
@@ -97,7 +99,7 @@ export function computeDamage(base: number, ctx: DamageContext): number {
   let d = base * (ctx.resist?.[ctx.type] ?? 1);
   if (ctx.weakened) d *= WEAKENED_DAMAGE;
   if (ctx.type === "fire") d *= ctx.weatherFire ?? 1;
-  if (ctx.guarded) d *= GUARD.damageTaken;
+  if (ctx.guarded) d *= ctx.guardFactor ?? GUARD.damageTaken;
   return Math.max(1, Math.round(d));
 }
 

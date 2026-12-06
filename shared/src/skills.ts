@@ -1,0 +1,74 @@
+/**
+ * Skills (GAME_SPEC §6): no classes. Every skill goes 1–100 and rises by using it;
+ * each level needs a little more practice than the last, and a total cap forces
+ * you to specialise. Shared so the client can show the same numbers the server uses.
+ */
+export const SKILL_GROUPS = {
+  Combat: ["swords", "axes", "spears", "daggers", "bows", "shields", "unarmed", "heavyArmour", "lightArmour"],
+  Magic: ["fire", "frost", "storm", "restoration", "warding"],
+  Survival: ["foraging", "hunting", "fishing", "cooking", "camping", "riding"],
+  Craft: ["smithing", "tailoring", "carpentry", "alchemy", "brewing"],
+  Land: ["farming", "husbandry"],
+  Social: ["trading", "persuasion", "stealth", "leadership"],
+} as const;
+export type SkillId = (typeof SKILL_GROUPS)[keyof typeof SKILL_GROUPS][number];
+export const SKILLS = Object.values(SKILL_GROUPS).flat() as SkillId[];
+
+export const SKILL_NAMES: Record<SkillId, string> = {
+  swords: "Swords", axes: "Axes & Maces", spears: "Spears", daggers: "Daggers", bows: "Bows", shields: "Shields",
+  unarmed: "Unarmed", heavyArmour: "Heavy Armour", lightArmour: "Light Armour",
+  fire: "Fire Magic", frost: "Frost Magic", storm: "Storm Magic", restoration: "Restoration", warding: "Warding",
+  foraging: "Foraging", hunting: "Hunting", fishing: "Fishing", cooking: "Cooking", camping: "Camping", riding: "Riding",
+  smithing: "Smithing", tailoring: "Tailoring", carpentry: "Carpentry", alchemy: "Alchemy", brewing: "Brewing",
+  farming: "Farming", husbandry: "Animal Husbandry",
+  trading: "Trading", persuasion: "Persuasion", stealth: "Stealth & Lockpicking", leadership: "Leadership",
+};
+
+export const SKILL_MAX = 100;
+/** The sum of all your skill levels can't pass this (a level-100 master of 12 things, or a jack of all trades). */
+export const SKILL_TOTAL_CAP = 1200;
+/** Practising on straw dummies and scarecrows only teaches you the basics. */
+export const TRAINING_CAP = 10;
+
+/** Practice needed to go from `level` to `level + 1`. */
+export function xpToNext(level: number): number {
+  return Math.round(10 * Math.pow(1.06, level - 1));
+}
+
+/** Total practice to reach `level` from level 1. */
+export function xpForLevel(level: number): number {
+  let total = 0;
+  for (let l = 1; l < Math.min(level, SKILL_MAX); l++) total += xpToNext(l);
+  return total;
+}
+
+/** The level reached with this much practice (1–100). */
+export function levelFromXp(xp: number): number {
+  let level = 1;
+  let need = xpToNext(1);
+  let left = Math.max(0, xp);
+  while (level < SKILL_MAX && left >= need) {
+    left -= need;
+    level += 1;
+    need = xpToNext(level);
+  }
+  return level;
+}
+
+/** Progress inside the current level, 0..1 (for bars). */
+export function levelProgress(xp: number): number {
+  const level = levelFromXp(xp);
+  if (level >= SKILL_MAX) return 1;
+  return (xp - xpForLevel(level)) / xpToNext(level);
+}
+
+/** Total of all levels (each skill counts its level minus the free first level). */
+export function skillTotal(xp: Partial<Record<SkillId, number>>): number {
+  let sum = 0;
+  for (const v of Object.values(xp)) sum += levelFromXp(v ?? 0) - 1;
+  return sum;
+}
+
+/** Titles for skill milestones (25 / 50 / 75 / 100). */
+export const MILESTONES = [25, 50, 75, 100] as const;
+export const RANKS = ["Apprentice", "Journeyman", "Expert", "Master"] as const;

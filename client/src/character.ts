@@ -100,6 +100,10 @@ export class CharacterView {
   private lying = false;
   /** A roll or lunge sets the facing for a moment, whatever the movement says. */
   private faceLockUntil = 0;
+  /** What's in hand (drawn in code at the right hand; a shield on the left arm). */
+  private weapon = "unarmed";
+  private readonly weaponArt: Phaser.GameObjects.Graphics;
+  private readonly shieldArt: Phaser.GameObjects.Graphics;
 
   /**
    * @param texture a 16x16 character image (see doll.ts), or a sheet key + frame.
@@ -124,6 +128,10 @@ export class CharacterView {
       this.pieces[name] = img;
       this.flipper.add(img);
     }
+    // Hand items sit at the right hand; the shield over the left arm.
+    this.shieldArt = scene.add.graphics().setPosition(-6, BODY_Y + 1);
+    this.weaponArt = scene.add.graphics().setPosition(6, BODY_Y + 3);
+    this.flipper.add([this.shieldArt, this.weaponArt]);
     this.root = scene.add.container(snap(x), snap(y), [this.shadow, this.flipper]);
     this.root.setDepth(y);
   }
@@ -225,6 +233,57 @@ export class CharacterView {
     }
   }
 
+  /** Show the weapon in hand: "unarmed", "sword" (with a shield), "bow" or "staff". */
+  setWeapon(kind: string) {
+    if (kind === this.weapon) return;
+    this.weapon = kind;
+    drawWeapon(this.weaponArt, this.shieldArt, kind);
+    // Pops into the hand.
+    this.weaponArt.setScale(0.3);
+    this.scene.tweens.add({ targets: this.weaponArt, scale: 1, duration: 200, ease: "Back.easeOut" });
+  }
+
+  /** Animate the weapon for a move. */
+  swingWeapon(style: "slash" | "backslash" | "thrust" | "spin" | "bash" | "shoot" | "cast" | "punch", ms: number) {
+    const w = this.weaponArt;
+    const tw = this.scene.tweens;
+    tw.killTweensOf(w);
+    tw.killTweensOf(this.shieldArt);
+    w.setAngle(0).setPosition(6, BODY_Y + 3).setScale(1);
+    this.shieldArt.setPosition(-6, BODY_Y + 1);
+    switch (style) {
+      case "slash":
+      case "backslash": {
+        const from = style === "slash" ? -110 : 70;
+        const to = style === "slash" ? 70 : -110;
+        w.setAngle(from);
+        tw.add({ targets: w, angle: to, duration: ms, ease: "Cubic.easeOut", onComplete: () => tw.add({ targets: w, angle: 0, duration: 160 }) });
+        break;
+      }
+      case "thrust":
+        w.setAngle(90);
+        tw.add({ targets: w, x: 11, duration: ms * 0.5, yoyo: true, hold: 60, ease: "Quad.easeOut", onComplete: () => w.setAngle(0) });
+        break;
+      case "spin":
+        tw.add({ targets: this.flipper, angle: 360 * this.flipper.scaleX, duration: ms, ease: "Sine.easeInOut", onComplete: () => this.flipper.setAngle(0) });
+        w.setAngle(90);
+        tw.add({ targets: w, angle: 90, duration: ms, onComplete: () => w.setAngle(0) });
+        break;
+      case "bash":
+        tw.add({ targets: this.shieldArt, x: 4, duration: ms * 0.4, yoyo: true, hold: 60, ease: "Quad.easeOut" });
+        break;
+      case "shoot":
+        // Draw the string back, then release.
+        tw.add({ targets: w, x: 4, duration: ms * 0.8, ease: "Sine.easeIn", onComplete: () => tw.add({ targets: w, x: 6, duration: 80, ease: "Back.easeOut" }) });
+        break;
+      case "cast":
+        tw.add({ targets: w, angle: -35, y: BODY_Y, duration: ms * 0.7, ease: "Sine.easeOut", yoyo: true, hold: 60 });
+        break;
+      case "punch":
+        break;
+    }
+  }
+
   /** Where the character is drawn (feet), for effects. */
   get feet(): { x: number; y: number } {
     return { x: this.root.x, y: this.root.y };
@@ -260,5 +319,31 @@ export class CharacterView {
 
   destroy() {
     this.root.destroy();
+  }
+}
+
+/** Weapons drawn in code, a few art pixels big (origin at the hand). */
+function drawWeapon(g: Phaser.GameObjects.Graphics, shield: Phaser.GameObjects.Graphics, kind: string) {
+  g.clear();
+  shield.clear();
+  if (kind === "sword") {
+    g.fillStyle(0xdfe6ee, 1).fillRect(-0.5, -9, 1.5, 8); // blade
+    g.fillStyle(0xffffff, 1).fillRect(-0.5, -9, 0.6, 7);
+    g.fillStyle(0xc9a24a, 1).fillRect(-2, -1.5, 5, 1.2); // cross-guard
+    g.fillStyle(0x5a3b22, 1).fillRect(-0.3, -0.5, 1.2, 2.5); // grip
+    shield.fillStyle(0x6e4a2c, 1).fillRoundedRect(-2.5, -3, 5, 6.5, 1.5);
+    shield.lineStyle(0.8, 0xc9a24a, 1).strokeRoundedRect(-2.5, -3, 5, 6.5, 1.5);
+    shield.fillStyle(0xc9a24a, 1).fillCircle(0, 0.2, 0.8);
+  } else if (kind === "bow") {
+    g.lineStyle(1.2, 0x8a5a2c, 1);
+    g.beginPath();
+    g.arc(-3, 0, 7, -1.1, 1.1, false);
+    g.strokePath();
+    g.lineStyle(0.5, 0xf3e6c8, 0.9).lineBetween(0.2, -6.2, 0.2, 6.2);
+  } else if (kind === "staff") {
+    g.fillStyle(0x6b4a2a, 1).fillRect(-0.6, -11, 1.4, 15); // shaft
+    g.fillStyle(0xff9a3c, 0.35).fillCircle(0, -12, 3.2); // glow
+    g.fillStyle(0xffb85a, 1).fillCircle(0, -12, 1.7); // ember orb
+    g.fillStyle(0xfff3c4, 1).fillCircle(-0.4, -12.5, 0.6);
   }
 }

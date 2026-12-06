@@ -35,6 +35,8 @@ export class PlayerState extends Schema {
   @type("string") statuses = "";
   /** When a downed player wakes at their bed (epoch ms), 0 when up. */
   @type("float64") downedUntil = 0;
+  /** The weapon in hand (everyone sees it): unarmed, sword, bow, staff. */
+  @type("string") weapon = "unarmed";
 }
 
 /** Something to fight (training dummies, the sparring scarecrow; monsters in task 2.6). */

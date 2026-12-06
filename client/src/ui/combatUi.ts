@@ -1,8 +1,9 @@
-import { REVIVE_MS, type DangerLevel } from "@talesreach/shared";
+import { REVIVE_MS, SKILL_NAMES, WEAPONS, levelProgress, type DangerLevel, type SkillId, type WeaponId } from "@talesreach/shared";
 import { audio } from "../audio";
 
 export interface CombatActions {
   attack(): void;
+  special(slot: 1 | 2): void;
   dodge(): void;
   guard(on: boolean): void;
   revive(): void;
@@ -38,6 +39,11 @@ export class CombatUi {
   private reviveName: string | null = null;
   private reviving = false;
   private dangerEl: HTMLElement | null = null;
+  private readonly specialBtns: HTMLButtonElement[] = [];
+  private readonly weaponBadge: HTMLElement;
+  private weaponInfo: WeaponInfo | null = null;
+  private serverNow: () => number = () => Date.now();
+  private cooldownTimer = 0;
 
   constructor(
     private readonly root: HTMLElement,
@@ -52,12 +58,23 @@ export class CombatUi {
     this.hpText = this.vitals.querySelector(".hp span")!;
     this.stFill = this.vitals.querySelector(".st .fill")!;
     this.statusRow = this.vitals.querySelector(".statuses")!;
+    this.weaponBadge = el("div", "weapon-badge");
+    this.vitals.append(this.weaponBadge);
 
     this.pad = el("div", "combat-pad");
     const attack = button("cbtn attack", "⚔️", "Attack (J)");
     const dodge = button("cbtn dodge", "💨", "Roll (Space)");
     this.guardBtn = button("cbtn guard", "🛡️", "Guard (hold Shift)");
-    this.pad.append(dodge, this.guardBtn, attack);
+    for (const slot of [1, 2] as const) {
+      const b = button(`cbtn special s${slot}`, "", `Special move ${slot} (${slot})`);
+      b.innerHTML = `<span class="icon"></span><span class="cd"></span><span class="lock">🔒</span>`;
+      press(b, () => {
+        this.pop(b);
+        this.useSpecial(slot);
+      });
+      this.specialBtns.push(b);
+    }
+    this.pad.append(dodge, this.guardBtn, attack, ...this.specialBtns);
     // pointerdown, not click: thumbs need instant answers.
     press(attack, () => {
       this.pop(attack);
@@ -88,11 +105,99 @@ export class CombatUi {
         this.act.attack();
       } else if (e.key === "Shift" || e.key === "k" || e.key === "K") this.act.guard(true);
       else if ((e.key === "r" || e.key === "R") && !this.reviveBtn.hidden) this.act.revive();
+      else if (e.key === "1" || e.key === "2") {
+        const slot = Number(e.key) as 1 | 2;
+        this.pop(this.specialBtns[slot - 1]!);
+        this.useSpecial(slot);
+      }
     });
     document.addEventListener("keyup", (e) => {
       if (e.key === "Shift" || e.key === "k" || e.key === "K") this.act.guard(false);
     });
     window.addEventListener("blur", () => this.act.guard(false));
+  }
+
+  /** What you hold, how good you are with it, and which special moves are ready. */
+  setWeapon(info: WeaponInfo, serverNow: () => number) {
+    const changed = info.weapon !== this.weaponInfo?.weapon;
+    const prevUnlocked = this.weaponInfo?.weapon === info.weapon ? this.weaponInfo.specials.map((s) => s.unlocked) : null;
+    this.weaponInfo = info;
+    this.serverNow = serverNow;
+    const w = WEAPONS[info.weapon];
+    const pct = Math.round(levelProgress(info.xp) * 100);
+    this.weaponBadge.innerHTML = `<span class="w">${w.icon} ${w.name}</span><span class="lvl">${SKILL_NAMES[info.skill as SkillId] ?? info.skill} ${info.level}</span><span class="xp"><i style="width:${pct}%"></i></span>`;
+    if (changed) this.weaponBadge.animate([{ transform: "scale(0.85)", opacity: 0.4 }, { transform: "scale(1)", opacity: 1 }], { duration: 220, easing: "ease-out" });
+    w.specials.forEach((m, i) => {
+      const b = this.specialBtns[i]!;
+      const s = info.specials[i];
+      b.querySelector(".icon")!.textContent = m.icon;
+      const unlocked = !!s?.unlocked;
+      b.classList.toggle("locked", !unlocked);
+      b.title = unlocked ? `${m.name} (${i + 1})` : `${m.name} — unlocks at ${SKILL_NAMES[w.skill]} ${m.unlockLevel}`;
+      b.setAttribute("aria-label", b.title);
+      b.querySelector(".lock")!.textContent = unlocked ? "" : `🔒${m.unlockLevel}`;
+      // Just unlocked: a little celebration on the button.
+      if (unlocked && prevUnlocked && prevUnlocked[i] === false) {
+        b.animate([{ transform: "scale(1.4)", filter: "brightness(2)" }, { transform: "scale(1)", filter: "none" }], { duration: 600, easing: "ease-out" });
+      }
+    });
+    this.tickCooldowns();
+    clearInterval(this.cooldownTimer);
+    this.cooldownTimer = window.setInterval(() => this.tickCooldowns(), 100);
+  }
+
+  /** The server said no to a special move. */
+  specialRefused(reason: string) {
+    audio.play("error", { volume: 0.35 });
+    const i = this.weaponInfo ? this.weaponInfo.specials.findIndex((s) => (reason === "locked" ? !s.unlocked : true)) : -1;
+    const b = this.specialBtns[Math.max(0, i)];
+    b?.animate([{ transform: "translateX(0)" }, { transform: "translateX(-4px)" }, { transform: "translateX(4px)" }, { transform: "translateX(0)" }], { duration: 240 });
+  }
+
+  private useSpecial(slot: 1 | 2) {
+    const s = this.weaponInfo?.specials[slot - 1];
+    if (s && !s.unlocked) {
+      this.specialRefused("locked");
+      const w = WEAPONS[this.weaponInfo!.weapon];
+      this.toast(`${w.specials[slot - 1]!.name} unlocks at ${SKILL_NAMES[w.skill]} ${w.specials[slot - 1]!.unlockLevel}. Keep practising!`);
+      return;
+    }
+    this.act.special(slot);
+  }
+
+  /** Dark sweep over special buttons that are cooling down. */
+  private tickCooldowns() {
+    const info = this.weaponInfo;
+    if (!info) return;
+    const now = this.serverNow();
+    const w = WEAPONS[info.weapon];
+    let any = false;
+    info.specials.forEach((s, i) => {
+      const total = w.specials[i]?.cooldownMs ?? 1;
+      const left = Math.max(0, s.readyAt - now);
+      const b = this.specialBtns[i]!;
+      const cd = b.querySelector<HTMLElement>(".cd")!;
+      if (left > 0) {
+        any = true;
+        cd.style.background = `conic-gradient(rgba(0,0,0,0.6) ${(left / total) * 360}deg, transparent 0)`;
+        cd.textContent = String(Math.ceil(left / 1000));
+      } else if (cd.textContent) {
+        cd.style.background = "";
+        cd.textContent = "";
+        b.animate([{ filter: "brightness(1.8)" }, { filter: "none" }], { duration: 300 });
+      }
+    });
+    if (!any) clearInterval(this.cooldownTimer);
+  }
+
+  private toast(text: string) {
+    const t = el("div", "combat-toast");
+    t.textContent = text;
+    this.root.append(t);
+    setTimeout(() => {
+      t.classList.add("leaving");
+      setTimeout(() => t.remove(), 400);
+    }, 2600);
   }
 
   /** Show or hide the attack buttons (hidden inside the inn, where nobody fights). */
@@ -236,4 +341,12 @@ function press(b: HTMLElement, fn: () => void) {
 function typing(): boolean {
   const a = document.activeElement;
   return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement;
+}
+
+interface WeaponInfo {
+  weapon: WeaponId;
+  skill: string;
+  level: number;
+  xp: number;
+  specials: { id: string; unlocked: boolean; readyAt: number }[];
 }

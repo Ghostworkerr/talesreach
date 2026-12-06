@@ -40,7 +40,7 @@ async function newPlayer(): Promise<P> {
   const p: P = { room, rejected: [], hits: [] };
   room.onMessage("rejected", (m: { reason: string }) => p.rejected.push(m.reason));
   room.onMessage("hit", (m: P["hits"][number]) => p.hits.push(m));
-  for (const t of ["wallet", "sound", "notice", "dialog", "chat", "travel", "swing", "dodged", "parry", "downed", "revived"]) room.onMessage(t, () => undefined);
+  for (const t of ["wallet", "sound", "notice", "dialog", "chat", "travel", "swing", "dodged", "parry", "downed", "revived", "weapon", "shot", "shotEnd", "levelUp"]) room.onMessage(t, () => undefined);
   await wait(150);
   return p;
 }
@@ -164,4 +164,25 @@ describe("combat messages (task 2.3)", () => {
     await a.room.leave();
     await b.room.leave();
   }, 20_000);
+
+  it("abuse: weapons can't be summoned from afar, invented, or used before they're learned", async () => {
+    const p = await newPlayer();
+    p.room.send("equip", { weapon: "sword" }); // standing in the inn, nowhere near a rack
+    p.room.send("equip", { weapon: "dragonslayer" });
+    p.room.send("equip", { weapon: "bow", level: 100 });
+    p.room.send("special", { slot: 1, aim: { x: 1, y: 0 } }); // fists' first special needs Unarmed 5
+    p.room.send("special", { slot: 4, aim: { x: 1, y: 0 } });
+    await wait(300);
+    expect(p.rejected).toEqual(["too far", "invalid payload", "invalid payload", "locked", "invalid payload"]);
+    expect(serverPlayer(p).weapon).toBe("unarmed");
+    // At the rack it works, and everyone can see the weapon in your hand.
+    const rack = crossroads.points.find((pt) => pt.type === "weapon_rack")!;
+    placeOutside(p, rack.x + 16, rack.y);
+    p.room.send("equip", { weapon: "bow" });
+    await wait(300);
+    expect(serverPlayer(p).weapon).toBe("bow");
+    const mine = (p.room.state as { players: { get(id: string): { weapon: string } | undefined } }).players.get(p.room.sessionId);
+    expect(mine?.weapon).toBe("bow");
+    await p.room.leave();
+  });
 });

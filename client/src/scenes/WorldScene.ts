@@ -378,6 +378,7 @@ export class WorldScene extends Phaser.Scene {
         const ui = this.scene.get("ui") as UIScene;
         const combatUi = new CombatUi(uiRoot, {
           attack: () => this.combat?.attack(),
+          special: (slot) => this.combat?.special(slot),
           dodge: () => this.combat?.dodge(),
           guard: (on) => this.combat?.guard(on),
           revive: () => this.combat?.revive(),
@@ -729,6 +730,11 @@ export class WorldScene extends Phaser.Scene {
         best = { name: id, label: `Talk to ${a.name}`, d };
       }
       for (const p of this.map.points) {
+        if (p.type === "weapon_rack") {
+          const d = Math.hypot(p.x - me.x, p.y - me.y);
+          if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: "Weapon rack", d };
+          continue;
+        }
         if (p.type !== "inn_room") continue;
         const d = Math.hypot(p.x - me.x, p.y - me.y);
         if (d > INTERACT_RANGE - 4 || (best && d >= best.d)) continue;
@@ -815,6 +821,7 @@ function showHowToPlay(root: HTMLElement) {
       <li>${touch ? "<b>Walk:</b> drag your thumb on the left side, or tap where you want to go." : "<b>Walk:</b> WASD or arrow keys, or click where you want to go."}</li>
       <li><b>Talk:</b> walk up to someone and press the button that appears${touch ? "" : " (or E)"}.</li>
       <li>${touch ? "<b>Fight:</b> ⚔️ attacks the nearest foe, 💨 rolls away, hold 🛡️ to guard. Guard just before a hit lands to parry!" : "<b>Fight:</b> J or click a foe to attack, Space to roll, hold Shift or the right mouse button to guard. Guard just before a hit lands to parry!"}</li>
+      <li><b>Weapons:</b> borrow a sword, bow or fire staff from the rack in the training yard east of the inn. Use it to unlock its special moves${touch ? "" : " (keys 1 and 2)"}.</li>
       <li><b>Chat:</b> 💬 ${touch ? "button" : "button or Enter"}. Tap a player to invite, mute, block or report.</li>
       <li><b>Rest:</b> rent a room from Marta the innkeeper to wake up in your own bed.</li>
     </ul>

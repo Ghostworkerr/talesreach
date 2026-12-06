@@ -119,6 +119,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("guard", (client, msg) => this.combat?.guard(client, msg));
     this.handle("revive", (client, msg) => this.combat?.revive(client, msg));
     this.handle("respawn", (client) => void this.combat?.respawn(client));
+    this.handle("equip", (client, msg) => this.combat?.equip(client, msg));
+    this.handle("special", (client, msg) => this.combat?.special(client, msg));
 
     this.handle("ping", (client, msg) => {
       client.send("pong", { n: msg.n });
@@ -140,9 +142,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("partyInvite", (client, msg) => this.social.partyInvite(client, msg));
     this.handle("partyRespond", (client, msg) => this.social.partyRespond(client, msg));
     this.handle("partyLeave", (client) => this.social.partyLeave(client));
-    this.handle("interact", (client, msg) =>
-      void (this.npcs?.has(msg.target) ? this.npcs.talk(client, msg.target) : this.inn.useRoom(client, msg.target)),
-    );
+    this.handle("interact", (client, msg) => {
+      if (this.npcs?.has(msg.target)) void this.npcs.talk(client, msg.target);
+      else if (msg.target.startsWith("weapon_rack")) this.combat?.openRack(client, msg.target);
+      else void this.inn.useRoom(client, msg.target);
+    });
     this.handle("requestSong", (client, msg) => void this.npcs?.requestSong(client, msg));
     this.handle("rentRoom", (client) => void this.inn.rentRoom(client));
     this.handle("rest", (client, msg) => void this.inn.rest(client, msg));
@@ -196,6 +200,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     player.pid = await this.social.add(client, account, player.name);
     this.state.players.set(client.sessionId, player);
     this.combat?.addPlayer(client.sessionId, player);
+    // The client sets up its combat handlers right after joining: tell it about its weapon then.
+    this.clock.setTimeout(() => this.combat?.sendWeapon(client.sessionId), 1000);
     this.queues.set(client.sessionId, []);
     this.lastSeq.set(client.sessionId, 0);
     this.state.playerCount = this.state.players.size;

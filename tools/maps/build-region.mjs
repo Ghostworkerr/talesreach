@@ -206,6 +206,9 @@ m.point("farm_gate", "place", 94, 73);
 // The training yard (task 2.3): straw dummies to practise on and a sparring scarecrow that swings back.
 for (const [i, x] of [[1, 68], [2, 70], [3, 72]]) m.point(`dummy_${i}`, "dummy", x, 66);
 m.point("sparring_1", "sparring", 70, 69);
+// A weapon rack (task 2.4): borrow a sword and shield, a bow or a fire staff (drawn by the game; solid).
+m.point("weapon_rack_1", "weapon_rack", 66, 64);
+m.solid(66, 64);
 
 writeMap(m, OUT, "The Crossroads");
 console.log(`wrote ${OUT} (${W}x${H}, ${m.objects.length} objects)`);

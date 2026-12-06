@@ -16,8 +16,15 @@ import {
   STAMINA_REGEN,
   STAMINA_REGEN_DELAY_MS,
   STATUS_DEFS,
-  UNARMED_COMBO,
   WAKE_HP,
+  WEAPONS,
+  SKILL_NAMES,
+  SKILL_TOTAL_CAP,
+  TRAINING_CAP,
+  INTERACT_RANGE,
+  isBlockedTile,
+  levelFromXp,
+  skillTotal,
   addStatus,
   aimDirection,
   canHurtPlayer,
@@ -25,8 +32,10 @@ import {
   dangerAt,
   feetBlocked,
   inArc,
-  type AttackStep,
   type ClientMessage,
+  type Move,
+  type SkillId,
+  type WeaponId,
   type DamageType,
   type DangerLevel,
   type GameMap,
@@ -62,7 +71,12 @@ interface PlayerFighter extends Fighter {
   combo: number;
   comboUntil: number;
   busyUntil: number;
-  pending: { at: number; step: AttackStep; index: number; aim: Vec } | null;
+  pending: { at: number; move: Move; index: number; aim: Vec; special: boolean } | null;
+  weapon: WeaponId;
+  /** Practice per skill (task 2.5 saves these; levels come from levelFromXp). */
+  skills: Partial<Record<SkillId, number>>;
+  /** When each special move can be used again. */
+  cooldowns: Record<string, number>;
   dodge: { until: number; invulnerableUntil: number; dir: Vec } | null;
   dodgeReadyAt: number;
   guardOn: boolean;
@@ -100,6 +114,31 @@ const DUMMY_HP = 200;
 const MOB_KNOCKED_MS = 2500;
 /** A reviver who moves more than this cancels the revive. */
 const REVIVE_STAY = 8;
+/** Practice for each hit that lands (more for special moves). */
+const XP_PER_HIT = 2;
+const XP_PER_SPECIAL = 4;
+/** Straw targets: practice on them only teaches the basics (TRAINING_CAP). */
+const TRAINING_KINDS = new Set<MobKind>(["dummy", "scarecrow"]);
+/** Which skill each move trains (its weapon's skill unless the move says otherwise). */
+const MOVE_SKILL = new Map<string, SkillId>(
+  Object.values(WEAPONS).flatMap((w) => [...w.combo, ...w.specials].map((m) => [m.id, m.skill ?? w.skill] as [string, SkillId])),
+);
+/** Weapon racks lend weapons to anyone standing this close. */
+export const RACK_RANGE = INTERACT_RANGE;
+
+interface Projectile {
+  id: number;
+  owner: string;
+  map: string;
+  x: number;
+  y: number;
+  dir: Vec;
+  left: number;
+  move: Move;
+  special: boolean;
+  /** Targets already hit (piercing shots hit each one once). */
+  hit: Set<string>;
+}
 
 export interface CombatHooks {
   state: WorldState;
@@ -128,6 +167,8 @@ const toHundredths = (v: number) => Math.max(-100, Math.min(100, Math.round(v * 
 export class Combat {
   private readonly players = new Map<string, PlayerFighter>();
   private readonly mobs = new Map<string, MobFighter>();
+  private readonly projectiles = new Map<number, Projectile>();
+  private nextProjectile = 1;
   private readonly random: () => number;
 
   constructor(
@@ -162,8 +203,9 @@ export class Combat {
       id: sessionId, mob: false, hp: MAX_HP, maxHp: MAX_HP, statuses: [], resist: {}, lastHitAt: 0,
       stamina: MAX_STAMINA, lastSpend: 0, combo: 0, comboUntil: 0, busyUntil: 0, pending: null,
       dodge: null, dodgeReadyAt: 0, guardOn: false, guardSince: 0, downedUntil: 0, downedAt: 0, downedDanger: "safe",
-      lastAttacker: null, revive: null,
+      lastAttacker: null, revive: null, weapon: "unarmed", skills: {}, cooldowns: {},
     });
+    p.weapon = "unarmed";
     Object.assign(p, { hp: MAX_HP, maxHp: MAX_HP, stamina: MAX_STAMINA, action: "", statuses: "", downedUntil: 0 });
   }
 
@@ -201,19 +243,129 @@ export class Combat {
     if (f.downedUntil > 0) return this.room.reject(client, "downed");
     if (this.has(f, "stun", now)) return this.room.reject(client, "stunned");
     if (f.dodge || f.pending || f.revive || now < f.busyUntil) return this.room.reject(client, "busy");
-    const index = now <= f.comboUntil ? (f.combo + 1) % UNARMED_COMBO.length : 0;
-    const step = UNARMED_COMBO[index]!;
-    if (f.stamina < step.stamina) return this.room.reject(client, "tired");
-    f.guardOn = false;
-    this.spend(f, step.stamina, now);
-    const aim = aimDirection(msg.aim, this.facing(p));
-    const windup = step.windupMs * (this.has(f, "chill", now) ? CHILL_WINDUP : 1);
+    const combo = WEAPONS[f.weapon].combo;
+    const index = now <= f.comboUntil ? (f.combo + 1) % combo.length : 0;
+    const move = combo[index]!;
+    if (f.stamina < move.stamina) return this.room.reject(client, "tired");
     f.combo = index;
-    f.pending = { at: now + windup, step, index, aim };
-    f.busyUntil = now + windup + step.recoverMs;
+    this.startMove(f, p, move, index, msg.aim, false, now);
     f.comboUntil = f.busyUntil + COMBO_WINDOW_MS;
-    this.face(p, aim);
     this.act(p, `attack${index + 1}`);
+  }
+
+  /** A weapon's special move (unlocked by skill level, with a cooldown). */
+  special(client: Client, msg: ClientMessage<"special">, now = Date.now()) {
+    const f = this.players.get(client.sessionId);
+    const p = this.player(client.sessionId);
+    if (!f || !p) return;
+    if (f.downedUntil > 0) return this.room.reject(client, "downed");
+    if (this.has(f, "stun", now)) return this.room.reject(client, "stunned");
+    if (f.dodge || f.pending || f.revive || now < f.busyUntil) return this.room.reject(client, "busy");
+    const weapon = WEAPONS[f.weapon];
+    const move = weapon.specials[msg.slot - 1]!;
+    if (this.level(f, weapon.skill) < (move.unlockLevel ?? 1)) return this.room.reject(client, "locked");
+    if (now < (f.cooldowns[move.id] ?? 0)) return this.room.reject(client, "cooldown");
+    if (f.stamina < move.stamina) return this.room.reject(client, "tired");
+    f.cooldowns[move.id] = now + (move.cooldownMs ?? 0);
+    f.comboUntil = 0;
+    this.startMove(f, p, move, msg.slot - 1, msg.aim, true, now);
+    this.act(p, `special${msg.slot}`);
+    this.sendWeapon(client.sessionId);
+  }
+
+  private startMove(f: PlayerFighter, p: PlayerState, move: Move, index: number, rawAim: Vec, special: boolean, now: number) {
+    f.guardOn = false;
+    this.spend(f, move.stamina, now);
+    const aim = aimDirection(rawAim, this.facing(p));
+    const windup = move.windupMs * (this.has(f, "chill", now) ? CHILL_WINDUP : 1);
+    f.pending = { at: now + windup, move, index, aim, special };
+    f.busyUntil = now + windup + move.recoverMs;
+    this.face(p, aim);
+  }
+
+  /** Take a weapon from a weapon rack (you must be standing at one). */
+  equip(client: Client, msg: ClientMessage<"equip">, now = Date.now()) {
+    const f = this.players.get(client.sessionId);
+    const p = this.player(client.sessionId);
+    if (!f || !p) return;
+    if (f.downedUntil > 0) return this.room.reject(client, "downed");
+    if (f.pending || f.dodge || now < f.busyUntil) return this.room.reject(client, "busy");
+    if (!this.nearRack(p)) return this.room.reject(client, "too far");
+    if (f.weapon === msg.weapon) return;
+    f.weapon = msg.weapon;
+    f.combo = 0;
+    f.comboUntil = 0;
+    p.weapon = msg.weapon;
+    this.act(p, "equip");
+    this.sendWeapon(client.sessionId);
+  }
+
+  /** The weapon rack's menu (sent as a dialog with one option per weapon). */
+  openRack(client: Client, point: string) {
+    const p = this.player(client.sessionId);
+    const map = p ? this.room.maps[p.map] : undefined;
+    const rack = map?.points.find((pt) => pt.name === point && pt.type === "weapon_rack");
+    if (!p || !rack || Math.hypot(rack.x - p.x, rack.y - p.y) > RACK_RANGE) return this.room.reject(client, "too far");
+    const f = this.players.get(client.sessionId);
+    client.send("dialog", {
+      speaker: "Weapon rack",
+      point,
+      text: "Practice weapons for anyone to borrow. Use one and you'll get better with it — and learn its special moves.",
+      options: [
+        ...Object.values(WEAPONS).map((w) => ({ id: `equip:${w.id}`, label: `${w.icon} ${w.name}${f?.weapon === w.id ? " (holding)" : ""}` })),
+        { id: "bye", label: "Leave" },
+      ],
+    });
+  }
+
+  private nearRack(p: PlayerState): boolean {
+    const map = this.room.maps[p.map];
+    return !!map?.points.some((pt) => pt.type === "weapon_rack" && Math.hypot(pt.x - p.x, pt.y - p.y) <= RACK_RANGE);
+  }
+
+  /** Tell a player about their weapon: skill level, specials (locked or not) and cooldowns. */
+  sendWeapon(sid: string) {
+    const f = this.players.get(sid);
+    const client = this.room.client(sid);
+    if (!f || !client) return;
+    const w = WEAPONS[f.weapon];
+    const level = this.level(f, w.skill);
+    client.send("weapon", {
+      weapon: w.id,
+      skill: w.skill,
+      level,
+      xp: f.skills[w.skill] ?? 0,
+      specials: w.specials.map((m) => ({ id: m.id, unlocked: level >= (m.unlockLevel ?? 1), readyAt: f.cooldowns[m.id] ?? 0 })),
+    });
+  }
+
+  /** A hit landed: the move's skill gets a little better. */
+  private trainOnHit(sid: string, f: PlayerFighter, move: Move, training: boolean) {
+    const skill = move.skill ?? MOVE_SKILL.get(move.id) ?? WEAPONS[f.weapon].skill;
+    this.practise(sid, f, skill, move.cooldownMs ? XP_PER_SPECIAL : XP_PER_HIT, training);
+  }
+
+  private level(f: PlayerFighter, skill: SkillId): number {
+    return levelFromXp(f.skills[skill] ?? 0);
+  }
+
+  /** Practise a skill by using it. Straw targets teach only the basics; the total cap stops all gains. */
+  private practise(sid: string, f: PlayerFighter, skill: SkillId, amount: number, training: boolean) {
+    const before = this.level(f, skill);
+    if (training && before >= TRAINING_CAP) return;
+    if (skillTotal(f.skills) >= SKILL_TOTAL_CAP) return;
+    f.skills[skill] = (f.skills[skill] ?? 0) + amount;
+    const after = this.level(f, skill);
+    const p = this.player(sid);
+    if (after > before && p) {
+      this.room.notifyNear(p.map, p.x, p.y, "levelUp", { id: sid, skill, name: SKILL_NAMES[skill], level: after });
+      const client = this.room.client(sid);
+      const w = WEAPONS[f.weapon];
+      const unlocked = w.skill === skill ? w.specials.find((m) => m.unlockLevel === after) : undefined;
+      if (client && unlocked) client.send("notice", { text: `New move: ${unlocked.name}! (${SKILL_NAMES[skill]} ${after})` });
+      if (client && training && after >= TRAINING_CAP) client.send("notice", { text: "You've learned all a straw target can teach. Real foes await in the wilds." });
+    }
+    this.sendWeapon(sid);
   }
 
   dodge(client: Client, msg: ClientMessage<"dodge">, now = Date.now()) {
@@ -289,6 +441,7 @@ export class Combat {
   update(now = Date.now(), dtSeconds = 0.05) {
     for (const [sid, f] of this.players) this.updatePlayer(sid, f, now, dtSeconds);
     for (const m of this.mobs.values()) this.updateMob(m, now, dtSeconds);
+    if (this.projectiles.size) this.updateProjectiles(now, dtSeconds);
   }
 
   private updatePlayer(sid: string, f: PlayerFighter, now: number, dt: number) {
@@ -318,10 +471,10 @@ export class Combat {
     if (f.pending && now >= f.pending.at) {
       const hit = f.pending;
       f.pending = null;
-      this.resolveSwing(sid, f, p, hit, now);
+      this.resolveMove(sid, f, p, hit, now);
     }
     if (f.revive) this.updateRevive(sid, f, p, now);
-    if (p.action.startsWith("attack") && now >= f.busyUntil && !f.pending) this.act(p, f.guardOn ? "guard" : "");
+    if ((p.action.startsWith("attack") || p.action.startsWith("special") || p.action === "equip") && now >= f.busyUntil && !f.pending) this.act(p, f.guardOn ? "guard" : "");
     if (p.action === "stunned" && !this.has(f, "stun", now)) this.act(p, "");
     this.sync(p, f, now);
   }
@@ -348,36 +501,155 @@ export class Combat {
     this.sync(tp, target, now);
   }
 
-  private resolveSwing(sid: string, f: PlayerFighter, p: PlayerState, hit: NonNullable<PlayerFighter["pending"]>, now: number) {
+  private resolveMove(sid: string, f: PlayerFighter, p: PlayerState, hit: NonNullable<PlayerFighter["pending"]>, now: number) {
     const map = this.room.maps[p.map];
     if (!map) return;
-    const finisher = hit.index === UNARMED_COMBO.length - 1;
-    const type: DamageType = "blunt";
+    const move = hit.move;
+    if (move.kind === "projectile" && move.projectile) {
+      this.launch(sid, p, move, hit.aim, hit.special);
+      this.room.notifyNear(p.map, p.x, p.y, "swing", { id: sid, step: hit.index, move: move.id, landed: false });
+      return;
+    }
+    const arc = move.kind === "nova" ? 360 : move.arc;
     let landed = false;
     for (const m of this.mobs.values()) {
       if (m.state.map !== p.map || m.knockedUntil > now) continue;
-      if (!inArc(p, hit.aim, m.state, hit.step.reach + 6, hit.step.arc)) continue;
+      if (!inArc(p, hit.aim, m.state, move.reach + 6, arc)) continue;
       landed = true;
-      this.hurtMob(m, hit.step.damage, type, f, now, finisher ? "stun" : null, sid);
+      this.hurtMob(m, move.damage, move.type, f, now, this.rollStatus(move), sid, move);
     }
     const myZone = dangerAt(map, p.x, p.y);
     for (const [tsid, t] of this.players) {
       if (tsid === sid || t.downedUntil > 0) continue;
       const tp = this.player(tsid);
-      if (!tp || tp.map !== p.map || !inArc(p, hit.aim, tp, hit.step.reach, hit.step.arc)) continue;
+      if (!tp || tp.map !== p.map || !inArc(p, hit.aim, tp, move.reach, arc)) continue;
       // Player versus player only in lawless land (outside it, swings pass harmlessly).
       if (!canHurtPlayer(myZone, dangerAt(map, tp.x, tp.y))) continue;
       landed = true;
-      this.hurtPlayer(tsid, t, tp, hit.step.damage, type, { sid, f, p }, now, finisher ? "stun" : null);
+      this.trainOnHit(sid, f, move, false);
+      this.hurtPlayer(tsid, t, tp, move.damage, move.type, { sid, f, p }, now, this.rollStatus(move));
     }
-    this.room.notifyNear(p.map, p.x, p.y, "swing", { id: sid, step: hit.index, landed });
+    this.room.notifyNear(p.map, p.x, p.y, "swing", { id: sid, step: hit.index, move: move.id, landed });
   }
 
-  private hurtMob(m: MobFighter, base: number, type: DamageType, by: PlayerFighter, now: number, status: StatusName | null, bySid: string) {
+  private rollStatus(move: Move): StatusName | null {
+    if (!move.status) return null;
+    return this.random() < (move.statusChance ?? 1) ? move.status : null;
+  }
+
+  /** Arrows and spells fly: the server moves them every tick and decides what they hit. */
+  private launch(sid: string, p: PlayerState, move: Move, aim: Vec, special: boolean) {
+    const spec = move.projectile!;
+    const count = spec.count ?? 1;
+    const spread = ((spec.spread ?? 0) * Math.PI) / 180;
+    const base = Math.atan2(aim.y, aim.x);
+    for (let i = 0; i < count; i++) {
+      const a = count === 1 ? base : base - spread / 2 + (spread * i) / (count - 1);
+      const dir = { x: Math.cos(a), y: Math.sin(a) };
+      const id = this.nextProjectile++;
+      // Shots start at chest height in front of you (positions are feet; we keep feet coordinates).
+      const pr: Projectile = { id, owner: sid, map: p.map, x: p.x + dir.x * 6, y: p.y + dir.y * 6, dir, left: spec.range, move, special, hit: new Set() };
+      this.projectiles.set(id, pr);
+      this.room.notifyNear(p.map, p.x, p.y, "shot", { id: pr.id, by: sid, x: pr.x, y: pr.y, dx: dir.x, dy: dir.y, speed: spec.speed, range: spec.range, look: spec.look });
+    }
+  }
+
+  private updateProjectiles(now: number, dt: number) {
+    for (const pr of this.projectiles.values()) {
+      const spec = pr.move.projectile!;
+      const map = this.room.maps[pr.map];
+      // Small steps so fast arrows can't skip over a target.
+      let travel = Math.min(pr.left, spec.speed * dt);
+      let done = false;
+      while (travel > 0 && !done) {
+        const step = Math.min(travel, 6);
+        travel -= step;
+        pr.left -= step;
+        pr.x += pr.dir.x * step;
+        pr.y += pr.dir.y * step;
+        if (!map || isBlockedTile(map.grid, Math.floor(pr.x / map.grid.tile), Math.floor(pr.y / map.grid.tile))) {
+          done = true;
+          break;
+        }
+        const target = this.projectileTarget(pr, spec.radius, now);
+        if (target) {
+          if (spec.explode) {
+            done = true;
+            break;
+          }
+          this.projectileHit(pr, target, now);
+          if (!spec.pierce) done = true;
+        }
+      }
+      if (pr.left <= 0) done = true;
+      if (done) {
+        if (spec.explode) this.explode(pr, spec.explode, now);
+        this.projectiles.delete(pr.id);
+        this.room.notifyNear(pr.map, pr.x, pr.y, "shotEnd", { id: pr.id, x: pr.x, y: pr.y, burst: spec.explode ?? 0 });
+      }
+    }
+  }
+
+  /** The first thing (mob, or player in lawless land) the shot is touching. */
+  private projectileTarget(pr: Projectile, radius: number, now: number): { mob?: MobFighter; sid?: string } | null {
+    for (const m of this.mobs.values()) {
+      if (m.state.map !== pr.map || m.knockedUntil > now || pr.hit.has(m.id)) continue;
+      // Aim at the body (a little above the feet).
+      if (Math.hypot(m.state.x - pr.x, m.state.y - 6 - pr.y) <= radius + 4) return { mob: m };
+    }
+    const map = this.room.maps[pr.map];
+    const owner = this.player(pr.owner);
+    if (!map || !owner) return null;
+    for (const [tsid, t] of this.players) {
+      if (tsid === pr.owner || t.downedUntil > 0 || pr.hit.has(tsid)) continue;
+      const tp = this.player(tsid);
+      if (!tp || tp.map !== pr.map) continue;
+      if (Math.hypot(tp.x - pr.x, tp.y - 6 - pr.y) > radius + 3) continue;
+      if (!canHurtPlayer(dangerAt(map, owner.x, owner.y), dangerAt(map, tp.x, tp.y))) continue;
+      return { sid: tsid };
+    }
+    return null;
+  }
+
+  private projectileHit(pr: Projectile, target: { mob?: MobFighter; sid?: string }, now: number, damage = pr.move.damage) {
+    const f = this.players.get(pr.owner);
+    if (!f) return;
+    if (target.mob) {
+      pr.hit.add(target.mob.id);
+      this.hurtMob(target.mob, damage, pr.move.type, f, now, this.rollStatus(pr.move), pr.owner, pr.move);
+    } else if (target.sid) {
+      pr.hit.add(target.sid);
+      const t = this.players.get(target.sid);
+      const tp = this.player(target.sid);
+      const op = this.player(pr.owner);
+      if (t && tp) this.trainOnHit(pr.owner, f, pr.move, false);
+      if (t && tp) this.hurtPlayer(target.sid, t, tp, damage, pr.move.type, { sid: pr.owner, f, p: op ?? { x: pr.x - pr.dir.x * 20, y: pr.y - pr.dir.y * 20 } }, now, this.rollStatus(pr.move));
+    }
+  }
+
+  private explode(pr: Projectile, radius: number, now: number) {
+    for (const m of this.mobs.values()) {
+      if (m.state.map !== pr.map || m.knockedUntil > now) continue;
+      if (Math.hypot(m.state.x - pr.x, m.state.y - pr.y) <= radius + 4) this.projectileHit(pr, { mob: m }, now);
+    }
+    const map = this.room.maps[pr.map];
+    const owner = this.player(pr.owner);
+    if (!map || !owner) return;
+    for (const [tsid, t] of this.players) {
+      if (tsid === pr.owner || t.downedUntil > 0) continue;
+      const tp = this.player(tsid);
+      if (!tp || tp.map !== pr.map || Math.hypot(tp.x - pr.x, tp.y - pr.y) > radius) continue;
+      if (!canHurtPlayer(dangerAt(map, owner.x, owner.y), dangerAt(map, tp.x, tp.y))) continue;
+      this.projectileHit(pr, { sid: tsid }, now);
+    }
+  }
+
+  private hurtMob(m: MobFighter, base: number, type: DamageType, by: PlayerFighter, now: number, status: StatusName | null, bySid: string, move?: Move) {
+    if (move) this.trainOnHit(bySid, by, move, TRAINING_KINDS.has(m.kind));
     const amount = computeDamage(base, { type, resist: m.resist, weakened: this.has(by, "weakened", now), weatherFire: this.room.weatherFire(m.state.map) });
     m.hp = Math.max(0, m.hp - amount);
     m.lastHitAt = now;
-    if (status === "stun") addStatus(m.statuses, "stun", now);
+    if (status) addStatus(m.statuses, status, now);
     // A stunned scarecrow loses its wind-up.
     if (status === "stun" && m.windup) this.cancelWindup(m);
     this.room.notifyNear(m.state.map, m.state.x, m.state.y, "hit", { id: m.id, mob: true, amount, type, status, by: bySid });
@@ -404,7 +676,8 @@ export class Combat {
       this.room.notifyNear(tp.map, tp.x, tp.y, "dodged", { id: sid });
       return "dodged";
     }
-    const facingIt = inArc(tp, this.facing(tp), from, 9999, GUARD.arc);
+    const guard = WEAPONS[t.weapon].guard;
+    const facingIt = inArc(tp, this.facing(tp), from, 9999, guard.arc);
     if (t.guardOn && facingIt) {
       if (now - t.guardSince <= GUARD.parryWindowMs) {
         // Perfect timing: no damage, and the attacker is left reeling.
@@ -422,11 +695,11 @@ export class Combat {
         this.room.notifyNear(tp.map, tp.x, tp.y, "parry", { id: sid, by: by.sid ?? by.mob?.id });
         return "parried";
       }
-      const cost = base * GUARD.staminaPerDamage;
+      const cost = base * guard.staminaPerDamage;
       if (t.stamina >= cost) {
         t.stamina -= cost;
         t.lastSpend = now;
-        const amount = computeDamage(base, { type, resist: t.resist, guarded: true, weatherFire: this.room.weatherFire(tp.map) });
+        const amount = computeDamage(base, { type, resist: t.resist, guarded: true, guardFactor: guard.damageTaken, weatherFire: this.room.weatherFire(tp.map) });
         this.applyPlayerDamage(sid, t, tp, amount, type, by, now, null, true);
         return "guarded";
       }

@@ -370,3 +370,26 @@
   .vitals .hp .fill.low { animation: none; }
   .danger-banner { animation: none; }
 }
+
+/* Weapons (task 2.4): special-move buttons, weapon badge, toast */
+.combat-pad { height: 200px; width: 210px; }
+.cbtn.special { width: 50px; height: 50px; font-size: 22px; overflow: hidden; }
+.cbtn.special.s1 { right: 84px; bottom: 66px; }
+.cbtn.special.s2 { right: 138px; bottom: 112px; }
+.cbtn.special .cd {
+  position: absolute; inset: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font: 700 14px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000;
+}
+.cbtn.special .lock { position: absolute; bottom: 2px; left: 0; right: 0; font: 700 10px system-ui, sans-serif; text-align: center; color: #fff; text-shadow: 0 1px 2px #000; }
+.cbtn.special.locked { filter: grayscale(0.85) brightness(0.75); }
+.cbtn.special.locked .icon { opacity: 0.5; }
+.weapon-badge { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; align-items: center; margin-top: 2px; font: 700 10px/1.3 system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000; }
+.weapon-badge .lvl { color: #ffe3a3; justify-self: end; }
+.weapon-badge .xp { grid-column: 1 / -1; height: 3px; background: rgba(0, 0, 0, 0.5); border-radius: 2px; overflow: hidden; }
+.weapon-badge .xp i { display: block; height: 100%; background: #ffe3a3; transition: width 300ms ease-out; }
+.combat-toast {
+  position: absolute; left: 50%; bottom: calc(110px + var(--safe-bottom)); transform: translateX(-50%); pointer-events: none;
+  background: rgba(27, 22, 17, 0.88); color: var(--light); border: 2px solid #8a6542; border-radius: 10px; padding: 8px 14px;
+  font-size: 13px; max-width: calc(100vw - 40px); animation: pop-in 160ms ease-out;
+}
+.combat-toast.leaving { opacity: 0; transition: opacity 400ms ease-in; }

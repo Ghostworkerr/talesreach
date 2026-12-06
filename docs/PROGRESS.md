@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.3** is finished, tested (150 tests) and on `main`.
-**Next task: 2.4 (weapons)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.4** is finished, tested (166 tests) and on `main`.
+**Next task: 2.5 (skill system)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -62,6 +62,20 @@ the owner asked for work to continue past gates.
   stamina bars, status chips, ⚔️💨🛡️ buttons, keys J/Space/Shift/right mouse, knocked-down screen,
   "Help X up", danger banner). `CharacterView` got `face/lunge/roll/setLying/hurt`. Weapons (2.4)
   should add movesets next to `UNARMED_COMBO` and pick by equipped weapon.
+- Weapons (from 2.4): `shared/src/weapons.ts` (`WEAPONS`: unarmed, sword+shield, bow, fire staff; each
+  has `combo` moves + 2 `specials` with `unlockLevel` and `cooldownMs`; moves are melee / nova /
+  projectile; per-weapon guard values). `shared/src/skills.ts`: all GAME_SPEC skills, level curve
+  (`xpToNext`, `levelFromXp`), total cap 1200, `TRAINING_CAP` 10 for straw targets. Server: `equip`
+  (only within reach of a map point of type `weapon_rack` — one in the training yard), `special`
+  {slot, aim}, `openRack` dialog via `interact`; projectiles simulated server-side each tick (`shot` /
+  `shotEnd` events; walls stop them; pierce/volley/explode). Skill XP is kept **in memory on the
+  fighter** (`f.skills`) and sent to the owner with the `weapon` message — **task 2.5 must save it to
+  the database, load it on join, and add the skills panel, milestones and titles.**
+  Client: weapons drawn in code in the hand (`CharacterView.setWeapon/swingWeapon`), projectiles
+  with trails, nova rings, charge glow, weapon racks drawn from map points, special buttons with
+  lock + cooldown sweep (keys 1/2), weapon badge with skill level + XP bar under the health bar.
+  Sounds for bows/fire reuse existing effects with pitch changes (polish pass: find real bow/fire
+  sounds).
 - Testing tip: when the app window isn't on screen the browser pane pauses the game loop; call
   `game.loop.sleep()` and step frames yourself with `game.step(now, delta)` from a timer — never both
   at once, or the doubled inputs trip the 30-messages-per-second kick (close code 4002).
@@ -116,7 +130,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.1 Open world in chunks + interiors | done | 128×128 region + inn interior, doors, chunk streaming, interest management |
 | 2.2 Weather | done | server-rolled weather, rain/fog/storm/snow visuals and sounds, fog shortens sight |
 | 2.3 Combat core | done | stamina, combo, dodge, guard/parry, telegraphs, damage types, statuses, downed/revive, zone death rules, training yard |
-| 2.4–2.12 | not started | next: 2.4 weapons |
+| 2.4 Weapons | done | sword+shield, bow, fire staff (+fists): combos, 8 specials unlocked by skill level, arrows/spells, weapon rack |
+| 2.5–2.12 | not started | next: 2.5 skill system |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -149,3 +164,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-11-23: 2.1 done — the Crossroads region (128×128 tiles: town with the inn, cottages and market; Whisperwood forest with the Ancient Grove; Brightfield Farms; Fenmarsh marsh edge; roads) streamed to phones in 32×32-tile chunks; the inn is now an interior behind its door (short fade). The server decides door travel; each player only receives people near them on the same map. Opening scene starts outside. 114 tests.
 - 2026-11-23: 2.2 done — server-owned weather for the region (clear, cloudy, rain, storm, fog; snow ready for mountains), rolled every 15–30 minutes with season odds and blended in over 20 s. Rain with splashes, drifting fog that closes in, storm gloom with lightning + delayed thunder (same flashes for everyone), rain and wind sounds (muffled indoors), splashing footsteps on wet ground, weather icon by the clock. Fog and storms really shorten sight: the server stops sending people beyond the shorter range. Thunder and wind sounds made in code (CC0). 124 tests.
 - 2026-12-06: 2.3 done — combat. Stamina bar (attacks, rolls and blocking spend it), a 3-punch combo (jab, cross, haymaker that stuns), roll with a moment of invulnerability, guard (hold) that softens frontal hits and a parry if you guard right before a hit lands. Enemies show red danger markers before they strike. 8 damage types and 6 status effects (bleed, burn, chill, stun, poison, weakened); fire is weaker in the rain. At 0 health you're knocked down for 30 s: a friend can help you up, or you wake at the inn (or your rented bed). Land is safe (town, farms: nothing lost), dangerous (wilds: drop 10% of carried coins) or lawless (Fenmarsh: players can fight, the winner takes 15%). Training yard east of the inn with 3 straw dummies and a sparring scarecrow. Phone buttons ⚔️💨🛡️, PC keys J/Space/Shift or click an enemy. Animations for everything: swings, lunges, rolls, shields, hit flashes, damage numbers, straw bursts, parry sparks, toppling dummies, stun stars, lying down. 150 tests (including abuse tests for every combat message).
+- 2026-12-06: 2.4 done — weapons. A weapon rack in the training yard lends a sword & shield, a hunting bow or a fire staff (or go back to fists). Each has its own combo (sword: slash, backslash, bleeding thrust; bow: arrows that fly and can miss; staff: firebolts that set foes burning, weaker in rain) and two special moves that unlock as its skill rises with use (level 5 and 15): Shield Bash, Whirlwind, Power Shot (pierces), Volley (5 arrows), Frost Nova, Fireball (bursts), Leg Sweep, Iron Fist. Special buttons show a lock until learned and a cooldown sweep after use. Skills level up with a golden "Bows 3!" and a jingle; straw targets teach only up to level 10. A shield blocks far better than bare hands. Animations: weapons drawn in hand, slashes, thrusts, spins, shield bash, bow draw, staff raise, glowing charge-ups, flying arrows/firebolts with ember trails, bursts and frost rings. 166 tests.

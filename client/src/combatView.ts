@@ -3,12 +3,15 @@ import type { Room } from "@colyseus/sdk";
 import {
   DODGE,
   REVIVE_RANGE,
+  WEAPONS,
   aimDirection,
   canHurtPlayer,
   dangerAt,
   type DangerLevel,
   type GameMap,
+  type Move,
   type Vec2,
+  type WeaponId,
 } from "@talesreach/shared";
 import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
@@ -31,6 +34,7 @@ export interface FighterView {
   faceY: number;
   statuses: string;
   downedUntil: number;
+  weapon: string;
 }
 export interface MobView {
   kind: string;
@@ -118,6 +122,11 @@ export class CombatView {
   private danger: DangerLevel | null = null;
   private reviveTarget: { sid: string; pid: string; name: string } | null = null;
   private lastPos: Vec2 | null = null;
+  /** Arrows and spells in flight (the server decides what they hit; we fly them). */
+  private readonly shots = new Map<number, { obj: Phaser.GameObjects.Container; tween: Phaser.Tweens.Tween; look: string; trail: number }>();
+  /** Weapon racks drawn for the current map. */
+  private racks: Phaser.GameObjects.GameObject[] = [];
+  private racksMap = "";
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -134,8 +143,17 @@ export class CombatView {
       this.floatText(m.id, "Back up!", "#9fe3c8");
       if (m.id === room.sessionId || m.by === room.sessionId) audio.play("confirm", { volume: 0.6 });
     });
+    room.onMessage("shot", (m: { id: number; by: string; x: number; y: number; dx: number; dy: number; speed: number; range: number; look: string }) => this.onShot(m));
+    room.onMessage("shotEnd", (m: { id: number; x: number; y: number; burst: number }) => this.onShotEnd(m));
+    room.onMessage("levelUp", (m: { id: string; name: string; level: number }) => this.onLevelUp(m));
+    room.onMessage("weapon", (m: { weapon: WeaponId; skill: string; level: number; xp: number; specials: { id: string; unlocked: boolean; readyAt: number }[] }) =>
+      this.ui.setWeapon(m, () => this.host.serverNow()),
+    );
     room.onMessage("rejected", (m: { reason: string }) => {
-      if (m.reason === "tired") {
+      if (m.reason === "locked" || m.reason === "cooldown") {
+        this.ui.specialRefused(m.reason);
+        this.lockUntil = 0;
+      } else if (m.reason === "tired") {
         this.ui.tired();
         this.lockUntil = 0;
       } else if (m.reason === "busy" || m.reason === "stunned") this.lockUntil = 0;
@@ -155,11 +173,24 @@ export class CombatView {
   attack(at?: Vec2) {
     const me = this.host.myPosition();
     if (!me || this.isDownedMe()) return;
-    const target = at ?? this.nearestTarget(me)?.pos;
+    const ranged = WEAPONS[this.myWeapon()].combo[0]!.kind === "projectile";
+    const target = at ?? this.nearestTarget(me, ranged ? 170 : AUTO_AIM_RANGE)?.pos;
     const aim = target ? aimDirection({ x: target.x - me.x, y: target.y - me.y }, this.facing) : this.facing;
     this.facing = aim;
     this.host.room.send("attack", { aim: { x: round2(aim.x), y: round2(aim.y) } });
     this.lockUntil = performance.now() + 260;
+  }
+
+  /** A weapon's special move (1 or 2), aimed like an attack. */
+  special(slot: 1 | 2) {
+    const me = this.host.myPosition();
+    if (!me || this.isDownedMe()) return;
+    const ranged = WEAPONS[this.myWeapon()].specials[slot - 1]!.kind === "projectile";
+    const target = this.nearestTarget(me, ranged ? 170 : AUTO_AIM_RANGE)?.pos;
+    const aim = target ? aimDirection({ x: target.x - me.x, y: target.y - me.y }, this.facing) : this.facing;
+    this.facing = aim;
+    this.host.room.send("special", { slot, aim: { x: round2(aim.x), y: round2(aim.y) } });
+    this.lockUntil = performance.now() + 300;
   }
 
   /** Roll: the way you're walking, else away from the nearest enemy, else backwards. */
@@ -201,8 +232,9 @@ export class CombatView {
     for (const m of this.mobs.values()) {
       if (m.state.map !== this.host.mapName() || m.action === "down") continue;
       if (Math.abs(p.x - m.state.x) <= 9 && p.y >= m.state.y - 22 && p.y <= m.state.y + 5) {
-        // Too far to reach: walk there first (the scene does that).
-        if (Math.hypot(m.state.x - me.x, m.state.y - me.y) > AUTO_AIM_RANGE) return false;
+        // Too far to reach: walk there first (the scene does that). Bows and staves shoot from afar.
+        const ranged = WEAPONS[this.myWeapon()].combo[0]!.kind === "projectile";
+        if (Math.hypot(m.state.x - me.x, m.state.y - me.y) > (ranged ? 170 : AUTO_AIM_RANGE)) return false;
         this.attack({ x: m.state.x, y: m.state.y - 4 });
         return true;
       }
@@ -215,7 +247,7 @@ export class CombatView {
     if (performance.now() < this.lockUntil) return true;
     const me = this.myState();
     if (!me) return false;
-    return /^(attack|dodge|downed|stunned|reviving)/.test(me.action);
+    return /^(attack|special|dodge|downed|stunned|reviving)/.test(me.action);
   }
 
   // ------------------------------------------------------------------ server updates
@@ -251,6 +283,7 @@ export class CombatView {
     const alive = new Set<string>();
     state.players.forEach((p, id) => {
       alive.add(id);
+      if (p.weapon) this.host.avatar(id)?.setWeapon(p.weapon);
       let fx = this.fx.get(id);
       if (!fx) {
         fx = { seq: p.actionSeq, action: "", stars: 0 };
@@ -284,6 +317,15 @@ export class CombatView {
       }
       this.lastPos = { ...me };
       this.updateDanger(me);
+    }
+    if (this.racksMap !== this.host.mapName()) this.drawRacks();
+    for (const s of this.shots.values()) {
+      s.trail -= deltaMs;
+      if (s.trail <= 0 && s.look !== "arrow") {
+        s.trail = 35;
+        const ember = this.scene.add.circle(s.obj.x, s.obj.y, s.look === "fireball" ? 2 : 1.3, 0xff8a2a, 0.7).setDepth(DEPTH_FX - 3);
+        this.scene.tweens.add({ targets: ember, alpha: 0, scale: 0.3, y: ember.y - 3, duration: 300, onComplete: () => ember.destroy() });
+      }
     }
     const now = this.host.serverNow();
     for (const a of this.mobs.values()) {
@@ -331,11 +373,18 @@ export class CombatView {
     }
     view.setLying(action === "downed");
     if (first) return;
-    if (action.startsWith("attack")) {
-      const step = Number(action.slice(6)) || 1;
-      view.face(face.x, 400);
-      view.lunge(face.x * (step === 3 ? 5 : 3), face.y * (step === 3 ? 4 : 2), step === 3 ? 140 : 90);
-      this.swingArc(view.feet.x, view.feet.y - 5, face, step);
+    if (action.startsWith("attack") || action.startsWith("special")) {
+      const move = moveFor(p.weapon, action);
+      if (!move) return;
+      view.face(face.x, move.windupMs + 300);
+      const big = move.damage >= 14;
+      if (move.kind === "melee") view.lunge(face.x * (big ? 5 : 3), face.y * (big ? 4 : 2), big ? 140 : 90);
+      view.swingWeapon(WEAPON_STYLE[move.id] ?? "punch", Math.max(120, move.windupMs + 80));
+      // Charging up a slow move: a glow gathers at the hand.
+      if (move.windupMs >= 400) this.charge(view, move);
+    } else if (action === "equip") {
+      this.sparkles(view.feet.x, view.feet.y - 6, 0xfff3c4, 6);
+      if (id === this.host.room.sessionId) audio.play("cloth", { volume: 0.5 });
     } else if (action === "dodge") {
       view.roll(face.x || (Math.random() < 0.5 ? -1 : 1), DODGE.durationMs);
       this.afterimages(view);
@@ -347,11 +396,128 @@ export class CombatView {
     }
   }
 
-  private onSwing(m: { id: string; step: number; landed: boolean }) {
-    if (m.landed) return; // the hit sound plays instead
+  /** A move resolved (the moment it hits): draw its arc or ring, and whoosh if it hit nothing. */
+  private onSwing(m: { id: string; step: number; move?: string; landed: boolean }) {
     const view = this.host.avatar(m.id);
-    if (!view) return;
-    audio.play("swing" as SfxName, { volume: m.step === 2 ? 0.6 : 0.45, detune: m.step === 2 ? -280 : m.step * 100 });
+    const p = this.playerState(m.id);
+    if (!view || !p) return;
+    const face = aimDirection({ x: p.faceX / 100, y: p.faceY / 100 });
+    const move = m.move ? findMove(m.move) : undefined;
+    if (move?.kind === "nova") this.novaRing(view.feet.x, view.feet.y, move);
+    else if (move?.kind === "melee" || !move) this.swingArc(view.feet.x, view.feet.y - 5, face, move ?? null, m.step);
+    if (move?.kind === "projectile") {
+      audio.play(move.type === "fire" ? "swing" : "swing", { volume: 0.4, detune: move.type === "fire" ? -900 : 700 });
+      return;
+    }
+    if (m.landed) return; // the hit sound plays instead
+    audio.play("swing", { volume: m.step === 2 ? 0.6 : 0.45, detune: m.step === 2 ? -280 : m.step * 100 });
+  }
+
+  private onShot(m: { id: number; by: string; x: number; y: number; dx: number; dy: number; speed: number; range: number; look: string }) {
+    const g = this.scene.add.graphics();
+    if (m.look === "arrow") {
+      g.lineStyle(1, 0x8a5a2c, 1).lineBetween(-5, 0, 2, 0);
+      g.fillStyle(0xdfe6ee, 1).fillTriangle(2, -1.3, 2, 1.3, 4.5, 0);
+      g.fillStyle(0xf3e6c8, 1).fillTriangle(-5, 0, -7, -1.5, -6, 0).fillTriangle(-5, 0, -7, 1.5, -6, 0);
+    } else {
+      const r = m.look === "fireball" ? 3.5 : 2.2;
+      g.fillStyle(0xff7a1a, 0.35).fillCircle(0, 0, r * 2);
+      g.fillStyle(0xffa63c, 1).fillCircle(0, 0, r);
+      g.fillStyle(0xfff3c4, 1).fillCircle(0, 0, r * 0.45);
+    }
+    const obj = this.scene.add.container(m.x, m.y - 6, [g]).setDepth(DEPTH_FX - 2).setRotation(Math.atan2(m.dy, m.dx));
+    if (m.look !== "arrow") this.scene.tweens.add({ targets: g, scale: 1.25, duration: 120, yoyo: true, repeat: -1 });
+    const tween = this.scene.tweens.add({
+      targets: obj,
+      x: m.x + m.dx * m.range,
+      y: m.y - 6 + m.dy * m.range,
+      duration: (m.range / m.speed) * 1000,
+      ease: "Linear",
+    });
+    this.shots.set(m.id, { obj, tween, look: m.look, trail: 0 });
+  }
+
+  private onShotEnd(m: { id: number; x: number; y: number; burst: number }) {
+    const s = this.shots.get(m.id);
+    if (!s) return;
+    this.shots.delete(m.id);
+    s.tween.stop();
+    s.obj.destroy();
+    const x = m.x;
+    const y = m.y - 6;
+    if (s.look === "arrow") {
+      this.spark(x, y, 0xd9c7a0, 4);
+      audio.play("thud", { volume: 0.3, detune: 500 });
+      return;
+    }
+    // Fire bursts: a flash of light, embers, and for a fireball a ring the size of the blast.
+    const flash = this.scene.add.circle(x, y, m.burst || 6, 0xffb85a, 0.5).setDepth(DEPTH_FX - 2).setBlendMode(Phaser.BlendModes.ADD);
+    this.scene.tweens.add({ targets: flash, alpha: 0, scale: 1.4, duration: 260, onComplete: () => flash.destroy() });
+    this.spark(x, y, 0xffa63c, m.burst ? 16 : 7);
+    if (m.burst) {
+      const ring = this.scene.add.circle(x, m.y, 4).setStrokeStyle(2, 0xff7a1a, 0.9).setDepth(DEPTH_TELE + 0.1);
+      this.scene.tweens.add({ targets: ring, radius: m.burst, alpha: 0, duration: 320, ease: "Quad.easeOut", onComplete: () => ring.destroy() });
+      this.scene.cameras.main.shake(120, 0.003);
+      audio.play("thunderFar", { volume: 0.35, detune: 600 });
+    } else audio.play("hitStraw", { volume: 0.3, detune: -400 });
+  }
+
+  private onLevelUp(m: { id: string; name: string; level: number }) {
+    this.floatText(m.id, `${m.name} ${m.level}!`, "#ffe3a3", 11);
+    const view = this.host.avatar(m.id);
+    if (view) this.sparkles(view.feet.x, view.feet.y - 8, 0xffe3a3, 14);
+    if (m.id === this.host.room.sessionId) audio.play("jingleQuest", { volume: 0.4 });
+  }
+
+  /** A slow move gathers power at the hand (bow drawn, fire gathering). */
+  private charge(view: CharacterView, move: Move) {
+    const colour = move.type === "fire" ? 0xffa63c : move.type === "frost" ? 0x9fd8ff : 0xfff3c4;
+    const glow = this.scene.add.circle(view.feet.x, view.feet.y - 8, 1, colour, 0.8).setDepth(DEPTH_FX - 2).setBlendMode(Phaser.BlendModes.ADD);
+    this.scene.tweens.add({ targets: glow, radius: 5, alpha: 0.2, duration: move.windupMs, ease: "Sine.easeIn", onComplete: () => glow.destroy() });
+  }
+
+  /** A ring all around you (whirlwind, leg sweep, frost nova). */
+  private novaRing(x: number, y: number, move: Move) {
+    const colour = move.type === "frost" ? 0x9fd8ff : 0xffffff;
+    const ring = this.scene.add.circle(x, y - 2, 4).setStrokeStyle(2, colour, 0.9).setDepth(DEPTH_TELE + 0.1);
+    this.scene.tweens.add({ targets: ring, radius: move.reach, alpha: 0, duration: 300, ease: "Quad.easeOut", onComplete: () => ring.destroy() });
+    if (move.type === "frost") {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const shard = this.scene.add.rectangle(x, y - 2, 1.5, 3, 0xdff2ff).setDepth(DEPTH_FX - 1).setRotation(a);
+        this.scene.tweens.add({ targets: shard, x: x + Math.cos(a) * move.reach, y: y - 2 + Math.sin(a) * move.reach * 0.7, alpha: 0, duration: 380, onComplete: () => shard.destroy() });
+      }
+      audio.play("parry", { volume: 0.35, detune: 1200 });
+    } else this.dustRing(x, y);
+  }
+
+  /** The weapon racks of this map (drawn in code: a frame holding a sword, shield, bow and staff). */
+  private drawRacks() {
+    for (const r of this.racks) r.destroy();
+    this.racks = [];
+    this.racksMap = this.host.mapName();
+    for (const pt of this.host.map().points) {
+      if (pt.type !== "weapon_rack") continue;
+      const g = this.scene.add.graphics().setDepth(pt.y + 4);
+      const x = pt.x;
+      const y = pt.y + 4;
+      g.fillStyle(0x000000, 0.25).fillEllipse(x, y + 1, 16, 4);
+      g.fillStyle(0x5a3b22, 1).fillRect(x - 7, y - 14, 1.5, 14).fillRect(x + 5.5, y - 14, 1.5, 14); // posts
+      g.fillStyle(0x7a5232, 1).fillRect(x - 7.5, y - 13, 15, 1.5).fillRect(x - 7.5, y - 5, 15, 1.5); // rails
+      g.fillStyle(0xdfe6ee, 1).fillRect(x - 4, y - 18, 1, 13); // sword
+      g.fillStyle(0xc9a24a, 1).fillRect(x - 5.5, y - 7, 4, 1);
+      g.lineStyle(1, 0x8a5a2c, 1).beginPath().arc(x + 4, y - 9, 6, Math.PI * 0.6, Math.PI * 1.4, false).strokePath(); // bow
+      g.fillStyle(0x6b4a2a, 1).fillRect(x + 0.5, y - 20, 1.2, 16); // staff
+      g.fillStyle(0xffb85a, 1).fillCircle(x + 1.1, y - 20.5, 1.5);
+      g.fillStyle(0x6e4a2c, 1).fillRoundedRect(x - 3, y - 4, 6, 5, 1.5); // shield leaning
+      g.lineStyle(0.8, 0xc9a24a, 1).strokeRoundedRect(x - 3, y - 4, 6, 5, 1.5);
+      this.racks.push(g);
+    }
+  }
+
+  private myWeapon(): WeaponId {
+    const w = this.myState()?.weapon;
+    return w && w in WEAPONS ? (w as WeaponId) : "unarmed";
   }
 
   private onHit(m: { id: string; mob: boolean; amount: number; type: string; status: string | null; guarded: boolean; by?: string }) {
@@ -517,13 +683,13 @@ export class CombatView {
   }
 
   /** The nearest thing you could hurt: mobs, and players only where both of you are in lawless land. */
-  private nearestTarget(me: Vec2): { pos: Vec2 } | null {
+  private nearestTarget(me: Vec2, range = AUTO_AIM_RANGE): { pos: Vec2 } | null {
     let best: { pos: Vec2; d: number } | null = null;
     const mapName = this.host.mapName();
     for (const a of this.mobs.values()) {
       if (a.state.map !== mapName || a.action === "down") continue;
       const d = Math.hypot(a.state.x - me.x, a.state.y - me.y);
-      if (d < AUTO_AIM_RANGE && (!best || d < best.d)) best = { pos: { x: a.state.x, y: a.state.y }, d };
+      if (d < range && (!best || d < best.d)) best = { pos: { x: a.state.x, y: a.state.y - 6 }, d };
     }
     const map = this.host.map();
     const myZone = dangerAt(map, me.x, me.y);
@@ -533,7 +699,7 @@ export class CombatView {
         if (id === this.host.room.sessionId || p.downedUntil > 0 || p.map !== mapName) return;
         if (!canHurtPlayer(myZone, dangerAt(map, p.x, p.y))) return;
         const d = Math.hypot(p.x - me.x, p.y - me.y);
-        if (d < AUTO_AIM_RANGE && (!best || d < best.d)) best = { pos: { x: p.x, y: p.y }, d };
+        if (d < range && (!best || d < best.d)) best = { pos: { x: p.x, y: p.y - 6 }, d };
       });
     }
     return best;
@@ -563,23 +729,31 @@ export class CombatView {
   }
 
   // ------------------------------------------------------------------ effects (all small, all tweened)
-  private swingArc(x: number, y: number, face: Vec2, step: number) {
+  private swingArc(x: number, y: number, face: Vec2, move: Move | null, step: number) {
     const g = this.scene.add.graphics().setDepth(DEPTH_FX - 2);
     const angle = Math.atan2(face.y, face.x);
-    const reach = step === 3 ? 22 : 16;
-    const half = ((step === 3 ? 150 : 90) / 2) * (Math.PI / 180);
-    const dir = step === 2 ? -1 : 1;
+    const reach = move ? Math.max(12, move.reach - 6) : 16;
+    const arcDeg = move ? Math.min(170, move.arc) : 90;
+    const half = (arcDeg / 2) * (Math.PI / 180);
+    const dir = step % 2 === 1 ? -1 : 1;
+    const thrust = move ? move.arc <= 60 : false;
+    const colour = move?.type === "slash" || move?.type === "pierce" ? 0xeaf2ff : 0xffffff;
+    const width = move && move.damage >= 14 ? 3 : 2;
     const state = { t: 0 };
     this.scene.tweens.add({
       targets: state,
       t: 1,
-      duration: step === 3 ? 220 : 150,
+      duration: thrust ? 120 : move && move.damage >= 14 ? 220 : 150,
       ease: "Quad.easeOut",
       onUpdate: () => {
         g.clear();
+        g.lineStyle(width, colour, 0.85 * (1 - state.t * 0.6));
+        if (thrust) {
+          g.lineBetween(x + face.x * 4, y + face.y * 4, x + face.x * reach * state.t, y + face.y * reach * state.t);
+          return;
+        }
         const a0 = angle - half * dir;
         const a1 = a0 + 2 * half * dir * state.t;
-        g.lineStyle(step === 3 ? 3 : 2, 0xffffff, 0.85 * (1 - state.t * 0.6));
         g.beginPath();
         g.arc(x, y, reach * (0.7 + 0.3 * state.t), Math.min(a0, a1), Math.max(a0, a1), false);
         g.strokePath();
@@ -682,6 +856,9 @@ export class CombatView {
   }
 
   destroy() {
+    for (const r of this.racks) r.destroy();
+    for (const sh of this.shots.values()) sh.obj.destroy();
+    this.shots.clear();
     for (const a of this.mobs.values()) {
       a.root.destroy();
       a.tele.destroy();
@@ -744,4 +921,28 @@ function drawScarecrow(scene: Phaser.Scene): Phaser.GameObjects.Graphics {
   g.fillStyle(0x3b2a1a, 1).fillRect(-1.6, -22, 1, 1).fillRect(0.8, -22, 1, 1); // stitched eyes
   g.fillStyle(0x6b4a2a, 1).fillRect(-5.5, -24, 11, 1.5).fillRect(-3, -27.5, 6, 3.8); // hat
   return g;
+}
+
+/** How each move swings the weapon in hand. */
+const WEAPON_STYLE: Record<string, Parameters<CharacterView["swingWeapon"]>[0]> = {
+  jab: "punch", cross: "punch", haymaker: "punch", sweep: "spin", ironfist: "punch",
+  slash1: "slash", slash2: "backslash", thrust: "thrust", bash: "bash", whirlwind: "spin",
+  shot: "shoot", powershot: "shoot", volley: "shoot",
+  firebolt: "cast", frostnova: "cast", fireball: "cast",
+};
+
+function findMove(id: string): Move | undefined {
+  for (const w of Object.values(WEAPONS)) {
+    const m = [...w.combo, ...w.specials].find((x) => x.id === id);
+    if (m) return m;
+  }
+  return undefined;
+}
+
+/** The move behind a player's action ("attack2", "special1") with their weapon. */
+function moveFor(weapon: string, action: string): Move | undefined {
+  const w = WEAPONS[(weapon in WEAPONS ? weapon : "unarmed") as WeaponId];
+  if (action.startsWith("special")) return w.specials[(Number(action.slice(7)) || 1) - 1];
+  const step = (Number(action.slice(6)) || 1) - 1;
+  return w.combo[step % w.combo.length];
 }
