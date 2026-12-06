@@ -327,7 +327,7 @@ export class WorldScene extends Phaser.Scene {
       const other = this.playerAt(p.x, p.y);
       if (other && this.social) {
         const id = [...this.avatars].find(([, a]) => a === other)?.[0];
-        const st = id ? this.room?.state.players.get(id) : undefined;
+        const st = id ? this.room?.state.players?.get(id) : undefined;
         this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0, guildTag: st.guildTag ?? "" } : undefined);
       }
       else if (this.dishes?.tapAt(p)) return;
@@ -593,7 +593,7 @@ export class WorldScene extends Phaser.Scene {
         this.guildPanel = new GuildPanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
           coins: () => this.hud?.wallet.coins ?? 0,
-          isMe: (pid) => this.room?.state.players.get(this.room.sessionId)?.pid === pid,
+          isMe: (pid) => this.room?.state.players?.get(this.room.sessionId)?.pid === pid,
         });
         room.onMessage("guildCheer", (m: { id: string }) => this.guildCheer(m.id));
         // Houses (task 3.6b).
@@ -607,7 +607,7 @@ export class WorldScene extends Phaser.Scene {
           },
         });
         // Table service at the inns (owner request).
-        const myPid = () => this.room?.state.players.get(this.room.sessionId)?.pid ?? "";
+        const myPid = () => this.room?.state.players?.get(this.room.sessionId)?.pid ?? "";
         this.dishes = new DishesView(this, {
           room,
           mapName: () => this.world?.name ?? "",
@@ -621,10 +621,10 @@ export class WorldScene extends Phaser.Scene {
           toast: (text) => combatUi.toast(text),
           coins: () => this.hud?.wallet.coins ?? 0,
           mapName: () => this.world?.name ?? "",
-          sittingOnChair: () => this.room?.state.players.get(this.room.sessionId)?.action === "sitting",
+          sittingOnChair: () => this.room?.state.players?.get(this.room.sessionId)?.action === "sitting",
           waiterName: () => {
             const menu = TABLE_MENUS[this.world?.name ?? ""];
-            return (menu && this.room?.state.npcs.get(menu.waiter)?.name) || "The server";
+            return (menu && this.room?.state.npcs?.get(menu.waiter)?.name) || "The server";
           },
         });
         room.onMessage("houseBought", (m: { id: string; plot: number }) => this.houseBought(m.id, m.plot));
@@ -671,13 +671,13 @@ export class WorldScene extends Phaser.Scene {
           avatar: (id) => this.avatars.get(id)?.view,
           markers: () => quests.markers(),
         });
-        const myName = () => this.room?.state.players.get(this.room.sessionId)?.name ?? "";
+        const myName = () => this.room?.state.players?.get(this.room.sessionId)?.name ?? "";
         // The mini-map (owner request).
         this.minimap = new Minimap(uiRoot, {
           mapName: () => this.world?.name ?? "",
           me: () => {
             const pos = this.predictor?.position;
-            const st = this.room?.state.players.get(this.room.sessionId);
+            const st = this.room?.state.players?.get(this.room.sessionId);
             const face = this.combat?.facingDirection() ?? { x: (st?.faceX ?? 0) / 100, y: (st?.faceY ?? 100) / 100 };
             return pos ? { x: pos.x, y: pos.y, faceX: face.x, faceY: face.y } : undefined;
           },
@@ -686,7 +686,7 @@ export class WorldScene extends Phaser.Scene {
           players: () => {
             const out: { x: number; y: number; party: boolean }[] = [];
             const here = this.world?.name;
-            this.room?.state.players.forEach((p: { map: string; x: number; y: number; pid: string }, id: string) => {
+            this.room?.state.players?.forEach((p: { map: string; x: number; y: number; pid: string }, id: string) => {
               if (id !== this.room?.sessionId && p.map === here) out.push({ x: p.x, y: p.y, party: this.social?.inParty(p.pid) ?? false });
             });
             return out;
@@ -695,7 +695,7 @@ export class WorldScene extends Phaser.Scene {
             const { offers, ready } = quests.markers();
             const out: { x: number; y: number; name: string; mark: "" | "!" | "?" }[] = [];
             const here = this.world?.name;
-            this.room?.state.npcs.forEach((n: { map: string; x: number; y: number; name: string }, id: string) => {
+            this.room?.state.npcs?.forEach((n: { map: string; x: number; y: number; name: string }, id: string) => {
               if (n.map === here) out.push({ x: n.x, y: n.y, name: n.name, mark: ready.includes(id) ? "?" : offers.includes(id) ? "!" : "" });
             });
             return out;
@@ -914,7 +914,21 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  override update(_time: number, deltaMs: number) {
+  /** One frame. A bug in any one piece must never stop the whole game drawing (black screen). */
+  override update(time: number, deltaMs: number) {
+    try {
+      this.frame(time, deltaMs);
+    } catch (e) {
+      if (!this.frameErrorShown) {
+        this.frameErrorShown = true;
+        console.error("Frame error (the game keeps running):", e);
+      }
+    }
+  }
+
+  private frameErrorShown = false;
+
+  private frame(_time: number, deltaMs: number) {
     const room = this.room;
     if (!room) return;
     this.streamTimer -= deltaMs;
