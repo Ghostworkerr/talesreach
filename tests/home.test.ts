@@ -141,6 +141,8 @@ describe("a home through the server (task 3.6c)", () => {
     await wait(3500);
     expect(owner.me().map).toBe("house");
     expect(owner.wr.housing.atHome(owner.room.sessionId)).toBe(3);
+    // The "you're home" note comes with the next once-a-second update (slower when every test runs at once).
+    for (let i = 0; i < 30 && owner.got("atHome").at(-1)?.home !== true; i++) await wait(100);
     expect(owner.got("atHome").at(-1)).toEqual({ home: true });
     // Straight away again: it needs a rest.
     owner.room.send("useItem", { id: (await owner.find("homeward_charm")).id });

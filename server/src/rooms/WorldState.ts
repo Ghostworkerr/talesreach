@@ -38,6 +38,8 @@ export class PlayerState extends Schema {
   /** The weapon in hand (everyone sees it): unarmed, sword, bow, staff. */
   @type("string") weapon = "unarmed";
   /** Title earned from a skill milestone, shown above the name (e.g. "Journeyman Archer"). */
+  /** Character level: every skill level earned past the first (shown by the name, owner request). */
+  @type("uint16") level = 1;
   @type("string") title = "";
   /** Public Fame and Infamy (task 3.3): everyone can see how known you are. */
   @type("uint16") fame = 0;

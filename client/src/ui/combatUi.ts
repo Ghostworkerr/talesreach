@@ -3,7 +3,7 @@ import { audio } from "../audio";
 
 export interface CombatActions {
   attack(): void;
-  special(slot: 1 | 2): void;
+  special(slot: 1 | 2 | 3): void;
   dodge(): void;
   guard(on: boolean): void;
   revive(): void;
@@ -65,7 +65,7 @@ export class CombatUi {
     const attack = button("cbtn attack", "⚔️", "Attack (J)");
     const dodge = button("cbtn dodge", "💨", "Roll (Space)");
     this.guardBtn = button("cbtn guard", "🛡️", "Guard (hold Shift)");
-    for (const slot of [1, 2] as const) {
+    for (const slot of [1, 2, 3] as const) {
       const b = button(`cbtn special s${slot}`, "", `Special move ${slot} (${slot})`);
       b.innerHTML = `<span class="icon"></span><span class="cd"></span><span class="lock">🔒</span>`;
       press(b, () => {
@@ -105,8 +105,8 @@ export class CombatUi {
         this.act.attack();
       } else if (e.key === "Shift" || e.key === "k" || e.key === "K") this.act.guard(true);
       else if ((e.key === "r" || e.key === "R") && !this.reviveBtn.hidden) this.act.revive();
-      else if (e.key === "1" || e.key === "2") {
-        const slot = Number(e.key) as 1 | 2;
+      else if (e.key === "1" || e.key === "2" || e.key === "3") {
+        const slot = Number(e.key) as 1 | 2 | 3;
         this.pop(this.specialBtns[slot - 1]!);
         this.useSpecial(slot);
       }
@@ -154,7 +154,7 @@ export class CombatUi {
     b?.animate([{ transform: "translateX(0)" }, { transform: "translateX(-4px)" }, { transform: "translateX(4px)" }, { transform: "translateX(0)" }], { duration: 240 });
   }
 
-  private useSpecial(slot: 1 | 2) {
+  private useSpecial(slot: 1 | 2 | 3) {
     const s = this.weaponInfo?.specials[slot - 1];
     if (s && !s.unlocked) {
       this.specialRefused("locked");

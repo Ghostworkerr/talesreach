@@ -151,6 +151,9 @@ export interface AccountStore {
   law(accountId: string): Promise<string>;
   /** Waystones found (ids). */
   waystones(accountId: string): Promise<string[]>;
+  /** Where you logged out (JSON, "" = never): you come back there. */
+  lastPlace(accountId: string): Promise<string>;
+  saveLastPlace(accountId: string, place: string): Promise<void>;
   /** Remember a newly found waystone; returns the full list. */
   addWaystone(accountId: string, id: string): Promise<string[]>;
   saveLaw(accountId: string, json: string): Promise<void>;
@@ -785,6 +788,15 @@ export class SqlAccountStore implements AccountStore {
     return a?.law ?? "";
   }
 
+  async lastPlace(accountId: string): Promise<string> {
+    const [a] = await this.db.select({ p: accounts.lastPlace }).from(accounts).where(eq(accounts.id, accountId));
+    return a?.p ?? "";
+  }
+
+  async saveLastPlace(accountId: string, place: string) {
+    await this.db.update(accounts).set({ lastPlace: place.slice(0, 200) }).where(eq(accounts.id, accountId));
+  }
+
   async waystones(accountId: string): Promise<string[]> {
     const [a] = await this.db.select({ w: accounts.waystones }).from(accounts).where(eq(accounts.id, accountId));
     return a?.w ? a.w.split(",") : [];
@@ -1236,7 +1248,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -1661,6 +1673,15 @@ export class MemoryAccountStore implements AccountStore {
   async saveLaw(accountId: string, json: string) {
     const a = this.accounts.get(accountId);
     if (a) a.law = json;
+  }
+
+  async lastPlace(accountId: string) {
+    return this.accounts.get(accountId)?.lastPlace ?? "";
+  }
+
+  async saveLastPlace(accountId: string, place: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.lastPlace = place.slice(0, 200);
   }
 
   async waystones(accountId: string) {

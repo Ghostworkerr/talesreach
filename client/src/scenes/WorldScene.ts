@@ -71,7 +71,7 @@ import { FurnitureView } from "../furnitureView";
 import { HomeUi } from "../ui/buildPanel";
 import { DishesView } from "../dishView";
 import { TargetLock, type LockInfo, type LockKind } from "../targetLock";
-import { FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
+import { levelBand, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -81,6 +81,8 @@ interface PlayerView extends Appearance {
   wanted?: number;
   /** Guild tag (task 3.5). */
   guildTag?: string;
+  /** Character level (sum of skill levels earned). */
+  level?: number;
   fame?: number;
   infamy?: number;
   pid: string;
@@ -135,6 +137,8 @@ interface Avatar {
   /** Wanted stars shown with the name (task 3.4). */
   wanted: number;
   guildTag: string;
+  /** Character level shown by the name (0 = not drawn yet). */
+  level: number;
   label: Phaser.GameObjects.Text;
   interp: Interpolator;
 }
@@ -354,7 +358,8 @@ export class WorldScene extends Phaser.Scene {
   private npcAt(x: number, y: number): string | undefined {
     for (const [id, a] of this.npcs) {
       const f = a.view.feet;
-      if (Math.abs(x - f.x) <= 9 && y >= f.y - 16 && y <= f.y + 5) return id;
+      // Generous: their head and name count too (villagers walk about).
+      if (Math.abs(x - f.x) <= 11 && y >= f.y - 26 && y <= f.y + 6) return id;
     }
     return undefined;
   }
@@ -920,15 +925,22 @@ export class WorldScene extends Phaser.Scene {
       } else {
         a.interp.add(now, { x: p.x, y: p.y });
       }
-      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag) {
+      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag || (p.level ?? 1) !== a.level) {
         const newlyWanted = (p.wanted ?? 0) > a.wanted;
+        const levelled = a.level > 0 && (p.level ?? 1) > a.level;
+        const newBand = levelled && levelBand(p.level ?? 1) !== levelBand(a.level);
         a.title = p.title ?? "";
         a.wanted = p.wanted ?? 0;
         a.guildTag = p.guildTag ?? "";
-        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag));
-        // Criminals' names glow red; a fresh star makes the name jump.
-        a.label.setColor(a.wanted > 0 ? "#ff8a7a" : "#f3e6c8");
-        if (newlyWanted) this.tweens.add({ targets: a.label, scale: { from: 1.35, to: 1 }, duration: 400, ease: "Back.easeOut" });
+        a.level = p.level ?? 1;
+        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag, a.level));
+        // Criminals' names glow red; otherwise the higher your level, the brighter your name.
+        const band = levelBand(a.level);
+        a.label.setColor(a.wanted > 0 ? "#ff8a7a" : band.from > 1 ? band.colour : "#f3e6c8");
+        if (band.glow && !a.wanted) a.label.setShadow(0, 0, band.glow, 6, true, true);
+        else a.label.setShadow(0, 0, "#000000", 0, false, false);
+        if (newlyWanted || newBand) this.tweens.add({ targets: a.label, scale: { from: newBand ? 1.6 : 1.35, to: 1 }, duration: newBand ? 700 : 400, ease: "Back.easeOut" });
+        else if (levelled) this.tweens.add({ targets: a.label, scale: { from: 1.15, to: 1 }, duration: 260, ease: "Quad.easeOut" });
       }
       const look = dollKey(p);
       if (look !== a.look) {
@@ -1541,13 +1553,13 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.labels)
       .setResolution(WORLD_ZOOM);
-    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", label, interp: new Interpolator(100) };
+    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", level: 0, label, interp: new Interpolator(100) };
   }
 }
 
 /** A player's name label: their title (if any) above the name. */
-function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = ""): string {
-  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}${guildTag ? `[${guildTag}] ` : ""}${isMe ? `${name} (you)` : name}`;
+function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = "", level = 1): string {
+  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}Lv ${level} ${guildTag ? `[${guildTag}] ` : ""}${isMe ? `${name} (you)` : name}`;
   return title ? `« ${title} »
 ${n}` : n;
 }
@@ -1586,7 +1598,7 @@ function showHowToPlay(root: HTMLElement) {
       <li>${touch ? "<b>Walk:</b> drag your thumb on the left side, or tap where you want to go." : "<b>Walk:</b> WASD or arrow keys, or click where you want to go."}</li>
       <li><b>Talk:</b> walk up to someone and press the button that appears${touch ? "" : " (or E)"}.</li>
       <li>${touch ? "<b>Fight:</b> ⚔️ attacks the nearest foe, 💨 rolls away, hold 🛡️ to guard. Guard just before a hit lands to parry!" : "<b>Fight:</b> J or click a foe to attack, Space to roll, hold Shift or the right mouse button to guard. Guard just before a hit lands to parry!"}</li>
-      <li><b>Weapons:</b> borrow a sword, bow or fire staff from the rack in the training yard east of the inn. Use it to unlock its special moves${touch ? "" : " (keys 1 and 2)"}.</li>
+      <li><b>Weapons:</b> borrow a sword, bow or fire staff from the rack in the training yard east of the inn. Use it to unlock its three special moves${touch ? "" : " (keys 1, 2 and 3)"}. Tap anyone to lock on${touch ? "" : " (Tab picks the next foe, Esc lets go)"}.</li>
       <li><b>Chat:</b> 💬 ${touch ? "button" : "button or Enter"}. Tap a player to invite, mute, block or report.</li>
       <li><b>Rest:</b> rent a room from Marta the innkeeper to wake up in your own bed.</li>
     </ul>

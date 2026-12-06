@@ -117,9 +117,40 @@ export function milestoneCrossed(before: number, after: number): number {
   return -1;
 }
 
-/** Skill beats gear: each level of the weapon's skill adds 0.5% damage (level 100: +49.5%). */
+/** Skill beats gear: each level of the weapon's skill adds 1% damage (level 100 hits about twice as hard as level 1). */
 export function skillDamageBonus(level: number): number {
-  return 1 + (Math.max(1, Math.min(SKILL_MAX, level)) - 1) * 0.005;
+  return 1 + (Math.max(1, Math.min(SKILL_MAX, level)) - 1) * 0.01;
+}
+
+/**
+ * How a skill looks in a fight (owner request: levels you can see). 0 below 25, then
+ * Apprentice 1, Journeyman 2, Expert 3, Master 4: bigger flashes, sparks and finishers.
+ */
+export function skillTier(level: number): 0 | 1 | 2 | 3 | 4 {
+  return level >= 100 ? 4 : level >= 75 ? 3 : level >= 50 ? 2 : level >= 25 ? 1 : 0;
+}
+
+/**
+ * Your character level, shown by your name: every skill level you've earned past the first
+ * (a new character is Lv 1).
+ */
+export function characterLevel(xp: Partial<Record<SkillId, number>>): number {
+  let lv = 1;
+  for (const id of SKILLS) lv += levelFromXp(xp[id] ?? 0) - 1;
+  return lv;
+}
+
+/** Name colours by character level: the higher you climb, the brighter your name. */
+export const LEVEL_BANDS = [
+  { from: 1000, colour: "#ff9d4d", glow: "#ffd34d", name: "Legend" },
+  { from: 600, colour: "#ffd34d", glow: "#ffae00", name: "Hero" },
+  { from: 300, colour: "#d59bff", glow: "#9a4dff", name: "Veteran" },
+  { from: 150, colour: "#8fd0ff", glow: "#2f8fff", name: "Seasoned" },
+  { from: 50, colour: "#a6f08a", glow: "", name: "Adventurer" },
+  { from: 1, colour: "#ffffff", glow: "", name: "" },
+] as const;
+export function levelBand(level: number) {
+  return LEVEL_BANDS.find((b) => level >= b.from) ?? LEVEL_BANDS[LEVEL_BANDS.length - 1]!;
 }
 
 const SkillIdSchema = z.enum(SKILLS as [SkillId, ...SkillId[]]);

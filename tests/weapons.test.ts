@@ -38,12 +38,13 @@ describe("skills and weapons (shared rules)", () => {
     expect(skillTotal({ swords: xpForLevel(30), bows: xpForLevel(11) })).toBe(29 + 10);
   });
 
-  it("every weapon has a combo, two specials unlocked by its skill, and sensible numbers", () => {
+  it("every weapon has a combo, three specials unlocked by its skill, and sensible numbers", () => {
     for (const id of WEAPON_IDS) {
       const w = WEAPONS[id];
       expect(w.combo.length).toBeGreaterThan(0);
-      expect(w.specials).toHaveLength(2);
+      expect(w.specials).toHaveLength(3);
       expect(w.specials[0].unlockLevel!).toBeLessThan(w.specials[1].unlockLevel!);
+      expect(w.specials[1].unlockLevel!).toBeLessThan(w.specials[2].unlockLevel!);
       for (const m of [...w.combo, ...w.specials]) {
         expect(m.stamina).toBeGreaterThan(0);
         expect(m.windupMs).toBeGreaterThan(0);
@@ -60,7 +61,7 @@ describe("skills and weapons (shared rules)", () => {
       ["equip", { weapon: "dragonslayer" }],
       ["equip", { weapon: "sword", damage: 99 }],
       ["equip", {}],
-      ["special", { slot: 3, aim: { x: 1, y: 0 } }],
+      ["special", { slot: 4, aim: { x: 1, y: 0 } }],
       ["special", { slot: 0, aim: { x: 1, y: 0 } }],
       ["special", { slot: "1", aim: { x: 1, y: 0 } }],
       ["special", { slot: 1, aim: { x: 9, y: 0 } }],

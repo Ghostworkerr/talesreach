@@ -34,7 +34,7 @@ describe("skill rules (shared)", () => {
 
   it("skill beats gear: higher skill hits harder", () => {
     expect(skillDamageBonus(1)).toBe(1);
-    expect(skillDamageBonus(100)).toBeCloseTo(1.495);
+    expect(skillDamageBonus(100)).toBeCloseTo(1.99); // owner request: level 100 hits about twice as hard
     expect(skillDamageBonus(50)).toBeGreaterThan(skillDamageBonus(10));
   });
 

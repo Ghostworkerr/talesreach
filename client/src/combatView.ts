@@ -21,6 +21,32 @@ import type { CombatUi } from "./ui/combatUi";
 import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook, drawWorkbench, drawLoom, drawAlchemy, drawBrewery, drawJail, drawMillWheel, drawAltarGlow, drawDoorSign } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
+interface HitMessage {
+  id: string;
+  mob: boolean;
+  amount: number;
+  type: string;
+  status: string | null;
+  guarded: boolean;
+  by?: string;
+  /** The striker's skill tier (0–4), a special move, and whether this blow finished them. */
+  tier?: number;
+  heavy?: boolean;
+  kill?: boolean;
+}
+interface ShotMessage {
+  id: number;
+  by: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  speed: number;
+  range: number;
+  look: string;
+  tier?: number;
+}
+
 export interface FighterView {
   pid: string;
   name: string;
@@ -112,6 +138,9 @@ const STATUS_TEXT: Record<string, string> = {
 /** Auto-aim picks the nearest target this close. */
 const AUTO_AIM_RANGE = 60;
 const DEPTH_FX = 190_000;
+/** Skill tiers (owner request: levels you can see): Apprentice green, Journeyman blue, Expert violet, Master gold. */
+const TIER_COLOUR = [0xffffff, 0x9fe39a, 0x6fb8ff, 0xc77dff, 0xffd34d];
+const TIER_NAME = ["", "Apprentice", "Journeyman", "Expert", "Master"];
 const DEPTH_TELE = 2.4;
 
 /**
@@ -151,7 +180,9 @@ export class CombatView {
   private reviveTarget: { sid: string; pid: string; name: string } | null = null;
   private lastPos: Vec2 | null = null;
   /** Arrows and spells in flight (the server decides what they hit; we fly them). */
-  private readonly shots = new Map<number, { obj: Phaser.GameObjects.Container; tween: Phaser.Tweens.Tween; look: string; trail: number }>();
+  private readonly shots = new Map<number, { obj: Phaser.GameObjects.Container; tween: Phaser.Tweens.Tween; look: string; trail: number; tier: number; glint: number }>();
+  /** A hit-stop is running (impact frames don't stack). */
+  private stopping = false;
   /** Weapon racks drawn for the current map. */
   private racks: { destroy(): void }[] = [];
   private racksMap = "";
@@ -162,8 +193,8 @@ export class CombatView {
     private readonly ui: CombatUi,
   ) {
     const room = host.room;
-    room.onMessage("swing", (m: { id: string; step: number; landed: boolean }) => this.onSwing(m));
-    room.onMessage("hit", (m: { id: string; mob: boolean; amount: number; type: string; status: string | null; guarded: boolean; by?: string }) => this.onHit(m));
+    room.onMessage("swing", (m: { id: string; step: number; landed: boolean; tier?: number }) => this.onSwing(m));
+    room.onMessage("hit", (m: HitMessage) => this.onHit(m));
     room.onMessage("dodged", (m: { id: string }) => this.floatText(m.id, "Dodged!", "#cfe0ff"));
     room.onMessage("parry", (m: { id: string; by?: string }) => this.onParry(m));
     room.onMessage("downed", (m: { id: string }) => this.onDowned(m.id));
@@ -171,7 +202,7 @@ export class CombatView {
       this.floatText(m.id, "Back up!", "#9fe3c8");
       if (m.id === room.sessionId || m.by === room.sessionId) audio.play("confirm", { volume: 0.6 });
     });
-    room.onMessage("shot", (m: { id: number; by: string; x: number; y: number; dx: number; dy: number; speed: number; range: number; look: string }) => this.onShot(m));
+    room.onMessage("shot", (m: ShotMessage) => this.onShot(m));
     room.onMessage("shotEnd", (m: { id: number; x: number; y: number; burst: number }) => this.onShotEnd(m));
     room.onMessage("levelUp", (m: { id: string; name: string; level: number }) => this.onLevelUp(m));
     // Monsters (task 2.6).
@@ -269,7 +300,7 @@ export class CombatView {
   }
 
   /** A weapon's special move (1 or 2), aimed like an attack. */
-  special(slot: 1 | 2) {
+  special(slot: 1 | 2 | 3) {
     const me = this.host.myPosition();
     if (!me || this.isDownedMe()) return;
     const ranged = WEAPONS[this.myWeapon()].specials[slot - 1]!.kind === "projectile";
@@ -457,6 +488,15 @@ export class CombatView {
         const ember = this.scene.add.circle(s.obj.x, s.obj.y, s.look === "fireball" ? 2 : 1.3, s.look === "wisp" ? 0xbfefff : 0xff8a2a, 0.7).setDepth(DEPTH_FX - 3);
         this.scene.tweens.add({ targets: ember, alpha: 0, scale: 0.3, y: ember.y - 3, duration: 300, onComplete: () => ember.destroy() });
       }
+      // Skilled shots leave a sparkling trail in their tier's colour.
+      if (s.tier > 0) {
+        s.glint -= deltaMs;
+        if (s.glint <= 0) {
+          s.glint = 70 - s.tier * 10;
+          const g = this.scene.add.rectangle(s.obj.x + (Math.random() - 0.5) * 3, s.obj.y + (Math.random() - 0.5) * 3, 1.5, 1.5, TIER_COLOUR[s.tier]!).setDepth(DEPTH_FX - 3);
+          this.scene.tweens.add({ targets: g, alpha: 0, y: g.y + 2, duration: 260 + s.tier * 60, onComplete: () => g.destroy() });
+        }
+      }
     }
     const now = this.host.serverNow();
     // Only the nearest monster shows its name (a swarm would bury you in labels).
@@ -545,12 +585,13 @@ export class CombatView {
   }
 
   /** A move resolved (the moment it hits): draw its arc or ring, and whoosh if it hit nothing. */
-  private onSwing(m: { id: string; step: number; move?: string; landed: boolean }) {
+  private onSwing(m: { id: string; step: number; move?: string; landed: boolean; tier?: number }) {
     const view = this.host.avatar(m.id);
     const p = this.playerState(m.id);
     if (!view || !p) return;
     const face = aimDirection({ x: p.faceX / 100, y: p.faceY / 100 });
     const move = m.move ? findMove(m.move) : undefined;
+    if (m.tier) this.tierAura(view.feet.x, view.feet.y, m.tier, !!move?.cooldownMs);
     if (move?.kind === "nova") this.novaRing(view.feet.x, view.feet.y, move);
     else if (move?.kind === "melee" || !move) this.swingArc(view.feet.x, view.feet.y - 5, face, move ?? null, m.step);
     if (move?.kind === "projectile") {
@@ -561,7 +602,7 @@ export class CombatView {
     audio.play("swing", { volume: m.step === 2 ? 0.6 : 0.45, detune: m.step === 2 ? -280 : m.step * 100 });
   }
 
-  private onShot(m: { id: number; by: string; x: number; y: number; dx: number; dy: number; speed: number; range: number; look: string }) {
+  private onShot(m: ShotMessage) {
     const g = this.scene.add.graphics();
     if (m.look === "spear") {
       g.lineStyle(1, 0x8a6a42, 1).lineBetween(-9, 0, 4, 0);
@@ -582,7 +623,10 @@ export class CombatView {
       g.fillStyle(0xffa63c, 1).fillCircle(0, 0, r);
       g.fillStyle(0xfff3c4, 1).fillCircle(0, 0, r * 0.45);
     }
-    const obj = this.scene.add.container(m.x, m.y - 6, [g]).setDepth(DEPTH_FX - 2).setRotation(Math.atan2(m.dy, m.dx));
+    const tier = m.tier ?? 0;
+    // Higher skill: bigger, brighter shots with a coloured halo.
+    if (tier > 0) g.fillStyle(TIER_COLOUR[tier]!, 0.22 + tier * 0.05).fillCircle(0, 0, 3 + tier * 1.2);
+    const obj = this.scene.add.container(m.x, m.y - 6, [g]).setDepth(DEPTH_FX - 2).setRotation(Math.atan2(m.dy, m.dx)).setScale(1 + tier * 0.15);
     if (m.look === "dagger") this.scene.tweens.add({ targets: g, angle: 360, duration: 220, repeat: -1 });
     else if (m.look !== "arrow" && m.look !== "spear") this.scene.tweens.add({ targets: g, scale: 1.25, duration: 120, yoyo: true, repeat: -1 });
     if (this.mobs.has(m.by)) audio.play("swing", { volume: 0.35, detune: 400 });
@@ -593,7 +637,7 @@ export class CombatView {
       duration: (m.range / m.speed) * 1000,
       ease: "Linear",
     });
-    this.shots.set(m.id, { obj, tween, look: m.look, trail: 0 });
+    this.shots.set(m.id, { obj, tween, look: m.look, trail: 0, tier, glint: 0 });
   }
 
   private onShotEnd(m: { id: number; x: number; y: number; burst: number }) {
@@ -713,9 +757,10 @@ export class CombatView {
     return w && w in WEAPONS ? (w as WeaponId) : "unarmed";
   }
 
-  private onHit(m: { id: string; mob: boolean; amount: number; type: string; status: string | null; guarded: boolean; by?: string }) {
+  private onHit(m: HitMessage) {
     const pos = this.positionOf(m.id, m.mob);
     if (!pos) return;
+    this.impact(m, pos);
     const from = m.by ? this.positionOf(m.by, this.mobs.has(m.by)) : null;
     const colour = TYPE_COLOUR[m.type] ?? "#ffffff";
     const meHurt = m.id === this.host.room.sessionId;
@@ -1249,6 +1294,163 @@ export class CombatView {
       .setAlpha(0);
     this.scene.tweens.add({ targets: t, alpha: 1, y: pos.y - 32, duration: 160, ease: "Quad.easeOut" });
     this.scene.tweens.add({ targets: t, alpha: 0, y: pos.y - 42, delay: 800, duration: 500, onComplete: () => t.destroy() });
+  }
+
+  /**
+   * Impact frames (owner request): big hits, specials and finishing blows freeze the action for a
+   * blink, flash a star where they land and throw sparks in the striker's tier colour. Only the
+   * striker and the one struck get the freeze and the shake; everyone nearby sees the flash.
+   */
+  private impact(m: HitMessage, pos: Vec2) {
+    const me = this.host.room.sessionId;
+    const mine = m.by === me;
+    const involved = mine || m.id === me;
+    const tier = m.tier ?? 0;
+    const big = !!m.heavy || !!m.kill || m.amount >= 18;
+    const y = pos.y - 10;
+    if (big || tier >= 2) this.impactStar(pos.x, y, tier, big ? 1 : 0.7);
+    if (tier > 0) this.spark(pos.x, y, TIER_COLOUR[tier]!, 2 + tier * 2);
+    if (involved && (big || tier >= 3)) {
+      this.hitStop(m.kill ? 120 + tier * 15 : m.heavy ? 70 + tier * 10 : 45);
+      if (mine) this.scene.cameras.main.shake(m.kill ? 180 : 110, 0.0025 + tier * 0.001 + (m.kill ? 0.003 : 0));
+    }
+    if (m.kill && !m.guarded) this.finisher(pos, m.type, tier, mine);
+  }
+
+  /** Slow every animation to a crawl for a moment (the "weight" of a heavy blow). */
+  private hitStop(ms: number) {
+    if (this.stopping) return;
+    this.stopping = true;
+    const tw = this.scene.tweens;
+    tw.timeScale = 0.08;
+    window.setTimeout(() => {
+      tw.timeScale = 1;
+      this.stopping = false;
+    }, ms);
+  }
+
+  /** A sharp white star where the blow lands, edged in the tier colour. */
+  private impactStar(x: number, y: number, tier: number, size: number) {
+    const g = this.scene.add.graphics().setPosition(x, y).setDepth(DEPTH_FX + 1);
+    const r = (6 + tier * 2) * size;
+    const edge = TIER_COLOUR[tier]!;
+    for (const [len, col, w] of [[r, edge, 3], [r * 0.8, 0xffffff, 1.5]] as const) {
+      g.lineStyle(w, col, 1);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI + Math.PI / 8;
+        g.lineBetween(-Math.cos(a) * len, -Math.sin(a) * len * 0.8, Math.cos(a) * len, Math.sin(a) * len * 0.8);
+      }
+    }
+    g.fillStyle(0xffffff, 1).fillCircle(0, 0, 2 + tier * 0.5);
+    g.setScale(0.3);
+    this.scene.tweens.add({ targets: g, scale: 1, alpha: { from: 1, to: 0 }, angle: 20, duration: 220, ease: "Quad.easeOut", onComplete: () => g.destroy() });
+  }
+
+  /** A swing or cast by someone skilled: a ring of light in their tier colour (specials glow bigger). */
+  private tierAura(x: number, y: number, tier: number, special: boolean) {
+    const col = TIER_COLOUR[tier]!;
+    const ring = this.scene.add.ellipse(x, y, 10, 5).setStrokeStyle(1 + (tier >= 3 ? 1 : 0), col, 0.9).setDepth(y - 1);
+    this.scene.tweens.add({ targets: ring, scaleX: special ? 3 + tier * 0.5 : 2 + tier * 0.3, scaleY: special ? 3 + tier * 0.5 : 2 + tier * 0.3, alpha: 0, duration: 320, ease: "Quad.easeOut", onComplete: () => ring.destroy() });
+    const n = tier * (special ? 3 : 1);
+    for (let i = 0; i < n; i++) {
+      const p = this.scene.add.rectangle(x + (Math.random() - 0.5) * 12, y - Math.random() * 6, 1.5, 1.5, col).setDepth(DEPTH_FX - 1);
+      this.scene.tweens.add({ targets: p, y: p.y - 8 - Math.random() * 10, alpha: 0, duration: 420 + Math.random() * 200, ease: "Sine.easeOut", onComplete: () => p.destroy() });
+    }
+  }
+
+  /**
+   * Finishing blows (owner request): each kind of attack ends a fight its own way: fire flares up,
+   * frost shatters, lightning strikes from above, blades cross, fists send out a shockwave.
+   * Expert and Master finishers add a golden second ring; Master flashes the whole screen for the striker.
+   */
+  private finisher(pos: Vec2, type: string, tier: number, mine: boolean) {
+    const sc = this.scene;
+    const x = pos.x;
+    const y = pos.y - 8;
+    const extra = 1 + tier * 0.35;
+    const ring = (col: number, r: number, delay = 0) => {
+      const c = sc.add.circle(x, pos.y, 3).setStrokeStyle(2, col, 1).setDepth(DEPTH_FX).setScale(1, 0.5);
+      sc.tweens.add({ targets: c, radius: r, alpha: 0, duration: 420, delay, ease: "Quad.easeOut", onComplete: () => c.destroy() });
+    };
+    const flyBits = (col: number, n: number, dist: number, shape: "dot" | "shard" | "ember") => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = dist * (0.5 + Math.random() * 0.7);
+        const o = shape === "shard"
+          ? sc.add.triangle(x, y, 0, 0, 2.5, 0, 1.2, 4, col).setAngle(Math.random() * 360)
+          : sc.add.rectangle(x, y, shape === "ember" ? 1.6 : 2, shape === "ember" ? 1.6 : 2, col);
+        o.setDepth(DEPTH_FX);
+        sc.tweens.add({
+          targets: o,
+          x: x + Math.cos(a) * d,
+          y: shape === "ember" ? y - d * 0.9 - Math.random() * 8 : y + Math.sin(a) * d * 0.7,
+          angle: shape === "shard" ? `+=${180 + Math.random() * 180}` : 0,
+          alpha: 0,
+          duration: 450 + Math.random() * 250,
+          ease: "Quad.easeOut",
+          onComplete: () => o.destroy(),
+        });
+      }
+    };
+    switch (type) {
+      case "fire": {
+        const pillar = sc.add.ellipse(x, pos.y - 10, 10, 26, 0xff7a1a, 0.75).setDepth(DEPTH_FX);
+        sc.tweens.add({ targets: pillar, scaleY: 1.6 * extra, scaleX: 0.4, alpha: 0, y: pos.y - 22, duration: 480, ease: "Quad.easeOut", onComplete: () => pillar.destroy() });
+        flyBits(0xffa63c, Math.round(10 * extra), 18, "ember");
+        flyBits(0xfff3c4, Math.round(4 * extra), 14, "ember");
+        ring(0xff7a1a, 18 * extra);
+        break;
+      }
+      case "frost": {
+        const burst = sc.add.star(x, y, 6, 3, 10 * extra, 0xdff2ff, 0.9).setDepth(DEPTH_FX);
+        sc.tweens.add({ targets: burst, scale: 1.5, alpha: 0, angle: 30, duration: 380, onComplete: () => burst.destroy() });
+        flyBits(0x9fd8ff, Math.round(9 * extra), 22, "shard");
+        ring(0xbfefff, 16 * extra);
+        break;
+      }
+      case "lightning": {
+        const bolt = sc.add.graphics().setDepth(DEPTH_FX + 1);
+        let bx = x;
+        let by = y - 90;
+        bolt.lineStyle(3, 0xfff36b, 1).beginPath().moveTo(bx, by);
+        while (by < y) {
+          by = Math.min(y, by + 10 + Math.random() * 8);
+          bx = x + (Math.random() - 0.5) * 10;
+          bolt.lineTo(bx, by);
+        }
+        bolt.strokePath();
+        sc.tweens.add({ targets: bolt, alpha: 0, duration: 260, delay: 60, onComplete: () => bolt.destroy() });
+        flyBits(0xfff36b, Math.round(8 * extra), 20, "dot");
+        ring(0xffffff, 20 * extra);
+        if (mine) sc.cameras.main.flash(90, 255, 250, 200);
+        break;
+      }
+      case "slash":
+      case "pierce": {
+        for (const ang of [-35, 35]) {
+          const cut = sc.add.rectangle(x, y, 2, 2, 0xffffff).setDepth(DEPTH_FX + 1).setAngle(ang);
+          sc.tweens.add({ targets: cut, width: 30 * extra, duration: 110, ease: "Quad.easeOut" });
+          sc.tweens.add({ targets: cut, alpha: 0, delay: 140, duration: 220, onComplete: () => cut.destroy() });
+        }
+        flyBits(0xd23c2c, Math.round(6 * extra), 16, "dot");
+        ring(0xffffff, 14 * extra);
+        break;
+      }
+      default: {
+        // Fists and clubs: a shockwave and a cloud of dust.
+        ring(0xffe3a3, 22 * extra);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const puff = sc.add.circle(x + Math.cos(a) * 4, pos.y + Math.sin(a) * 2, 3, 0xcdb894, 0.7).setDepth(pos.y + 1);
+          sc.tweens.add({ targets: puff, x: x + Math.cos(a) * 16 * extra, y: pos.y + Math.sin(a) * 6, scale: 2, alpha: 0, duration: 520, ease: "Quad.easeOut", onComplete: () => puff.destroy() });
+        }
+        flyBits(0xffe3a3, Math.round(5 * extra), 14, "dot");
+      }
+    }
+    if (tier >= 3) ring(0xffd34d, 30 * extra, 90);
+    if (tier >= 3 && mine) this.floatTextAt(x, y - 14, `✦ ${TIER_NAME[tier]} finish ✦`, "#ffd34d", 11);
+    if (tier >= 4 && mine && type !== "lightning") sc.cameras.main.flash(120, 255, 236, 170);
+    audio.play("hitHeavy" as SfxName, { volume: 0.7, detune: -500 - tier * 100 });
   }
 
   private spark(x: number, y: number, colour: number, n: number) {

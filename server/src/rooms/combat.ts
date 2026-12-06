@@ -27,6 +27,8 @@ import {
   levelFromXp,
   skillTotal,
   skillDamageBonus,
+  skillTier,
+  characterLevel,
   earnedTitles,
   milestoneCrossed,
   titleText,
@@ -56,6 +58,7 @@ import {
   type Move,
   type SkillId,
   type WeaponId,
+  WEAPON_IDS,
   type DamageType,
   type DangerLevel,
   type GameMap,
@@ -497,6 +500,33 @@ export class Combat {
     this.sendWeapon(client.sessionId);
   }
 
+  /** How skilled this move looks (0–4: Apprentice at 25 … Master at 100), so everyone sees the difference. */
+  private tierFor(f: PlayerFighter, move?: Move): number {
+    const skill = move ? (move.skill ?? MOVE_SKILL.get(move.id) ?? WEAPONS[f.weapon].skill) : WEAPONS[f.weapon].skill;
+    return skillTier(this.level(f, skill));
+  }
+
+  private tierOf(sid: string | undefined, move?: Move): number {
+    const f = sid ? this.players.get(sid) : undefined;
+    return f ? this.tierFor(f, move) : 0;
+  }
+
+  /** The practice weapon you hold from a rack (not your own item), to keep it through a logout. */
+  borrowedWeapon(sid: string): WeaponId | null {
+    const f = this.players.get(sid);
+    if (!f || f.gear.weapon || f.weapon === "unarmed") return null;
+    return f.weapon;
+  }
+
+  /** Back from a logout: still holding the practice weapon you had (your own gear, loaded next, wins). */
+  lendWeapon(sid: string, weapon: string) {
+    const f = this.players.get(sid);
+    const p = this.player(sid);
+    if (!f || !p || !(WEAPON_IDS as readonly string[]).includes(weapon)) return;
+    f.weapon = weapon as WeaponId;
+    p.weapon = f.weapon;
+  }
+
   /** The weapon rack's menu (sent as a dialog with one option per weapon). */
   openRack(client: Client, point: string) {
     const p = this.player(client.sessionId);
@@ -555,6 +585,7 @@ export class Combat {
       if (typeof v === "number" && Number.isFinite(v) && v > 0) clean[skill] = Math.min(v, xpForLevel(100));
     }
     f.skills = clean;
+    p.level = characterLevel(clean);
     p.title = this.titlesOf(sid).includes(title) ? titleText(title) : "";
     f.titleId = p.title ? title : "";
   }
@@ -605,6 +636,8 @@ export class Combat {
     const level = this.level(f, msg.skill);
     if (level <= 1) return this.room.reject(client, "already lowest");
     f.skills[msg.skill] = xpForLevel(level - 1);
+    const lp = this.player(client.sessionId);
+    if (lp) lp.level = characterLevel(f.skills);
     this.room.skillsChanged?.(client.sessionId);
     // A title from a milestone you've dropped below is taken off.
     if (f.titleId && !this.titlesOf(client.sessionId).includes(f.titleId)) {
@@ -643,6 +676,7 @@ export class Combat {
     this.room.skillsChanged?.(sid);
     const after = this.level(f, skill);
     const p = this.player(sid);
+    if (p && after !== before) p.level = characterLevel(f.skills);
     const milestone = milestoneCrossed(before, after);
     if (milestone >= 0 && p) {
       const title = titleText(`${skill}:${milestone}`);
@@ -821,7 +855,7 @@ export class Combat {
     const move = hit.move;
     if (move.kind === "projectile" && move.projectile) {
       this.launch(sid, p, move, hit.aim, hit.special);
-      this.room.notifyNear(p.map, p.x, p.y, "swing", { id: sid, step: hit.index, move: move.id, landed: false });
+      this.room.notifyNear(p.map, p.x, p.y, "swing", { id: sid, step: hit.index, move: move.id, landed: false, tier: this.tierFor(f, move) });
       return;
     }
     const arc = move.kind === "nova" ? 360 : move.arc;
@@ -843,7 +877,7 @@ export class Combat {
       this.trainOnHit(sid, f, move, false);
       this.hurtPlayer(tsid, t, tp, this.power(f, move), move.type, { sid, f, p }, now, this.rollStatus(move));
     }
-    this.room.notifyNear(p.map, p.x, p.y, "swing", { id: sid, step: hit.index, move: move.id, landed });
+    this.room.notifyNear(p.map, p.x, p.y, "swing", { id: sid, step: hit.index, move: move.id, landed, tier: this.tierFor(f, move) });
   }
 
   private rollStatus(move: Move): StatusName | null {
@@ -854,6 +888,7 @@ export class Combat {
   /** Arrows and spells fly: the server moves them every tick and decides what they hit. */
   private launch(sid: string, p: PlayerState, move: Move, aim: Vec, special: boolean) {
     const spec = move.projectile!;
+    const tier = this.tierOf(sid, move);
     const count = spec.count ?? 1;
     const spread = ((spec.spread ?? 0) * Math.PI) / 180;
     const base = Math.atan2(aim.y, aim.x);
@@ -864,7 +899,7 @@ export class Combat {
       // Shots start at chest height in front of you (positions are feet; we keep feet coordinates).
       const pr: Projectile = { id, owner: sid, map: p.map, x: p.x + dir.x * 6, y: p.y + dir.y * 6, dir, left: spec.range, move, special, hit: new Set() };
       this.projectiles.set(id, pr);
-      this.room.notifyNear(p.map, p.x, p.y, "shot", { id: pr.id, by: sid, x: pr.x, y: pr.y, dx: dir.x, dy: dir.y, speed: spec.speed, range: spec.range, look: spec.look });
+      this.room.notifyNear(p.map, p.x, p.y, "shot", { id: pr.id, by: sid, x: pr.x, y: pr.y, dx: dir.x, dy: dir.y, speed: spec.speed, range: spec.range, look: spec.look, tier });
     }
   }
 
@@ -986,7 +1021,7 @@ export class Combat {
     if (status) addStatus(m.statuses, status, now);
     // A stunned scarecrow loses its wind-up.
     if (status === "stun" && m.windup) this.cancelWindup(m);
-    this.room.notifyNear(m.state.map, m.state.x, m.state.y, "hit", { id: m.id, mob: true, amount, type, status, by: bySid });
+    this.room.notifyNear(m.state.map, m.state.x, m.state.y, "hit", { id: m.id, mob: true, amount, type, status, by: bySid, tier: this.tierFor(by, move), heavy: !!move?.cooldownMs, kill: m.hp <= 0 });
     if (m.hp <= 0) {
       m.knockedUntil = now + MOB_KNOCKED_MS;
       this.cancelWindup(m);
@@ -1087,7 +1122,7 @@ export class Combat {
       t.revive = null; // getting hit interrupts reviving someone
       if (tp.action === "reviving") this.act(tp, "");
     }
-    this.room.notifyNear(tp.map, tp.x, tp.y, "hit", { id: sid, mob: false, amount, type, status, guarded, by: by.sid ?? by.mob?.id });
+    this.room.notifyNear(tp.map, tp.x, tp.y, "hit", { id: sid, mob: false, amount, type, status, guarded, by: by.sid ?? by.mob?.id, tier: this.tierOf(by.sid), kill: t.hp <= 0 });
     if (t.hp <= 0) this.down(sid, t, tp, now);
     this.sync(tp, t, now);
   }
@@ -1838,7 +1873,7 @@ export class Combat {
     b.threat.set(bySid, (b.threat.get(bySid) ?? 0) + amount);
     const acc = this.room.account(bySid);
     if (acc) b.accounts.set(bySid, acc.id);
-    this.room.notifyNear(m.state.map, m.state.x, m.state.y, "hit", { id: m.id, mob: true, amount, type, status, by: bySid });
+    this.room.notifyNear(m.state.map, m.state.x, m.state.y, "hit", { id: m.id, mob: true, amount, type, status, by: bySid, tier: this.tierFor(by, move), heavy: !!move?.cooldownMs, kill: m.hp <= 0 });
     // Interrupt a heal by hitting the caster (the shaman's weakness).
     if (b.mode === "windup" && b.attack?.shape === "heal") {
       this.cancelWindup(m);

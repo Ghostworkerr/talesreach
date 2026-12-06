@@ -1,5 +1,5 @@
 /**
- * Weapons (task 2.4): each weapon has its own combo and two special moves that unlock
+ * Weapons (task 2.4): each weapon has its own combo and three special moves that unlock
  * as its skill rises with use (GAME_SPEC §4 and §6). The server reads these numbers to
  * decide every hit; the client reads them to draw the moves and show the buttons.
  */
@@ -57,7 +57,8 @@ export interface WeaponDef {
   icon: string;
   skill: SkillId;
   combo: Move[];
-  specials: [Move, Move];
+  /** Unlock at skill 5, 15 and 40 (the third is the one everyone chases). */
+  specials: [Move, Move, Move];
   /** How well you block with it (a shield blocks best). */
   guard: { damageTaken: number; staminaPerDamage: number; arc: number };
   /** Short text for the weapon rack. */
@@ -79,6 +80,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     specials: [
       { id: "sweep", name: "Leg Sweep", kind: "nova", windupMs: 220, recoverMs: 380, stamina: 20, damage: 7, type: "blunt", reach: 26, arc: 360, status: "stun", cooldownMs: 8000, unlockLevel: 5, icon: "🦵" },
       { id: "ironfist", name: "Iron Fist", kind: "melee", windupMs: 420, recoverMs: 420, stamina: 24, damage: 24, type: "blunt", reach: 24, arc: 90, status: "weakened", cooldownMs: 10_000, unlockLevel: 15, icon: "👊" },
+      { id: "thunderpalm", name: "Thunder Palm", kind: "melee", windupMs: 480, recoverMs: 460, stamina: 30, damage: 38, type: "lightning", reach: 28, arc: 120, status: "stun", cooldownMs: 16_000, unlockLevel: 40, icon: "⚡" },
     ],
     guard: { damageTaken: 0.2, staminaPerDamage: 1.2, arc: 140 },
   },
@@ -96,6 +98,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     specials: [
       { id: "bash", name: "Shield Bash", kind: "melee", windupMs: 160, recoverMs: 360, stamina: 18, damage: 8, type: "blunt", reach: 20, arc: 100, status: "stun", cooldownMs: 6000, unlockLevel: 5, icon: "🛡️" },
       { id: "whirlwind", name: "Whirlwind", kind: "nova", windupMs: 300, recoverMs: 500, stamina: 30, damage: 14, type: "slash", reach: 32, arc: 360, status: "bleed", cooldownMs: 10_000, unlockLevel: 15, icon: "🌀" },
+      { id: "cleave", name: "Executioner's Cleave", kind: "melee", windupMs: 520, recoverMs: 480, stamina: 32, damage: 42, type: "slash", reach: 34, arc: 150, status: "bleed", cooldownMs: 15_000, unlockLevel: 40, icon: "🪓" },
     ],
     guard: { damageTaken: 0.1, staminaPerDamage: 0.8, arc: 160 },
   },
@@ -111,6 +114,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     specials: [
       { id: "powershot", name: "Power Shot", kind: "projectile", windupMs: 700, recoverMs: 360, stamina: 22, damage: 24, type: "pierce", reach: 0, arc: 0, status: "bleed", projectile: { look: "arrow", speed: 460, range: 220, radius: 8, pierce: true }, cooldownMs: 7000, unlockLevel: 5, icon: "🎯" },
       { id: "volley", name: "Volley", kind: "projectile", windupMs: 420, recoverMs: 420, stamina: 26, damage: 7, type: "pierce", reach: 0, arc: 0, projectile: { look: "arrow", speed: 300, range: 150, radius: 8, count: 5, spread: 44 }, cooldownMs: 12_000, unlockLevel: 15, icon: "🎆" },
+      { id: "thunderarrow", name: "Thunder Arrow", kind: "projectile", windupMs: 640, recoverMs: 400, stamina: 30, damage: 28, type: "lightning", reach: 0, arc: 0, status: "stun", statusChance: 0.5, projectile: { look: "arrow", speed: 420, range: 220, radius: 9, pierce: true, explode: 26 }, cooldownMs: 14_000, unlockLevel: 40, icon: "🌩️" },
     ],
     guard: { damageTaken: 0.45, staminaPerDamage: 1.6, arc: 110 },
   },
@@ -126,6 +130,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     specials: [
       { id: "frostnova", name: "Frost Nova", kind: "nova", windupMs: 260, recoverMs: 420, stamina: 24, damage: 6, type: "frost", reach: 38, arc: 360, status: "chill", cooldownMs: 8000, unlockLevel: 5, skill: "frost", icon: "❄️" },
       { id: "fireball", name: "Fireball", kind: "projectile", windupMs: 520, recoverMs: 420, stamina: 30, damage: 16, type: "fire", reach: 0, arc: 0, status: "burn", projectile: { look: "fireball", speed: 170, range: 150, radius: 10, explode: 34 }, cooldownMs: 10_000, unlockLevel: 15, icon: "☄️" },
+      { id: "meteor", name: "Meteor", kind: "projectile", windupMs: 820, recoverMs: 480, stamina: 36, damage: 34, type: "fire", reach: 0, arc: 0, status: "burn", projectile: { look: "fireball", speed: 150, range: 160, radius: 12, explode: 52 }, cooldownMs: 18_000, unlockLevel: 40, icon: "🌋" },
     ],
     guard: { damageTaken: 0.4, staminaPerDamage: 1.5, arc: 110 },
   },
@@ -133,7 +138,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 
 /** "equip": take a weapon from a weapon rack you are standing at (the server checks you are). */
 export const EquipMessage = z.object({ weapon: z.enum(WEAPON_IDS) }).strict();
-/** "special": use special move 1 or 2 of your weapon toward `aim` (a direction). */
+/** "special": use special move 1, 2 or 3 of your weapon toward `aim` (a direction). */
 export const SpecialMessage = z
-  .object({ slot: z.union([z.literal(1), z.literal(2)]), aim: z.object({ x: z.number().min(-1).max(1), y: z.number().min(-1).max(1) }).strict() })
+  .object({ slot: z.union([z.literal(1), z.literal(2), z.literal(3)]), aim: z.object({ x: z.number().min(-1).max(1), y: z.number().min(-1).max(1) }).strict() })
   .strict();

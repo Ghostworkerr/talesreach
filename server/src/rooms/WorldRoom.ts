@@ -22,7 +22,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE } from "@talesreach/shared";
+  type PendingInput, JOB_RANGE, feetBlocked } from "@talesreach/shared";
 import { CampState, DishState, FurnitureState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -748,6 +748,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     player.pid = await this.social.add(client, account, player.name);
     this.state.players.set(client.sessionId, player);
     this.combat?.addPlayer(client.sessionId, player);
+    // Back where you logged out, holding the practice weapon you had (jail, below, still wins).
+    const last = this.lastPlaceOf(await getAccountStore().lastPlace(account.id).catch(() => ""));
+    if (last?.weapon) this.combat?.lendWeapon(client.sessionId, last.weapon);
+    // Logged out by your rented bed: you wake in it (as before). Anywhere else: right where you were.
+    const nearBed = !!spot && last?.spot?.map === START_MAP && Math.hypot(last.spot.x - spot.x, last.spot.y - spot.y) <= 48 && spot.type === "inn_room";
+    if (last?.spot && !nearBed) this.place(client.sessionId, player, last.spot.map, last.spot.x, last.spot.y, null);
     // Reputation first: a title you wear may come from it. Then the law (jail on return).
     await this.reps.join(client.sessionId);
     await this.law.join(client.sessionId);
@@ -801,6 +807,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.guide.leave(client.sessionId);
     this.home.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
+    const here = this.state.players.get(client.sessionId);
+    if (account && here) {
+      const place = { map: here.map, x: Math.round(here.x), y: Math.round(here.y), weapon: this.combat?.borrowedWeapon(client.sessionId) ?? "" };
+      void getAccountStore().saveLastPlace(account.id, JSON.stringify(place)).catch(() => undefined);
+    }
     if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
     this.crafting.cancel(client.sessionId);
     this.market.leave(client.sessionId);
@@ -904,6 +915,27 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.weather = this.weather.kind;
     this.state.weatherPrev = this.weather.previous;
     this.state.weatherSince = this.weather.since;
+  }
+
+  /**
+   * Where you logged out, if it's still a fair place to come back to: a real map (not a house
+   * instance), standing room, and not knocked down mid-fight (the server saved it, never the client).
+   */
+  private lastPlaceOf(raw: string): { spot?: { map: string; x: number; y: number }; weapon?: string } | null {
+    if (!raw) return null;
+    let v: unknown;
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    const o = v as { map?: unknown; x?: unknown; y?: unknown; weapon?: unknown };
+    const weapon = typeof o.weapon === "string" ? o.weapon : "";
+    const map = typeof o.map === "string" ? this.maps[o.map] : undefined;
+    const x = Number(o.x);
+    const y = Number(o.y);
+    const ok = !!map && o.map !== HOUSE_MAP && Number.isFinite(x) && Number.isFinite(y) && x > 0 && y > 0 && x < map.pixelWidth && y < map.pixelHeight && !feetBlocked(map.grid, x, y);
+    return { weapon, spot: ok ? { map: o.map as string, x, y } : undefined };
   }
 
   /** Move a player to an arrival point on another map (through a door). */

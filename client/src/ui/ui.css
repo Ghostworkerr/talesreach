@@ -378,10 +378,11 @@
 }
 
 /* Weapons (task 2.4): special-move buttons, weapon badge, toast */
-.combat-pad { height: 200px; width: 210px; }
+.combat-pad { height: 206px; width: 210px; }
 .cbtn.special { width: 50px; height: 50px; font-size: 22px; overflow: hidden; }
 .cbtn.special.s1 { right: 84px; bottom: 66px; }
 .cbtn.special.s2 { right: 138px; bottom: 112px; }
+.cbtn.special.s3 { right: 72px; bottom: 150px; }
 .cbtn.special .cd {
   position: absolute; inset: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   font: 700 14px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000;
