@@ -16,6 +16,8 @@ const UPKEEP_CHECK_MS = 60_000;
 const KNOCK_GAP_MS = 5_000;
 
 export interface HousingHooks {
+  /** Is this player married to the cottage's owner (task 3.7b)? */
+  household?(sessionId: string, ownerId: string): boolean;
   account(sessionId: string): Account | undefined;
   client(sessionId: string): Client | undefined;
   player(sessionId: string): PlayerState | undefined;
@@ -140,6 +142,8 @@ export class Housing {
     const owner = account.id === r.ownerId;
     if (owner) return true;
     if (r.dormant) return false;
+    // Married players share the cottage (task 3.7b).
+    if (this.h.household?.(sid, r.ownerId)) return true;
     const mine = this.h.guildOf(sid);
     const theirs = this.ownerSessions(r.plot).map((s) => this.h.guildOf(s)).find((g) => g !== undefined) ?? this.ownerGuild.get(r.plot);
     if (houseLets(r.access, { owner: false, sameGuild: mine !== undefined && mine === theirs })) return true;

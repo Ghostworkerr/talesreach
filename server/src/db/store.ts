@@ -3,16 +3,17 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import {
   GUILD_HALL_PRICE, GUILD_HALL_WEEK_MS, GUILD_TREASURY_MAX, GUILD_UPGRADES, GUILD_UPGRADE_IDS, chestSizeFor, guildVaultId, isGuildChestPlace, weeklyUpkeep, withdrawLimit,
-  type GuildLogLine, type GuildUpgradeId,
+  type GuildLogLine, type GuildUpgradeId, type BondKind,
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type GuildRank, type HouseAccess, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, bounties, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, bonds, bounties, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
   type ListingRecord, type Offer, type OrderRecord, type PlanResult, type TradePlan,
 } from "./market.js";
 import { planGuildPut, planGuildTake } from "./guildChest.js";
+import { planHouseholdPut, planHouseholdTake, planSplitChest } from "./bonds.js";
 import { KIT_VERSION, planExchange, planGrant, planKit, planMove, type ExchangeRequest, type ExchangeResult, type Grant, type MoveResult } from "./inventory.js";
 
 export type Account = typeof accounts.$inferSelect;
@@ -61,6 +62,18 @@ export function newSaveCode(): string {
   }
   return out;
 }
+
+/** A friend (task 3.7b), from one side. */
+export interface BondRecord {
+  otherId: string;
+  otherName: string;
+  otherDob: string;
+  friendSince: number;
+  kind: BondKind | "";
+  kindSince: number;
+}
+export type SetBondResult = "ok" | "missing" | "taken" | "has bond" | "poor";
+const pair = (x: string, y: string) => (x < y ? { a: x, b: y } : { a: y, b: x });
 
 export interface PlotRecord {
   id: string;
@@ -167,6 +180,17 @@ export interface AccountStore {
   giveAway(accountId: string, itemId: string, reason: string): Promise<{ result: "ok"; def: string } | { result: "missing" }>;
   /** Take one item of this kind from your bags (the first found), logged. */
   takeOne(accountId: string, def: string, reason: string): Promise<boolean>;
+  /** Friends and bonds (task 3.7b). */
+  bondsOf(accountId: string): Promise<BondRecord[]>;
+  addFriend(a: string, b: string, max: number, now: number): Promise<"ok" | "already" | "full" | "missing">;
+  removeFriend(a: string, b: string): Promise<"ok" | "missing" | "married">;
+  /** Form a bond between friends. Marriage: neither may be married already; `fee` is taken from `payer`. */
+  setBond(a: string, b: string, kind: BondKind, now: number, fee?: { payer: string; coins: number }): Promise<SetBondResult>;
+  /** End a bond. Ending a marriage splits the cottage's barrel and strongbox evenly. */
+  endBond(a: string, b: string): Promise<{ result: "ok" | "missing"; items: number; coins: number }>;
+  spouseOf(accountId: string): Promise<string | null>;
+  /** The owner's spouse uses the cottage barrel (only while married). */
+  householdChestMove(ownerId: string, memberId: string, itemId: string, into: boolean): Promise<"ok" | "missing" | "chest full" | "bags full" | "not married">;
   /** Remember a newly found waystone; returns the full list. */
   addWaystone(accountId: string, id: string): Promise<string[]>;
   saveLaw(accountId: string, json: string): Promise<void>;
@@ -850,6 +874,126 @@ export class SqlAccountStore implements AccountStore {
     const row = rows.find((r) => isBagPlace(r.place));
     if (!row) return false;
     return (await this.giveAway(accountId, row.id, reason)).result === "ok";
+  }
+
+  // ------------------------------------------------------------------ friends and bonds (task 3.7b)
+  async bondsOf(accountId: string): Promise<BondRecord[]> {
+    const rows = await this.db.select().from(bonds).where(or(eq(bonds.a, accountId), eq(bonds.b, accountId)));
+    const out: BondRecord[] = [];
+    for (const r of rows) {
+      const otherId = r.a === accountId ? r.b : r.a;
+      const [o] = await this.db.select({ name: accounts.name, dob: accounts.dob }).from(accounts).where(eq(accounts.id, otherId));
+      if (!o) continue;
+      out.push({ otherId, otherName: o.name, otherDob: o.dob, friendSince: r.friendSince.getTime(), kind: r.kind as BondKind | "", kindSince: r.kindSince?.getTime() ?? 0 });
+    }
+    return out;
+  }
+
+  async addFriend(x: string, y: string, max: number, now: number) {
+    if (x === y) return "missing" as const;
+    const { a, b } = pair(x, y);
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [a, b]);
+      if (accts.size < 2) return "missing" as const;
+      const [has] = await tx.select().from(bonds).where(and(eq(bonds.a, a), eq(bonds.b, b)));
+      if (has) return "already" as const;
+      for (const id of [a, b]) {
+        const [c] = await tx.select({ n: sql<number>`count(*)::int` }).from(bonds).where(or(eq(bonds.a, id), eq(bonds.b, id)));
+        if ((c?.n ?? 0) >= max) return "full" as const;
+      }
+      await tx.insert(bonds).values({ a, b, friendSince: new Date(now) });
+      return "ok" as const;
+    });
+  }
+
+  async removeFriend(x: string, y: string) {
+    const { a, b } = pair(x, y);
+    return this.db.transaction(async (tx) => {
+      const [r] = await tx.select().from(bonds).where(and(eq(bonds.a, a), eq(bonds.b, b))).for("update");
+      if (!r) return "missing" as const;
+      if (r.kind === "married") return "married" as const;
+      await tx.delete(bonds).where(and(eq(bonds.a, a), eq(bonds.b, b)));
+      return "ok" as const;
+    });
+  }
+
+  async setBond(x: string, y: string, kind: BondKind, now: number, fee?: { payer: string; coins: number }): Promise<SetBondResult> {
+    const { a, b } = pair(x, y);
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [a, b]);
+      const [r] = await tx.select().from(bonds).where(and(eq(bonds.a, a), eq(bonds.b, b))).for("update");
+      if (!r || accts.size < 2) return "missing";
+      if (r.kind) return "has bond";
+      if (kind === "married") {
+        const others = await tx
+          .select({ a: bonds.a })
+          .from(bonds)
+          .where(and(eq(bonds.kind, "married"), or(eq(bonds.a, a), eq(bonds.b, a), eq(bonds.a, b), eq(bonds.b, b))));
+        if (others.length) return "taken";
+      }
+      if (fee && fee.coins > 0) {
+        const p = accts.get(fee.payer);
+        if (!p || p.coins < fee.coins) return "poor";
+        p.coins -= fee.coins;
+        await tx.update(accounts).set({ coins: p.coins }).where(eq(accounts.id, p.id));
+        await tx.insert(economyLog).values({ accountId: p.id, coinsDelta: -fee.coins, chestDelta: 0, coinsAfter: p.coins, chestAfter: p.chestCoins, reason: "wedding" });
+      }
+      await tx.update(bonds).set({ kind, kindSince: new Date(now) }).where(and(eq(bonds.a, a), eq(bonds.b, b)));
+      return "ok";
+    });
+  }
+
+  async endBond(x: string, y: string) {
+    const { a, b } = pair(x, y);
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [a, b]);
+      const [r] = await tx.select().from(bonds).where(and(eq(bonds.a, a), eq(bonds.b, b))).for("update");
+      if (!r || !r.kind) return { result: "missing" as const, items: 0, coins: 0 };
+      let moved = 0;
+      let coins = 0;
+      if (r.kind === "married") {
+        for (const [owner, other] of [[a, b], [b, a]] as const) {
+          const [h] = await tx.select().from(houses).where(eq(houses.ownerId, owner)).for("update");
+          if (!h) continue;
+          const plan = planSplitChest(owner, await this.ownedLocked(tx, owner), other);
+          await this.applyPlan(tx, plan, accts);
+          moved += plan.ops.length;
+          const half = Math.floor(h.strongbox / 2);
+          if (half > 0) {
+            await tx.update(houses).set({ strongbox: h.strongbox - half }).where(eq(houses.plot, h.plot));
+            await tx.insert(houseLog).values({ plot: h.plot, accountId: owner, delta: -half, strongboxAfter: h.strongbox - half, reason: "divorce_split" });
+            const o = accts.get(other)!;
+            o.coins += half;
+            await tx.update(accounts).set({ coins: o.coins }).where(eq(accounts.id, other));
+            await tx.insert(economyLog).values({ accountId: other, coinsDelta: half, chestDelta: 0, coinsAfter: o.coins, chestAfter: o.chestCoins, reason: "divorce_split" });
+            coins += half;
+          }
+        }
+      }
+      await tx.update(bonds).set({ kind: "", kindSince: null }).where(and(eq(bonds.a, a), eq(bonds.b, b)));
+      return { result: "ok" as const, items: moved, coins };
+    });
+  }
+
+  async spouseOf(accountId: string): Promise<string | null> {
+    const [r] = await this.db.select().from(bonds).where(and(eq(bonds.kind, "married"), or(eq(bonds.a, accountId), eq(bonds.b, accountId))));
+    return r ? (r.a === accountId ? r.b : r.a) : null;
+  }
+
+  async householdChestMove(ownerId: string, memberId: string, itemId: string, into: boolean) {
+    const { a, b } = pair(ownerId, memberId);
+    return this.db.transaction(async (tx) => {
+      const [r] = await tx.select().from(bonds).where(and(eq(bonds.a, a), eq(bonds.b, b))).for("update");
+      if (r?.kind !== "married" || ownerId === memberId) return "not married" as const;
+      const accts = await this.lockAccounts(tx, [ownerId, memberId]);
+      if (accts.size < 2) return "missing" as const;
+      const mine = await this.ownedLocked(tx, memberId);
+      const theirs = await this.ownedLocked(tx, ownerId);
+      const res = into ? planHouseholdPut(memberId, mine, ownerId, theirs, itemId) : planHouseholdTake(memberId, mine, ownerId, theirs, itemId);
+      if (!("plan" in res)) return res.result;
+      await this.applyPlan(tx, res.plan, accts);
+      return "ok" as const;
+    });
   }
 
   async waystones(accountId: string): Promise<string[]> {
@@ -1897,6 +2041,100 @@ export class MemoryAccountStore implements AccountStore {
     const row = [...this.items.values()].find((i) => i.accountId === accountId && i.def === def && isBagPlace(i.place));
     if (!row) return false;
     return (await this.giveAway(accountId, row.id, reason)).result === "ok";
+  }
+
+  // ------------------------------------------------------------------ friends and bonds (task 3.7b)
+  private readonly bondRows = new Map<string, { a: string; b: string; friendSince: number; kind: BondKind | ""; kindSince: number }>();
+  private bondKey(x: string, y: string) {
+    const { a, b } = pair(x, y);
+    return `${a}|${b}`;
+  }
+
+  async bondsOf(accountId: string): Promise<BondRecord[]> {
+    const out: BondRecord[] = [];
+    for (const r of this.bondRows.values()) {
+      if (r.a !== accountId && r.b !== accountId) continue;
+      const otherId = r.a === accountId ? r.b : r.a;
+      const o = this.accounts.get(otherId);
+      if (o) out.push({ otherId, otherName: o.name, otherDob: o.dob, friendSince: r.friendSince, kind: r.kind, kindSince: r.kindSince });
+    }
+    return out;
+  }
+
+  async addFriend(x: string, y: string, max: number, now: number) {
+    if (x === y || !this.accounts.has(x) || !this.accounts.has(y)) return "missing" as const;
+    if (this.bondRows.has(this.bondKey(x, y))) return "already" as const;
+    const count = (id: string) => [...this.bondRows.values()].filter((r) => r.a === id || r.b === id).length;
+    if (count(x) >= max || count(y) >= max) return "full" as const;
+    this.bondRows.set(this.bondKey(x, y), { ...pair(x, y), friendSince: now, kind: "", kindSince: 0 });
+    return "ok" as const;
+  }
+
+  async removeFriend(x: string, y: string) {
+    const r = this.bondRows.get(this.bondKey(x, y));
+    if (!r) return "missing" as const;
+    if (r.kind === "married") return "married" as const;
+    this.bondRows.delete(this.bondKey(x, y));
+    return "ok" as const;
+  }
+
+  async setBond(x: string, y: string, kind: BondKind, now: number, fee?: { payer: string; coins: number }): Promise<SetBondResult> {
+    const r = this.bondRows.get(this.bondKey(x, y));
+    if (!r || !this.accounts.has(x) || !this.accounts.has(y)) return "missing";
+    if (r.kind) return "has bond";
+    if (kind === "married" && [...this.bondRows.values()].some((o) => o.kind === "married" && [o.a, o.b].some((id) => id === x || id === y))) return "taken";
+    if (fee && fee.coins > 0) {
+      const p = this.accounts.get(fee.payer);
+      if (!p || p.coins < fee.coins) return "poor";
+      p.coins -= fee.coins;
+      this.addLog(p, -fee.coins, 0, "wedding");
+    }
+    r.kind = kind;
+    r.kindSince = now;
+    return "ok";
+  }
+
+  async endBond(x: string, y: string) {
+    const r = this.bondRows.get(this.bondKey(x, y));
+    if (!r || !r.kind) return { result: "missing" as const, items: 0, coins: 0 };
+    let moved = 0;
+    let coins = 0;
+    if (r.kind === "married") {
+      for (const [owner, other] of [[r.a, r.b], [r.b, r.a]] as const) {
+        const h = this.houseOfAccount(owner);
+        if (!h) continue;
+        const plan = planSplitChest(owner, this.owned(owner), other);
+        this.applyPlan(plan);
+        moved += plan.ops.length;
+        const half = Math.floor(h.strongbox / 2);
+        if (half > 0) {
+          h.strongbox -= half;
+          this.hlog(h.plot, owner, -half, h.strongbox, "divorce_split");
+          const o = this.accounts.get(other)!;
+          o.coins += half;
+          this.addLog(o, half, 0, "divorce_split");
+          coins += half;
+        }
+      }
+    }
+    r.kind = "";
+    r.kindSince = 0;
+    return { result: "ok" as const, items: moved, coins };
+  }
+
+  async spouseOf(accountId: string) {
+    const r = [...this.bondRows.values()].find((o) => o.kind === "married" && (o.a === accountId || o.b === accountId));
+    return r ? (r.a === accountId ? r.b : r.a) : null;
+  }
+
+  async householdChestMove(ownerId: string, memberId: string, itemId: string, into: boolean) {
+    if (ownerId === memberId || this.bondRows.get(this.bondKey(ownerId, memberId))?.kind !== "married") return "not married" as const;
+    const mine = this.owned(memberId);
+    const theirs = this.owned(ownerId);
+    const res = into ? planHouseholdPut(memberId, mine, ownerId, theirs, itemId) : planHouseholdTake(memberId, mine, ownerId, theirs, itemId);
+    if (!("plan" in res)) return res.result;
+    this.applyPlan(res.plan);
+    return "ok" as const;
   }
 
   async waystones(accountId: string) {

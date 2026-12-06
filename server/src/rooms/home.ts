@@ -27,6 +27,8 @@ export interface HomeHooks {
   instance(sid: string): number | undefined;
   /** The plot of the player's own house, if they're inside it. */
   atHome(sid: string): number | undefined;
+  /** In your spouse's cottage (task 3.7b): its plot and owner, so you can share the barrel. */
+  household?(sid: string): { plot: number; ownerId: string } | undefined;
   ownerOf(plot: number): string | undefined;
   goHome(sid: string): "ok" | "no house" | "dormant";
   /** The player's own house, if any. */
@@ -66,7 +68,7 @@ export class Home {
   /** Already checked "this is your bed now" for this lie-down. */
   private readonly spawnChecked = new Set<string>();
   /** Last "you're at home" told to each player (the 🔨 Build button). */
-  private readonly homeShown = new Map<string, boolean>();
+  private readonly homeShown = new Map<string, number>();
 
   constructor(private readonly h: HomeHooks) {}
 
@@ -164,9 +166,11 @@ export class Home {
     for (const plot of [...this.houses.keys()]) if (!occupied.has(plot)) this.drop(plot);
     for (const sid of this.h.sessions()) {
       const home = this.h.atHome(sid) !== undefined;
-      if (this.homeShown.get(sid) === home) continue;
-      this.homeShown.set(sid, home);
-      this.h.client(sid)?.send("atHome", { home });
+      const shared = !home && this.h.household?.(sid) !== undefined;
+      const key = home ? 1 : shared ? 2 : 0;
+      if (this.homeShown.get(sid) === key) continue;
+      this.homeShown.set(sid, key);
+      this.h.client(sid)?.send("atHome", { home, shared });
     }
     this.sleep();
   }
@@ -253,8 +257,16 @@ export class Home {
   }
 
   // ------------------------------------------------------------------ the house chest
+  /** The cottage whose barrel this player may use: their own, or their spouse's (task 3.7b). */
+  private chestHouse(sid: string): { plot: number; ownerId: string } | undefined {
+    const own = this.h.atHome(sid);
+    const account = this.h.account(sid);
+    if (own !== undefined && account) return { plot: own, ownerId: account.id };
+    return this.h.household?.(sid);
+  }
+
   private nearChest(sid: string): boolean {
-    const plot = this.h.atHome(sid);
+    const plot = this.chestHouse(sid)?.plot;
     const p = this.h.player(sid);
     const house = plot === undefined ? undefined : this.houses.get(plot);
     return !!p && !!house?.pieces.some((q) => q.piece.use === "chest" && Math.hypot(this.centre(q).x - p.x, this.centre(q).y - p.y) <= CHEST_RANGE);
@@ -263,23 +275,28 @@ export class Home {
   async openChest(client: Client) {
     const sid = client.sessionId;
     const account = this.h.account(sid);
+    const house = this.chestHouse(sid);
     if (!account) return;
-    if (this.h.atHome(sid) === undefined) return this.h.reject(client, "not your home");
+    if (!house) return this.h.reject(client, "not your home");
     if (!this.nearChest(sid)) return this.h.reject(client, "no chest here");
-    const items = await getAccountStore().inventory(account.id);
+    const items = await getAccountStore().inventory(house.ownerId);
     client.send("houseChest", { items: items.filter((i) => isChestPlace(i.place)).sort((a, b) => chestSlot(a) - chestSlot(b)) });
   }
 
   async chest(client: Client, msg: ClientMessage<"chestPut"> | ClientMessage<"chestTake">, put: boolean) {
     const sid = client.sessionId;
     const account = this.h.account(sid);
+    const house = this.chestHouse(sid);
     if (!account) return;
-    if (this.h.atHome(sid) === undefined) return this.h.reject(client, "not your home");
+    if (!house) return this.h.reject(client, "not your home");
     if (!this.nearChest(sid)) return this.h.reject(client, "no chest here");
     if (this.busy.has(sid)) return this.h.reject(client, "busy");
     this.busy.add(sid);
     try {
-      const result = await getAccountStore().rearrange(account.id, (have) => (put ? planChestPut(account.id, have, msg.item) : planChestTake(account.id, have, msg.item)));
+      const result =
+        house.ownerId === account.id
+          ? await getAccountStore().rearrange(account.id, (have) => (put ? planChestPut(account.id, have, msg.item) : planChestTake(account.id, have, msg.item)))
+          : await getAccountStore().householdChestMove(house.ownerId, account.id, msg.item, put);
       if (result !== "ok") this.h.reject(client, result);
       else client.send("sound", { name: put ? "cloth" : "select" });
       await this.h.refreshInventory(sid);

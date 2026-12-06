@@ -25,6 +25,8 @@ export interface RomanceHooks {
   broadcast(type: string, msg: unknown): void;
   /** Quests you finished for them, newest first (for the spouse's notes). */
   helped?(sid: string, npc: string): string[];
+  /** Married to another player (task 3.7b): no villager romance. */
+  playerMarried?(sid: string): boolean;
   now?(): number;
 }
 
@@ -123,11 +125,19 @@ export class Romance {
   private showSpouse(sid: string) {
     const p = this.h.player(sid);
     const d = this.data.get(sid);
-    if (p) p.spouse = d?.spouse ? (this.h.npc(d.spouse)?.name ?? "") : "";
+    if (!p) return;
+    if (d?.spouse) p.spouse = this.h.npc(d.spouse)?.name ?? "";
+    else if (!this.h.playerMarried?.(sid)) p.spouse = "";
   }
 
   private status(d: RomanceData, v: VillagerId): RomanceStatus {
     return d.spouse === v ? "spouse" : d.engaged === v ? "engaged" : d.court === v ? "courting" : "friend";
+  }
+
+  /** Married or engaged to a villager. */
+  bound(sid: string): boolean {
+    const d = this.data.get(sid);
+    return !!d && (!!d.spouse || !!d.engaged);
   }
 
   heartsOf(sid: string, npc: VillagerId): number {
@@ -183,7 +193,7 @@ export class Romance {
     const h = hearts(d.f[npc] ?? 0);
     const name = this.h.npc(npc)?.name ?? "them";
     if (d.spouse === npc) out.push({ id: `romance:divorce:${npc}`, label: "💔 End our marriage…" });
-    else if (!d.spouse && !d.engaged && !d.court && h >= COURT_HEARTS) out.push({ id: `romance:court:${npc}`, label: `🌹 Ask to court ${name}` });
+    else if (!d.spouse && !d.engaged && !d.court && h >= COURT_HEARTS && !this.h.playerMarried?.(sid)) out.push({ id: `romance:court:${npc}`, label: `🌹 Ask to court ${name}` });
     else if (d.court === npc && h >= PROPOSE_HEARTS) out.push({ id: `romance:propose:${npc}`, label: `💍 Propose to ${name}` });
     return out;
   }
@@ -223,6 +233,7 @@ export class Romance {
     if (!account || !d) return;
     // Player-safety rule: romance is for adult accounts only.
     if (this.adult.get(sid) !== true) return this.h.reject(client, "adults only");
+    if (msg.act !== "divorce" && this.h.playerMarried?.(sid)) return this.h.reject(client, "already married");
     const npc = msg.npc;
     const name = this.h.npc(npc)?.name ?? "them";
     const h = hearts(d.f[npc] ?? 0);

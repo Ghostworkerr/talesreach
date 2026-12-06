@@ -597,6 +597,7 @@ export class WorldScene extends Phaser.Scene {
             if (ui.moveInput) ui.moveInput.typing = on;
           },
           canGuildInvite: () => this.guildPanel?.canInvite() ?? false,
+          isFriend: (pid) => this.hearts?.isFriend(pid) ?? false,
         });
       }
       room.onStateChange(() => this.onServerUpdate(room));
@@ -689,7 +690,10 @@ export class WorldScene extends Phaser.Scene {
         });
         room.onMessage("giftGiven", (m: { id: string; npc: string; taste: GiftTaste }) => this.giftHearts(m.id, m.npc, m.taste));
         room.onMessage("romanceGlow", (m: { id: string; npc: string; kind: string }) => this.romanceGlow(m.id, m.npc, m.kind));
-        room.onMessage("weddingScene", (m: { id: string; npc: string; name: string; frame: number }) => this.weddingScene(m));
+        room.onMessage("weddingScene", (m: { id: string; npc?: string; name: string; frame?: number; partner?: string; players?: boolean }) =>
+          m.players && m.partner ? this.playerWedding(m.id, m.partner) : this.weddingScene({ id: m.id, npc: m.npc ?? "", name: m.name, frame: m.frame ?? 0 }),
+        );
+        room.onMessage("bondGlow", (m: { a: string; b: string; kind: string }) => this.bondGlow(m.a, m.b, m.kind));
         room.onMessage("hearts", () => this.drawSpouse());
         room.onMessage("atHome", (m: { home: boolean }) => {
           this.atHome = m.home;
@@ -1523,6 +1527,74 @@ export class WorldScene extends Phaser.Scene {
       walk.remove();
       this.tweens.add({ targets: [partner.root, tag], alpha: 0, duration: 800, onComplete: () => { partner.destroy(); tag.destroy(); } });
     });
+  }
+
+  /** Petals drifting down over the whole view (weddings). */
+  private petals(count = 40) {
+    const cam = this.cameras.main;
+    for (let i = 0; i < count; i++) {
+      const px = cam.worldView.x + Math.random() * cam.worldView.width;
+      const s = this.add.text(px, cam.worldView.y - 10, i % 4 ? "🌸" : "💮", { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(200_000);
+      this.tweens.add({ targets: s, y: cam.worldView.y + cam.worldView.height + 10, x: px + (Math.random() - 0.5) * 60, angle: 360 * (Math.random() > 0.5 ? 1 : -1), duration: 3000 + Math.random() * 2500, delay: Math.random() * 3000, onComplete: () => s.destroy() });
+    }
+  }
+
+  /** Two players wed at the chapel (task 3.7b): they turn to each other, hearts, petals, bells. */
+  private playerWedding(a: string, b: string) {
+    const A = this.avatars.get(a);
+    const B = this.avatars.get(b);
+    if (!A || !B) return;
+    A.view.face(B.view.feet.x - A.view.feet.x, 3000);
+    B.view.face(A.view.feet.x - B.view.feet.x, 3000);
+    audio.play("jingleQuest", { volume: 0.6 });
+    this.time.delayedCall(900, () => audio.play("jingleWelcome", { volume: 0.5 }));
+    this.petals();
+    const mid = { x: (A.view.feet.x + B.view.feet.x) / 2, y: (A.view.feet.y + B.view.feet.y) / 2 - 20 };
+    this.time.delayedCall(700, () => {
+      A.view.bob(3, -4, 160);
+      B.view.bob(3, -4, 160);
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        const h = this.add.text(mid.x, mid.y, i % 2 ? "💖" : "💍", { fontSize: "7px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+        this.tweens.add({ targets: h, x: mid.x + Math.cos(ang) * 30, y: mid.y + Math.sin(ang) * 18, alpha: 0, duration: 1400, ease: "Quad.easeOut", onComplete: () => h.destroy() });
+      }
+    });
+    const banner = document.createElement("div");
+    banner.className = "romance-banner wedding";
+    banner.innerHTML = `<h2>💒 Just married!</h2><p></p>`;
+    banner.querySelector("p")!.textContent = `${A.name} and ${B.name}`;
+    document.getElementById("ui")?.append(banner);
+    banner.animate(
+      [{ opacity: 0, transform: "translate(-50%, -50%) scale(0.7)" }, { opacity: 1, transform: "translate(-50%, -50%) scale(1.05)", offset: 0.12 }, { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.9 }, { opacity: 0, transform: "translate(-50%, -56%)" }],
+      { duration: 5500, easing: "ease-out" },
+    ).onfinish = () => banner.remove();
+  }
+
+  /** A new friendship or bond (task 3.7b): a little burst between the two; a proposal: kneel. */
+  private bondGlow(a: string, b: string, kind: string) {
+    const A = this.avatars.get(a)?.view;
+    const B = this.avatars.get(b)?.view;
+    if (!A) return;
+    if (kind === "propose") {
+      A.crouch(1800);
+      const ring = this.add.text(A.feet.x, A.feet.y - 14, "💍", { fontSize: "8px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setScale(0.2);
+      this.tweens.add({ targets: ring, scale: 1.2, y: A.feet.y - 24, duration: 600, ease: "Back.easeOut" });
+      this.tweens.add({ targets: ring, alpha: 0, delay: 2400, duration: 500, onComplete: () => ring.destroy() });
+      return;
+    }
+    if (!B) return;
+    const mid = { x: (A.feet.x + B.feet.x) / 2, y: (A.feet.y + B.feet.y) / 2 - 18 };
+    const icon = kind === "best" ? "⭐" : kind === "sibling" ? "🤝" : "✨";
+    A.bob(1, -3, 140);
+    B.bob(1, -3, 140);
+    const big = this.add.text(mid.x, mid.y, kind === "friend" ? "🤝" : icon, { fontSize: "10px", resolution: 4 }).setOrigin(0.5).setDepth(200_001).setScale(0.2);
+    this.tweens.add({ targets: big, scale: 1.2, y: mid.y - 8, duration: 500, ease: "Back.easeOut" });
+    this.tweens.add({ targets: big, alpha: 0, delay: 1500, duration: 500, onComplete: () => big.destroy() });
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const s = this.add.text(mid.x, mid.y, icon === "🤝" ? "✨" : icon, { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+      this.tweens.add({ targets: s, x: mid.x + Math.cos(ang) * 20, y: mid.y + Math.sin(ang) * 12, alpha: 0, duration: 900, delay: 200, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+    }
   }
 
   /** My spouse at home: they stand by the hearth and wander between it and the window. */

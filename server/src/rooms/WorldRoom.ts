@@ -46,6 +46,7 @@ import { Guilds } from "./guilds.js";
 import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
 import { GuildHall } from "./guildHall.js";
 import { Romance } from "./romance.js";
+import { Bonds } from "./bonds.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
@@ -74,6 +75,7 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   guildInfo: 500,
   guildHallInfo: 500,
   heartsInfo: 500,
+  friendsInfo: 500,
   guildChestOpen: 300,
   houseInfo: 500,
   questTrack: 300,
@@ -165,7 +167,34 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     reject: (client, reason) => this.reject(client, reason),
   });
   /** Build mode, the house chest, Rested and the Homeward charm (task 3.6c). */
+  /** Friends, bonds and marriage between players (task 3.7b). */
+  readonly bonds: Bonds = new Bonds({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    findPeer: (sid, pid) => this.social.findPeer(sid, pid),
+    sessionOf: (accountId) => [...this.accountBySession.entries()].find(([, a]) => a.id === accountId)?.[0],
+    whereOf: (sid) => {
+      const p = this.state.players.get(sid);
+      return p ? this.whereOf(sid, p.map) : undefined;
+    },
+    near: (client, npc) => !!this.npcs?.isNear(client, npc),
+    npcBound: (sid) => this.romance.bound(sid),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+    broadcast: (type, msg) => this.broadcast(type, msg),
+  });
   readonly home: Home = new Home({
+    household: (sid) => {
+      const plot = this.housing.instance(sid);
+      const r = plot === undefined ? undefined : this.housing.recordOf(plot);
+      return r && plot !== undefined && this.bonds.household(sid, r.ownerId) ? { plot, ownerId: r.ownerId } : undefined;
+    },
     state: () => this.state,
     houseMap: this.maps.house!,
     account: (sid) => this.accountBySession.get(sid),
@@ -190,6 +219,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   });
   /** Houses in the Hearthside Ward (task 3.6b). */
   readonly housing: Housing = new Housing({
+    household: (sid, ownerId) => this.bonds.household(sid, ownerId),
     account: (sid) => this.accountBySession.get(sid),
     client: (sid) => this.clients.find((c) => c.sessionId === sid),
     player: (sid) => this.state?.players.get(sid),
@@ -246,6 +276,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     },
     broadcast: (type, msg) => this.broadcast(type, msg),
     helped: (sid, npc) => this.quests.recall(sid, npc).helped,
+    playerMarried: (sid) => this.bonds.married(sid),
   });
   readonly guildHall: GuildHall = new GuildHall({
     maps: this.maps,
@@ -475,7 +506,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
 
     this.combat = new Combat({
-      practiceBonus: (sid) => this.home.bonus(sid),
+      practiceBonus: (sid) => this.home.bonus(sid) * this.bonds.bonus(sid),
       state: this.state,
       maps: this.maps,
       account: (sid) => this.accountBySession.get(sid),
@@ -512,6 +543,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => this.waystones.update(), 1000);
     this.clock.setInterval(() => void this.guildHall.update().catch(() => undefined), 1000);
     this.clock.setInterval(() => void this.romance.update().catch(() => undefined), 60_000);
+    this.clock.setInterval(() => this.bonds.update(), 2000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -574,6 +606,13 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("npcGift", (client, msg) => void this.romance.gift(client, msg).catch(() => undefined));
     this.handle("romance", (client, msg) => void this.romance.act(client, msg).catch(() => undefined));
     this.handle("heartsInfo", (client) => this.romance.sendView(client));
+    this.handle("friendRequest", (client, msg) => void this.bonds.request(client, msg).catch(() => undefined));
+    this.handle("friendRespond", (client, msg) => void this.bonds.respond(client, msg).catch(() => undefined));
+    this.handle("friendRemove", (client, msg) => void this.bonds.remove(client, msg).catch(() => undefined));
+    this.handle("bondRequest", (client, msg) => void this.bonds.bondRequest(client, msg).catch(() => undefined));
+    this.handle("bondRespond", (client, msg) => void this.bonds.bondRespond(client, msg).catch(() => undefined));
+    this.handle("bondEnd", (client, msg) => void this.bonds.end(client, msg).catch(() => undefined));
+    this.handle("friendsInfo", (client) => this.bonds.sendView(client.sessionId));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
     this.handle("stand", (client) => this.standUp(client.sessionId));
@@ -836,6 +875,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.guilds.join(client.sessionId);
     await this.guildHall.load(this.guilds.guildOf(client.sessionId)).catch(() => undefined);
     await this.romance.load(client.sessionId).catch(() => undefined);
+    await this.bonds.load(client.sessionId).catch(() => undefined);
     await this.waystones.join(client.sessionId);
     this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
@@ -886,6 +926,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.home.leave(client.sessionId);
     this.guildHall.leave(client.sessionId);
     this.romance.leave(client.sessionId);
+    this.bonds.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     const here = this.state.players.get(client.sessionId);
     if (account && here) {

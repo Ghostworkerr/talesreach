@@ -1,5 +1,6 @@
 import type { Room } from "@colyseus/sdk";
 import {
+  BOND_ICONS, BOND_NAMES, MARRY_FRIEND_DAYS, PLAYER_WEDDING_FEE, type BondKind, type FriendsView,
   COURT_HEARTS, ITEMS, MAX_HEARTS, PROPOSE_HEARTS, WEDDING_FEE, isBagPlace, isVillager,
   type GiftTaste, type HeartsView, type ItemView, type RomanceAct, type VillagerHearts,
 } from "@talesreach/shared";
@@ -23,6 +24,17 @@ const REFUSALS: Record<string, string> = {
   "not engaged": "You're not engaged to them.",
   "not courting": "You need to be courting them first.",
   "not married": "You're not married to them.",
+  // Friends and bonds between players (task 3.7b).
+  "already friends": "You're already friends.",
+  "friends full": "Your friends list is full.",
+  "not friends": "Become friends first.",
+  "has bond": "You already share a bond.",
+  "age groups": "Best friends and sworn siblings are for players of the same age group.",
+  "too soon": `You need to have been friends for ${MARRY_FRIEND_DAYS} days first.`,
+  "already married": "One of you is already married (or engaged).",
+  "go to the chapel": "Stand together beside Sister Ama at the chapel to marry.",
+  "married": "End the marriage first.",
+  "no bond": "You don't share a bond.",
 };
 
 const STATUS: Record<string, string> = { courting: "🌹 Courting", engaged: "💍 Engaged", spouse: "💒 Married" };
@@ -38,7 +50,10 @@ export class HeartsPanel {
   private readonly panel: HTMLElement;
   private readonly picker: HTMLElement;
   private view: HeartsView | null = null;
+  private friends: FriendsView | null = null;
+  private tab: "villagers" | "friends" = "villagers";
   private open = false;
+  private readonly chip: HTMLElement;
 
   constructor(
     private readonly root: HTMLElement,
@@ -62,7 +77,41 @@ export class HeartsPanel {
     this.picker.setAttribute("role", "dialog");
     this.picker.setAttribute("aria-label", "Give a gift");
     this.picker.hidden = true;
-    root.append(this.button, this.panel, this.picker);
+    this.chip = document.createElement("span");
+    this.chip.className = "together-chip";
+    this.chip.hidden = true;
+    root.append(this.button, this.panel, this.picker, this.chip);
+
+    // Friends and bonds between players (task 3.7b).
+    room.onMessage("friends", (v: FriendsView) => {
+      this.friends = v;
+      if (this.open && this.tab === "friends") this.render();
+    });
+    room.onMessage("friendInvite", (m: { pid: string; name: string }) =>
+      this.invite(`🤝 <b>${esc(m.name)}</b> would like to be friends.`, (yes) => this.room.send("friendRespond", { pid: m.pid, accept: yes })),
+    );
+    room.onMessage("bondInvite", (m: { pid: string; name: string; kind: BondKind }) => {
+      const text =
+        m.kind === "married"
+          ? `💍 <b>${esc(m.name)}</b> kneels and asks: will you marry me?`
+          : `${BOND_ICONS[m.kind]} <b>${esc(m.name)}</b> asks you to be ${m.kind === "best" ? "best friends" : "sworn siblings"}.`;
+      this.invite(text, (yes) => this.room.send("bondRespond", { pid: m.pid, accept: yes }), m.kind === "married" ? "I do 💍" : "Yes!");
+    });
+    room.onMessage("bondEvent", (m: { kind: string; name: string; items?: number; coins?: number }) => {
+      if (m.kind === "friend") host.toast(`🤝 You and ${m.name} are now friends!`);
+      else if (m.kind === "best" || m.kind === "sibling") this.banner(`${BOND_ICONS[m.kind]} ${BOND_NAMES[m.kind]}`, `You and ${m.name} — ${m.kind === "best" ? "best friends, for good." : "sworn siblings, through thick and thin."}`, "");
+      else if (m.kind === "end:married") this.banner("💔 Parted ways", `You and ${m.name} are no longer married. The cottage stays with its owner; the barrel and strongbox were split evenly${m.items ? ` (${m.items} things went to the Trading Post parcels)` : ""}.`, "sad");
+      else if (m.kind.startsWith("end:")) host.toast(`You and ${m.name} ended your bond.`);
+      audio.play(m.kind.startsWith("end:") ? "close" : "jingleQuest", { volume: 0.45 });
+    });
+    room.onMessage("together", (m: { bonus: number }) => {
+      const on = m.bonus > 1;
+      this.chip.hidden = !on;
+      if (on) {
+        this.chip.textContent = `💞 Together +${Math.round((m.bonus - 1) * 100)}%`;
+        this.chip.title = "Near your spouse (or best friend / sworn sibling): your skills improve a little faster.";
+      }
+    });
 
     room.onMessage("hearts", (v: HeartsView) => {
       this.view = v;
@@ -94,8 +143,28 @@ export class HeartsPanel {
       }
     });
     room.send("heartsInfo", {});
+    room.send("friendsInfo", {});
   }
 
+  /** Are we friends (the player menu asks)? */
+  isFriend(pid: string): boolean {
+    return !!this.friends?.friends.some((f) => f.pid === pid);
+  }
+
+  private invite(html: string, answer: (yes: boolean) => void, yesLabel = "Yes!") {
+    const box = document.createElement("div");
+    box.className = "invite panel bond-invite";
+    box.innerHTML = `<p>${html}</p><div class="row"><button class="btn" type="button" data-a="no">Not now</button><button class="btn" type="button" data-a="yes">${esc(yesLabel)}</button></div>`;
+    this.root.append(box);
+    audio.play("jingleQuest", { volume: 0.4 });
+    const done = (yes: boolean) => {
+      answer(yes);
+      box.remove();
+    };
+    box.querySelector('[data-a="yes"]')!.addEventListener("click", () => done(true));
+    box.querySelector('[data-a="no"]')!.addEventListener("click", () => done(false));
+    setTimeout(() => box.isConnected && box.remove(), 55_000);
+  }
   /** My spouse's villager id (the scene draws them at home). */
   spouse(): string {
     return this.view?.spouse?.id ?? "";
@@ -131,6 +200,7 @@ export class HeartsPanel {
     audio.play(this.open ? "open" : "close", { volume: 0.4 });
     if (this.open) {
       this.room.send("heartsInfo", {});
+      this.room.send("friendsInfo", {});
       this.render();
       this.panel.animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "ease-out" });
     }
@@ -138,8 +208,12 @@ export class HeartsPanel {
 
   private render() {
     const v = this.view;
-    const head = `<div class="head"><h2>💞 Friends &amp; family</h2><button type="button" class="close" aria-label="Close">✕</button></div>`;
-    if (!v) {
+    const head = `<div class="head"><h2>💞 Friends &amp; family</h2><button type="button" class="close" aria-label="Close">✕</button></div>
+      <div class="tabs" role="tablist"><button type="button" role="tab" class="tab${this.tab === "villagers" ? " on" : ""}" data-tab="villagers">🏘️ Villagers</button><button type="button" role="tab" class="tab${this.tab === "friends" ? " on" : ""}" data-tab="friends">🧑‍🤝‍🧑 Players</button></div>`;
+    if (this.tab === "friends") {
+      this.panel.innerHTML = `${head}${this.friendsHtml()}`;
+      this.hookFriends();
+    } else if (!v) {
       this.panel.innerHTML = `${head}<p class="note">Remembering everyone…</p>`;
     } else {
       const spouse = v.spouse
@@ -152,6 +226,59 @@ export class HeartsPanel {
       this.panel.innerHTML = `${head}${spouse}<p class="note">${how}</p><ul class="villagers">${rows}</ul>`;
     }
     this.panel.querySelector(".close")!.addEventListener("click", () => this.toggle());
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this.tab = b.dataset.tab as "villagers" | "friends";
+        audio.play("page", { volume: 0.4 });
+        this.render();
+      }),
+    );
+  }
+
+  private friendsHtml(): string {
+    const f = this.friends;
+    if (!f) return `<p class="note">Looking for your friends…</p>`;
+    const adult = this.view?.adult ?? false;
+    const help = `Tap a player in the world and choose “➕ Add friend”. Friends can become ⭐ best friends or 🤝 sworn siblings${adult ? `; after ${MARRY_FRIEND_DAYS} days, two adults can marry — stand together beside Sister Ama at the chapel and propose (${PLAYER_WEDDING_FEE} coins). Married players share a cottage and its barrel, and practise faster together` : ""}.`;
+    const rows = [...f.friends]
+      .sort((a, b) => Number(b.online) - Number(a.online) || Number(!!b.bond) - Number(!!a.bond) || b.days - a.days)
+      .map((x) => {
+        const acts: string[] = [];
+        if (x.can.includes("best")) acts.push(`<button class="btn small" data-bond="best" data-pid="${x.pid}" data-name="${esc(x.name)}">⭐ Best friends</button>`);
+        if (x.can.includes("sibling")) acts.push(`<button class="btn small" data-bond="sibling" data-pid="${x.pid}" data-name="${esc(x.name)}">🤝 Sworn siblings</button>`);
+        if (x.can.includes("married")) acts.push(`<button class="btn small" data-bond="married" data-pid="${x.pid}" data-name="${esc(x.name)}">💍 Propose</button>`);
+        if (x.bond) acts.push(`<button class="btn small danger" data-end="${x.pid}" data-name="${esc(x.name)}" data-kind="${x.bond}">${x.bond === "married" ? "💔 Divorce" : "End bond"}</button>`);
+        else acts.push(`<button class="btn small danger" data-remove="${x.pid}" data-name="${esc(x.name)}">Remove</button>`);
+        return `<li class="${x.online ? "on" : "off"}${x.bond ? ` bond-${x.bond}` : ""}"><span class="dot"></span><b>${esc(x.name)}</b>
+          ${x.bond ? `<span class="chip">${BOND_ICONS[x.bond]} ${BOND_NAMES[x.bond]}</span>` : ""} <span class="note">friends ${x.days} day${x.days === 1 ? "" : "s"}</span>
+          <span class="acts">${acts.join("")}</span></li>`;
+      })
+      .join("");
+    return `<p class="note">${help}</p><p class="note">${f.friends.length}/${f.max} friends</p><ul class="friends">${rows || "<li class='note'>No friends yet — go say hello to someone!</li>"}</ul>`;
+  }
+
+  private hookFriends() {
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-bond]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const kind = b.dataset.bond as BondKind;
+        if (kind === "married" && !confirm(`Propose to ${b.dataset.name}? You both need to stand beside Sister Ama at the chapel; the wedding costs you ${PLAYER_WEDDING_FEE} coins if they say yes.`)) return;
+        this.room.send("bondRequest", { pid: b.dataset.pid!, kind });
+        audio.play("click", { volume: 0.5 });
+      }),
+    );
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-end]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const married = b.dataset.kind === "married";
+        if (!confirm(married ? `Divorce ${b.dataset.name}? Each cottage stays with its owner; the barrel and strongbox are split evenly.` : `End your bond with ${b.dataset.name}? You'll still be friends.`)) return;
+        this.room.send("bondEnd", { pid: b.dataset.end! });
+      }),
+    );
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-remove]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (!confirm(`Remove ${b.dataset.name} from your friends?`)) return;
+        this.room.send("friendRemove", { pid: b.dataset.remove! });
+      }),
+    );
   }
 
   private row(x: VillagerHearts) {

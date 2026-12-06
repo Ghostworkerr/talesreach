@@ -43,6 +43,8 @@ export class HomeUi {
   private readonly chest: HTMLElement;
   private readonly restedChip: HTMLElement;
   private home = false;
+  /** In my spouse's cottage (task 3.7b): the barrel is ours too. */
+  private shared = false;
   private mode: "off" | "list" | "place" | "pickup" = "off";
   private placing: ItemView | null = null;
   private ghost: Phaser.GameObjects.Container | null = null;
@@ -83,7 +85,10 @@ export class HomeUi {
     this.restedChip.title = "Rested: your skills improve 15% faster.";
     root.append(this.button, this.panel, this.bar, this.chest, this.restedChip);
 
-    room.onMessage("atHome", (m: { home: boolean }) => this.setHome(m.home));
+    room.onMessage("atHome", (m: { home: boolean; shared?: boolean }) => {
+      this.shared = !!m.shared;
+      this.setHome(m.home);
+    });
     room.onMessage("houseChest", (m: { items: ItemView[] }) => {
       this.chestItems = m.items;
       this.renderChest();
@@ -167,7 +172,7 @@ export class HomeUi {
       return true;
     }
     if (this.mode === "list") return false;
-    if (!this.home) return false;
+    if (!this.home && !this.shared) return false;
     const c = this.furniture.chestAt(p);
     if (!c) return false;
     const me = this.host.myPosition();

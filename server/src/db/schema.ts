@@ -207,6 +207,20 @@ export const blocks = pgTable(
   (t) => [primaryKey({ columns: [t.accountId, t.blockedId] })],
 );
 
+/** Friends and bonds between players (task 3.7b). One row per pair, a < b. */
+export const bonds = pgTable(
+  "bonds",
+  {
+    a: text("a").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+    b: text("b").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+    friendSince: timestamp("friend_since", { withTimezone: true }).notNull(),
+    /** "" (friends), "best", "sibling" or "married". */
+    kind: text("kind").notNull().default(""),
+    kindSince: timestamp("kind_since", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.a, t.b] })],
+);
+
 /** Player reports: the admin queue. Evidence is the recent chat, captured by the server. */
 export const reports = pgTable("reports", {
   id: serial("id").primaryKey(),
@@ -373,6 +387,15 @@ export const CREATE_TABLES = [
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
   sql`CREATE INDEX IF NOT EXISTS guild_log_guild_idx ON guild_log(guild_id, id)`,
+  sql`CREATE TABLE IF NOT EXISTS bonds (
+    a text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    b text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    friend_since timestamptz NOT NULL,
+    kind text NOT NULL DEFAULT '',
+    kind_since timestamptz,
+    PRIMARY KEY (a, b)
+  )`,
+  sql`CREATE INDEX IF NOT EXISTS bonds_b_idx ON bonds(b)`,
   sql`CREATE TABLE IF NOT EXISTS houses (
     plot integer PRIMARY KEY,
     owner_id text NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,

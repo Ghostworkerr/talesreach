@@ -32,3 +32,4 @@ export * from "./questGuide.js";
 export * from "./furniture.js";
 export * from "./guildHall.js";
 export * from "./romance.js";
+export * from "./bonds.js";

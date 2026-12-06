@@ -28,6 +28,8 @@ export interface SocialHooks {
   typing(active: boolean): void;
   /** Am I an Officer or Leader of a guild (may invite)? */
   canGuildInvite?(): boolean;
+  /** Already friends (task 3.7b)? */
+  isFriend?(pid: string): boolean;
 }
 type Channel = "local" | "party" | "guild";
 
@@ -223,6 +225,7 @@ export class SocialUI {
     };
     if (!this.blocked.has(pid)) add("Invite to party", () => this.room.send("partyInvite", { pid }));
     if (!this.blocked.has(pid)) add("Trade", () => this.room.send("tradeInvite", { pid }));
+    if (!this.blocked.has(pid) && !this.hooks.isFriend?.(pid)) add("➕ Add friend", () => this.room.send("friendRequest", { pid }));
     if (!this.blocked.has(pid) && !renown?.guildTag && this.hooks.canGuildInvite?.()) add("🛡️ Invite to guild", () => this.room.send("guildInvite", { pid }));
     if (this.muted.has(pid)) add("Unmute", () => this.setMuted(pid, false, name));
     else add("Mute", () => this.setMuted(pid, true, name));
