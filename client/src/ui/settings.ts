@@ -1,5 +1,6 @@
 import { audio, type AudioSettings } from "../audio";
 import { account, ApiError } from "../account";
+import { prefs, type Prefs, type Quality } from "../prefs";
 
 /** Gear button + settings panel (sound sliders). Built as HTML so it's sharp and accessible. */
 export function mountSettings(root: HTMLElement) {
@@ -67,6 +68,7 @@ export function mountSettings(root: HTMLElement) {
   render(audio.settings);
   audio.onChange(render);
 
+  panel.append(graphicsSection());
   panel.append(accountSection());
   const links = document.createElement("p");
   links.className = "note links";
@@ -84,6 +86,61 @@ export function mountSettings(root: HTMLElement) {
   });
 
   root.append(button, panel);
+}
+
+/** Quality (Low/Medium/High) and Low-data mode (task 2.12). */
+function graphicsSection(): HTMLElement {
+  const box = document.createElement("section");
+  box.className = "graphics";
+  const qRow = document.createElement("div");
+  qRow.className = "quality-row";
+  const qName = document.createElement("span");
+  qName.textContent = "Quality";
+  const group = document.createElement("div");
+  group.className = "seg";
+  group.setAttribute("role", "radiogroup");
+  group.setAttribute("aria-label", "Graphics quality");
+  const buttons = new Map<Quality, HTMLButtonElement>();
+  for (const [q, label] of [
+    ["low", "Low"],
+    ["medium", "Medium"],
+    ["high", "High"],
+  ] as const) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn small";
+    b.textContent = label;
+    b.setAttribute("role", "radio");
+    b.addEventListener("click", () => {
+      prefs.set({ quality: q });
+      audio.play("select", { volume: 0.6 });
+      b.animate([{ transform: "scale(0.9)" }, { transform: "scale(1)" }], { duration: 140 });
+    });
+    buttons.set(q, b);
+    group.append(b);
+  }
+  qRow.append(qName, group);
+
+  const dRow = document.createElement("label");
+  dRow.className = "toggle-row";
+  const dText = document.createElement("span");
+  dText.textContent = "Low-data mode (no music downloads)";
+  const data = document.createElement("input");
+  data.type = "checkbox";
+  data.addEventListener("change", () => prefs.set({ lowData: data.checked }));
+  dRow.append(dText, data);
+
+  const render = (p: Prefs) => {
+    for (const [q, b] of buttons) {
+      b.classList.toggle("on", p.quality === q);
+      b.setAttribute("aria-checked", String(p.quality === q));
+    }
+    data.checked = p.lowData;
+  };
+  render(prefs.get());
+  prefs.onChange(render);
+  box.append(qRow, dRow);
+  return box;
 }
 
 /** "Your save": show a save code for other devices, or use one from another device. */

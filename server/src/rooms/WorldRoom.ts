@@ -50,6 +50,14 @@ const COLOUR_COUNT = 8;
 
 /** Interest management runs every this many ticks (4 times a second). */
 const VIEW_EVERY_TICKS = 5;
+/** Read-only requests answered at most once per this many ms per player (see throttled()). */
+const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
+  inventory: 300,
+  skills: 300,
+  questLog: 300,
+  shopOpen: 500,
+  boardOpen: 500,
+};
 
 /**
  * The first region room. Clients send intentions; the server validates every
@@ -393,6 +401,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.players.delete(client.sessionId);
     this.queues.delete(client.sessionId);
     this.lastSeq.delete(client.sessionId);
+    this.forgetAsks(client.sessionId);
     this.state.playerCount = this.state.players.size;
   }
 
@@ -549,8 +558,41 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.onMessage(type, (client, payload: unknown) => {
       const parsed = parseClientMessage(type, payload);
       if (!parsed.ok) return this.reject(client, parsed.reason);
-      fn(client, parsed.data as ClientMessage<T>);
+      const run = () => fn(client, parsed.data as ClientMessage<T>);
+      const gap = REQUEST_GAP_MS[type];
+      if (gap) this.throttled(client.sessionId, type, gap, run);
+      else run();
     });
+  }
+
+  /**
+   * "Show me" requests that read the database (bag, shop, skills, quests) are answered at most
+   * once per gap per player: extra asks inside the gap fold into one answer at the gap's end,
+   * so spamming them can't hammer the database but the screen still ends up up to date.
+   */
+  private readonly lastAsk = new Map<string, number>();
+  private readonly pendingAsk = new Map<string, ReturnType<typeof setTimeout>>();
+  private throttled(sid: string, type: string, gap: number, run: () => void) {
+    const key = `${sid}:${type}`;
+    if (this.pendingAsk.has(key)) return;
+    const wait = (this.lastAsk.get(key) ?? 0) + gap - Date.now();
+    const go = () => {
+      this.pendingAsk.delete(key);
+      if (!this.state.players.has(sid)) return;
+      this.lastAsk.set(key, Date.now());
+      run();
+    };
+    if (wait <= 0) go();
+    else this.pendingAsk.set(key, setTimeout(go, wait));
+  }
+
+  private forgetAsks(sid: string) {
+    for (const [key, timer] of this.pendingAsk) {
+      if (!key.startsWith(`${sid}:`)) continue;
+      clearTimeout(timer);
+      this.pendingAsk.delete(key);
+    }
+    for (const key of this.lastAsk.keys()) if (key.startsWith(`${sid}:`)) this.lastAsk.delete(key);
   }
 
   /** A fire you can cook at: a campfire point, the inn's hearth or a camp — and you're beside it. */

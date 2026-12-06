@@ -212,4 +212,24 @@ describe("combat messages (task 2.3)", () => {
     expect((await sheet).xp.unarmed).toBe(practised);
     await again.room.leave();
   });
+
+  it("abuse: spamming database-reading requests is folded into a few answers (2.12)", async () => {
+    const p = await newPlayer();
+    let sheets = 0;
+    let bags = 0;
+    p.room.onMessage("skills", () => (sheets += 1));
+    p.room.onMessage("inventory", () => (bags += 1));
+    // 12 of each in a burst (24 messages: under the 30-a-second connection limit).
+    for (let i = 0; i < 12; i++) {
+      p.room.send("skills", {});
+      p.room.send("inventory", {});
+    }
+    await wait(1500);
+    // One answer now and one folded answer at the end of the gap.
+    expect(sheets).toBeGreaterThanOrEqual(1);
+    expect(sheets).toBeLessThanOrEqual(3);
+    expect(bags).toBeGreaterThanOrEqual(1);
+    expect(bags).toBeLessThanOrEqual(3);
+    await p.room.leave();
+  });
 });

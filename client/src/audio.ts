@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { prefs } from "./prefs";
 
 /**
  * Talesreach audio: music (by mood, crossfaded, loaded only when needed),
@@ -240,6 +241,22 @@ class AudioManager {
     return this.settings.muted ? 0 : this.settings.ambience * level * 0.7;
   }
 
+  /** Low-data mode turned on: let go of music and ambience; turned off: start them again. */
+  applyLowData(on: boolean) {
+    if (on) {
+      const music = this.music;
+      this.music = null;
+      this.currentKey = "";
+      if (music) this.fadeTo(music, 0, () => music.destroy());
+      for (const entry of this.ambience.values()) {
+        const sound = entry.sound;
+        entry.sound = null;
+        entry.loading = false;
+        if (sound) this.fadeTo(sound, 0, () => sound.destroy());
+      }
+    } else if (this.scene && !this.scene.sound.locked) this.restart();
+  }
+
   /** Called once the phone allows sound: start what should already be playing. */
   private restart() {
     const mood = this.mood;
@@ -254,6 +271,8 @@ class AudioManager {
     const scene = this.scene;
     if (!scene) return;
     if (scene.cache.audio.exists(key)) return ready();
+    // Low-data mode: music and ambience are big downloads, so they are skipped.
+    if (prefs.get().lowData) return;
     // The loader runs one batch at a time: wait for the current batch, then load ours.
     if (scene.load.isLoading()) {
       scene.load.once(Phaser.Loader.Events.COMPLETE, () => this.withAudio(key, url, ready));
@@ -273,3 +292,4 @@ class AudioManager {
 }
 
 export const audio = new AudioManager();
+prefs.onChange((p) => audio.applyLowData(p.lowData));

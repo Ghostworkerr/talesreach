@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import type { Room } from "@colyseus/sdk";
 import { CROPS, ITEMS, PLOT_H, PLOT_REACH, PLOT_TILES, PLOT_W, RIPE, parseTiles, type CropId, type TileView, type Vec2 } from "@talesreach/shared";
 import { audio } from "./audio";
+import { prefs } from "./prefs";
 import type { CharacterView } from "./character";
 
 /** A farm plot as the server shares it. */
@@ -189,7 +190,8 @@ export class FarmView {
 
   update(deltaMs: number) {
     this.t += deltaMs;
-    // Crops sway in the breeze.
+    // Crops sway in the breeze (not on Low quality).
+    if (prefs.get().quality === "low") return;
     for (const a of this.plots.values()) a.crops.forEach((c, i) => c.setRotation(Math.sin(this.t / 700 + i * 0.9 + a.state.x) * 0.06));
   }
 

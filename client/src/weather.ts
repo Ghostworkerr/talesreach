@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { WEATHER_BLEND_MS, WEATHER_EFFECTS, type WeatherKind } from "@talesreach/shared";
 import { audio, type AmbienceLayer } from "./audio";
+import { PARTICLE_SCALE, prefs } from "./prefs";
 
 /** What the server says about the sky. */
 export interface SkyState {
@@ -110,8 +111,9 @@ export class WeatherView {
     this.fog2.setVisible(show && fog > 0.01);
     this.vignette.setVisible(show && fog > 0.01);
     if (show) {
-      this.drawRain(view, Math.round(rainCount), dt, now === "storm" ? 1.6 : 1);
-      this.drawSnow(view, Math.round(snowCount), dt);
+      const k = PARTICLE_SCALE[prefs.get().quality];
+      this.drawRain(view, Math.round(rainCount * k), dt, now === "storm" ? 1.6 : 1);
+      this.drawSnow(view, Math.round(snowCount * k), dt);
       this.drawFog(view, fog, dt);
     } else this.splashes = [];
     this.lightning(sky, serverNow, now === "storm" && t > 0.5, indoors, view);

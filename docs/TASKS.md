@@ -57,7 +57,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 2.10 Quest board with generated jobs + 5 hand-written quests; NPC memory v1;
       NPC bounty board.
 - [x] 2.11 Rented farm plot with 4 crops, watering, seasons.
-- [ ] 2.12 Low-data mode, quality setting, "world is waking up" screen, load test with
+- [x] 2.12 Low-data mode, quality setting, "world is waking up" screen, load test with
       50 bot players, fresh security review session.
 - **Gate:** 10 people play an hour on mixed devices, nobody can teleport or dupe, half want
   to return. Then public launch on talesreach.pages.dev and an itch.io page.

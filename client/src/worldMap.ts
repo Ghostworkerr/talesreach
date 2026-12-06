@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { CHUNK_TILES, parseTiledMap, type GameMap } from "@talesreach/shared";
 import { SHEETS } from "./art";
+import { prefs, preloadTiles } from "./prefs";
 import type { LightSource } from "./lighting";
 
 /** Draw order of the map layers (characters go between Furniture and Above). */
@@ -29,8 +30,6 @@ interface Chunk {
 }
 
 const LAYER_NAMES = ["Ground", "Walls", "Decor", "Furniture", "Above"] as const;
-/** Keep chunks this many tiles beyond the screen (so walking never shows a gap). */
-const PRELOAD_TILES = 12;
 /** Drop chunks this far (in chunks) outside the needed area (saves memory on phones). */
 const UNLOAD_MARGIN = 1;
 
@@ -91,7 +90,7 @@ export class StreamedMap {
   /** Load chunks the camera needs (plus a margin); unload ones far away. */
   stream(view: Phaser.Geom.Rectangle): Promise<void> {
     const t = this.map.grid.tile;
-    const pad = PRELOAD_TILES * t;
+    const pad = preloadTiles(prefs.get()) * t;
     const span = CHUNK_TILES * t;
     const cx0 = Math.max(0, Math.floor((view.x - pad) / span));
     const cy0 = Math.max(0, Math.floor((view.y - pad) / span));

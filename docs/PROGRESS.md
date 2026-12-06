@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.11** is finished, tested (265 tests) and on `main`.
-**Next task: 2.12 (low-data mode, quality setting, "world is waking up" screen, load test with 50 bots, security review)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.12** (all of Phase 2) is finished, tested (269 tests) and on `main`.
+**Next task: 3.1 (player trading + market with listing fee and sales tax; orders board)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -216,6 +216,17 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   animations) and `client/src/ui/farmPanel.ts` (grid, sow picker, water, harvest, pay rent).
   `hud.setAction` now relabels when the same target's label changes.
 
+- Quality + low-data (from 2.12): `client/src/prefs.ts` keeps `quality` (low/medium/high) and
+  `lowData` in localStorage (`talesreach.prefs`), first guessed from the device (saveData, memory,
+  cores). Settings panel has a Quality switch and a Low-data toggle. Low quality: weather particles
+  ×0.35 (medium ×0.7), no camp-fire extra lights or flicker, no crop sway. Low-data: no music or
+  ambience downloads (`audio.withAudio` skips; `applyLowData` fades them out), map preloads 4 tiles
+  ahead instead of 12. Server: database-reading requests (`inventory`, `skills`, `questLog`,
+  `shopOpen`, `boardOpen`) are answered at most once per 300–500 ms per player (`REQUEST_GAP_MS` +
+  `throttled()` in WorldRoom; extra asks fold into one later answer). Load test: `npm run loadtest`
+  (`tools/loadtest/fifty.load.ts`, not part of check) — 50 bots walking and chatting for 20 s; on the
+  dev PC a tick took 1.8 ms on average (p95 6.5 ms, budget 50 ms), no bot dropped.
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -258,7 +269,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.9 Gathering + crafting + vendor | done | herbs/berries/mushrooms/logs/ore regrow, fishing, cooking + smelting + smithing recipes with skill levels, Bram's stall (buy/sell, daily cap, falling prices) |
 | 2.10 Quests + board + NPC memory | done | 5 hand-written quests, job board that follows the world, 4 Watch bounties, NPCs remember you, quest log/tracker/markers |
 | 2.11 Farm plot | done | 8 rentable plots, carrots/cabbages/potatoes/wheat by season, watering (rain helps), grows only while you play, harvest, bread + baked potatoes |
-| 2.12 | not started | next: low-data mode, quality setting, load test, security review |
+| 2.12 Low-data + quality + load test | done | Low/Medium/High quality, low-data mode, waking-up screen checked (live server woke in 3 s), 50-bot load test passes, security review (request spam throttled) |
+| 3.1 | not started | next: player trading + market |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -299,3 +311,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.9 done — gathering, crafting and a shop. Around the Crossroads you can now pick herbs, berries and mushrooms, chop fallen logs and mine iron rocks (they look picked-over when used up and grow back), and fish at any pond. Cook at any fire (a panel lists recipes, like mushroom stew) and use the anvil to smelt ore into iron and forge an iron helm or sword once your Smithing is high enough — beginners sometimes botch it and lose a little. Bram the trader has a stall on the market square: buy bread, apples, camping kits, logs and basic gear, and sell him what you find (he pays less for things he already has lots of, and only so much per day). Animations for picking, chopping, mining, casting a line, reeling in and hammering at the anvil. 244 tests.
 - 2026-12-06: 2.10 done — quests. People now have work for you: a gold "!" floats over anyone with a quest. Marta wants the barley rats dealt with (and later the graveyard ghouls), Tobin needs mushrooms and herbs for a stew, Lark wants you to visit the Ancient Grove for her ballad, and Bram needs iron bars. A quest board on the market square posts jobs that follow the world (hunts for whatever monsters are out in force, deliveries for what Bram has run out of) and the Watch's bounties on the troll, the Hollow Stag, goblin shamans and bandits. A 📖 quest log (J), a little tracker at the top right, a "?" over people waiting for you, and a banner with sparkles when you finish. NPCs now remember you: they greet you as a friend after you've met, and thank you for what you did for them. 257 tests.
 - 2026-12-06: 2.11 done — farming. Eight plots of tilled earth in Brightfield Farms can be rented for 20 coins a week (one each; your first comes with a watering can). Buy seeds from Bram and sow carrots, cabbages, potatoes or wheat — each only in its seasons, and nothing grows in winter. Water them (or let the rain do it); like hunger, crops only grow while you're in the world. When they're ripe they sparkle; harvest them into your bags. Bake potatoes and turn three wheat into two loaves at any fire. Animations for sowing (a puff of earth), watering (a tipped can and falling drops), harvesting (produce flying to you) and crops swaying in the breeze. 265 tests.
+- 2026-12-06: 2.12 done — Phase 2 complete. Settings now have a Quality switch (Low/Medium/High: fewer raindrops and snowflakes, no flickering extra lights and no swaying crops on Low) and a Low-data mode (no music downloads, smaller map preloading; turned on by itself if the phone asks to save data). The waking-up screen was checked (the live server woke in 3 s). A 50-bot load test (`npm run loadtest`) passes easily. Security review: every message is schema-checked, size- and rate-limited and range-checked; one gap fixed — asking for your bag/shop/skills/quests over and over is now folded into a few answers so it can't hammer the database. 269 tests.
