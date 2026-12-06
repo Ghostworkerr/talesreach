@@ -19,3 +19,4 @@ export * from "./survival.js";
 export * from "./crafting.js";
 export * from "./quests.js";
 export * from "./farming.js";
+export * from "./market.js";

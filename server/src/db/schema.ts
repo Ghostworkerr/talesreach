@@ -58,6 +58,30 @@ export const plots = pgTable("plots", {
   crops: text("crops").notNull().default("[]"),
 });
 
+/** Things for sale at the Trading Post (task 3.1). The item row itself waits in place "market". */
+export const marketListings = pgTable("market_listings", {
+  id: serial("id").primaryKey(),
+  sellerId: text("seller_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  sellerName: text("seller_name").notNull(),
+  itemId: text("item_id").notNull(),
+  def: text("def").notNull(),
+  qty: integer("qty").notNull(),
+  dur: integer("dur").notNull().default(0),
+  price: integer("price").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+/** "Wanted" orders (task 3.1). The coins for what's still wanted (qty × price) are held by the post. */
+export const marketOrders = pgTable("market_orders", {
+  id: serial("id").primaryKey(),
+  buyerId: text("buyer_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  buyerName: text("buyer_name").notNull(),
+  def: text("def").notNull(),
+  qty: integer("qty").notNull(),
+  price: integer("price").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
 /** Append-only record of every item that appears, changes hands, merges or is destroyed. */
 export const itemLog = pgTable("item_log", {
   id: serial("id").primaryKey(),
@@ -201,4 +225,24 @@ export const CREATE_TABLES = [
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
   sql`CREATE INDEX IF NOT EXISTS item_log_account_idx ON item_log(account_id, id)`,
+  sql`CREATE TABLE IF NOT EXISTS market_listings (
+    id serial PRIMARY KEY,
+    seller_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    seller_name text NOT NULL,
+    item_id text NOT NULL UNIQUE,
+    def text NOT NULL,
+    qty integer NOT NULL,
+    dur integer NOT NULL DEFAULT 0,
+    price integer NOT NULL,
+    expires_at timestamptz NOT NULL
+  )`,
+  sql`CREATE TABLE IF NOT EXISTS market_orders (
+    id serial PRIMARY KEY,
+    buyer_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    buyer_name text NOT NULL,
+    def text NOT NULL,
+    qty integer NOT NULL,
+    price integer NOT NULL,
+    expires_at timestamptz NOT NULL
+  )`,
 ];

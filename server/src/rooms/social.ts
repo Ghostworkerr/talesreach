@@ -130,6 +130,18 @@ export class Social {
     return a !== b && (a.hidden.has(b.account.id) || b.hidden.has(a.account.id));
   }
 
+  /** Another player by public id, if neither has blocked the other (task 3.1 trading). */
+  findPeer(sessionId: string, pid: string): { sessionId: string; name: string; pid: string } | null {
+    const me = this.players.get(sessionId);
+    const them = this.byPid(pid);
+    if (!me || !them || them === me || this.hiddenBetween(me, them)) return null;
+    return { sessionId: them.client.sessionId, name: them.name, pid: them.pid };
+  }
+
+  pidOf(sessionId: string): string | undefined {
+    return this.players.get(sessionId)?.pid;
+  }
+
   // ---------------------------------------------------------------- block / report
   async block(client: Client, msg: ClientMessage<"block">) {
     const me = this.players.get(client.sessionId);

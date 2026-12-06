@@ -5,6 +5,10 @@ import { EquipMessage, SpecialMessage } from "./weapons.js";
 import { LowerSkillMessage, SetTitleMessage, SkillsRequestMessage } from "./skills.js";
 import { CookMessage, DrinkMessage, UseItemMessage } from "./survival.js";
 import { BuyMessage, CraftMessage, SellMessage, ShopOpenMessage } from "./crafting.js";
+import {
+  MarketBuyMessage, MarketCancelMessage, MarketListMessage, MarketOpenMessage, OrderCancelMessage, OrderFillMessage, OrderPostMessage,
+  ParcelCollectMessage, TradeAcceptMessage, TradeCancelMessage, TradeInviteMessage, TradeOfferMessage, TradeRespondMessage,
+} from "./market.js";
 import { HarvestMessage, PlantMessage, PlotRentMessage, WaterMessage } from "./farming.js";
 import { BoardOpenMessage, QuestAbandonMessage, QuestAcceptMessage, QuestLogMessage, QuestTurnInMessage } from "./quests.js";
 import { DiscardItemMessage, InventoryRequestMessage, MoveItemMessage, RepairItemMessage } from "./items.js";
@@ -82,6 +86,19 @@ export const ClientMessageSchemas = {
   plant: PlantMessage,
   water: WaterMessage,
   harvest: HarvestMessage,
+  marketOpen: MarketOpenMessage,
+  marketList: MarketListMessage,
+  marketBuy: MarketBuyMessage,
+  marketCancel: MarketCancelMessage,
+  orderPost: OrderPostMessage,
+  orderFill: OrderFillMessage,
+  orderCancel: OrderCancelMessage,
+  parcelCollect: ParcelCollectMessage,
+  tradeInvite: TradeInviteMessage,
+  tradeRespond: TradeRespondMessage,
+  tradeOffer: TradeOfferMessage,
+  tradeAccept: TradeAcceptMessage,
+  tradeCancel: TradeCancelMessage,
 } as const;
 
 export type ClientMessageType = keyof typeof ClientMessageSchemas;

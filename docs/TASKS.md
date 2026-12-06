@@ -63,7 +63,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
   to return. Then public launch on talesreach.pages.dev and an itch.io page.
 
 ## Phase 3 — The society
-- [ ] 3.1 Player trading + market with listing fee and sales tax; orders board.
+- [x] 3.1 Player trading + market with listing fee and sales tax; orders board.
 - [ ] 3.2 All professions and crafting chains from GAME_SPEC §8; quality tiers; NPC jobs.
 - [ ] 3.3 Reputation per town/faction; Fame/Infamy; titles shown above names.
 - [ ] 3.4 Crime, Wanted levels, guards, fines/jail/pardon; PvP lawless zones; player

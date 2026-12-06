@@ -193,6 +193,7 @@ export class SocialUI {
       menu.append(b);
     };
     if (!this.blocked.has(pid)) add("Invite to party", () => this.room.send("partyInvite", { pid }));
+    if (!this.blocked.has(pid)) add("Trade", () => this.room.send("tradeInvite", { pid }));
     if (this.muted.has(pid)) add("Unmute", () => this.setMuted(pid, false, name));
     else add("Mute", () => this.setMuted(pid, true, name));
     if (this.blocked.has(pid)) add("Unblock", () => this.room.send("unblock", { pid }));

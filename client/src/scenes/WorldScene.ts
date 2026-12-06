@@ -16,6 +16,7 @@ import {
   type Appearance,
   INTERACT_RANGE,
   BOARD_RANGE,
+  MARKET_RANGE,
   WORLD_DAY_MS,
   worldTime,
   type GameMap,
@@ -52,6 +53,8 @@ import { QuestPanel } from "../ui/questPanel";
 import { QuestView } from "../questView";
 import { FarmView } from "../farmView";
 import { FarmPanel } from "../ui/farmPanel";
+import { MarketPanel } from "../ui/marketPanel";
+import { TradePanel } from "../ui/tradePanel";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -440,6 +443,10 @@ export class WorldScene extends Phaser.Scene {
         });
         new CraftPanel(uiRoot, room, { items: () => bag.contents, openBag: () => bag.show() });
         new ShopPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
+        // Trading with other players (task 3.1).
+        new MarketPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
+        new TradePanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
+        room.onMessage("tradeCheer", (m: { x: number; y: number }) => this.coinShower(m.x, m.y));
         const quests = new QuestPanel(uiRoot, room, { items: () => bag.contents, toast: (text) => combatUi.toast(text) });
         if (this.hud)
           this.hud.onChoice = (id, speaker) => {
@@ -803,6 +810,29 @@ export class WorldScene extends Phaser.Scene {
     this.tweens.add({ targets: t, y: y - 14, x: x + (Math.random() - 0.5) * 8, alpha: 0, duration: 1800, ease: "Sine.easeOut", onComplete: () => t.destroy() });
   }
 
+  /** A trade done between two players (task 3.1): coins hop between them and sparkle. */
+  private coinShower(x: number, y: number) {
+    for (let i = 0; i < 10; i++) {
+      const t = this.add
+        .text(x, y - 10, i % 3 === 0 ? "✨" : "🪙", { fontFamily: "serif", fontSize: "8px" })
+        .setOrigin(0.5)
+        .setDepth(DEPTH.labels - 1)
+        .setResolution(WORLD_ZOOM)
+        .setScale(0.4);
+      const a = (i / 10) * Math.PI * 2;
+      this.tweens.add({
+        targets: t,
+        x: x + Math.cos(a) * 18,
+        y: y - 18 + Math.sin(a) * 8,
+        scale: 1,
+        alpha: { from: 1, to: 0 },
+        duration: 700 + i * 30,
+        ease: "Quad.easeOut",
+        onComplete: () => t.destroy(),
+      });
+    }
+  }
+
   /** Clock, lighting, staff idling, and the action button for whatever is close by. */
   private updateWorld(deltaMs: number) {
     const time = worldTime(Date.now() + this.serverOffset + this.devTimeShift);
@@ -844,6 +874,11 @@ export class WorldScene extends Phaser.Scene {
         if (p.type === "weapon_rack" || p.type === "anvil") {
           const d = Math.hypot(p.x - me.x, p.y - me.y);
           if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: p.type === "anvil" ? "Anvil (smith & mend)" : "Weapon rack", d };
+          continue;
+        }
+        if (p.type === "market") {
+          const d = Math.hypot(p.x - me.x, p.y - me.y);
+          if (d <= MARKET_RANGE - 4 && (!best || d < best.d)) best = { name: p.name, label: "🏪 Trading Post", d };
           continue;
         }
         if (p.type === "quest_board") {

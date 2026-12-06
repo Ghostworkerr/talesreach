@@ -17,7 +17,7 @@ import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
 import { audio, type SfxName } from "./audio";
 import type { CombatUi } from "./ui/combatUi";
-import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook } from "./monsterArt";
+import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
 export interface FighterView {
@@ -603,6 +603,12 @@ export class CombatView {
       if (pt.type === "anvil") this.racks.push(drawAnvil(this.scene, pt.x, pt.y + 5));
       if (pt.type === "well") this.racks.push(drawWell(this.scene, pt.x, pt.y + 6));
       if (pt.type === "quest_board") this.racks.push(drawQuestBoard(this.scene, pt.x, pt.y + 6));
+      if (pt.type === "market") {
+        const sign = drawMarketSign(this.scene, pt.x - 14, pt.y + 10);
+        // The board sways a little in the breeze.
+        this.scene.tweens.add({ targets: sign, angle: { from: -1.5, to: 1.5 }, duration: 1800, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        this.racks.push(sign);
+      }
       if (pt.type !== "weapon_rack") continue;
       const g = this.scene.add.graphics().setDepth(pt.y + 4);
       const x = pt.x;

@@ -1,8 +1,15 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import { ITEMS, SAVE_CODE_ALPHABET, isBagPlace, STARTING_COINS, WORLD_DAY_MS, repairCost, type EquipSlot, type ItemView, type Needs, type Wallet } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, plots, reports, sessions } from "./schema.js";
+import {
+  ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost,
+  type EquipSlot, type ItemView, type MarketView, type Needs, type Wallet,
+} from "@talesreach/shared";
+import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import {
+  MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
+  type ListingRecord, type Offer, type OrderRecord, type TradePlan,
+} from "./market.js";
 import { KIT_VERSION, planExchange, planGrant, planKit, planMove, type ExchangeRequest, type ExchangeResult, type Grant, type MoveResult } from "./inventory.js";
 
 export type Account = typeof accounts.$inferSelect;
@@ -47,6 +54,11 @@ export interface PlotRecord {
   crops: string;
 }
 export type RentResult = "ok" | "taken" | "has" | "poor";
+export type TradeResult = "ok" | "missing" | "full" | "poor";
+export type ListResult = "ok" | "missing" | "poor" | "too many";
+export type BuyResult = "ok" | "gone" | "own" | "poor" | "full" | "changed";
+export type FillResult = "ok" | "gone" | "own" | "missing";
+export type PostResult = "ok" | "poor" | "too many";
 
 /** Everything the game needs from account storage. Two implementations below. */
 export interface AccountStore {
@@ -126,9 +138,37 @@ export interface AccountStore {
   exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult>;
   /** Coins earned selling to NPC shops since then (the daily cap). */
   vendorEarnings(accountId: string, sinceMs: number): Promise<number>;
+
+  // --- trading (task 3.1): each runs in one transaction with every account and row involved locked ---
+  /** Swap two players' offers (whole stacks + coins). All or nothing. */
+  trade(a: { id: string; offer: Offer }, b: { id: string; offer: Offer }): Promise<TradeResult>;
+  marketView(accountId: string, now: number): Promise<MarketView>;
+  /** Put an item from your bags up for sale (pays the listing fee). */
+  listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number): Promise<ListResult>;
+  /** Buy a listing at `price` (refused as "changed" if that isn't its price). */
+  buyListing(buyerId: string, listingId: number, price: number, now: number): Promise<BuyResult>;
+  /** Take your listing back into your bags. */
+  cancelListing(accountId: string, listingId: number): Promise<"ok" | "gone" | "full">;
+  /** Post a "wanted" order: qty × price coins are held by the post, plus the fee. */
+  postOrder(accountId: string, buyerName: string, def: string, qty: number, price: number, now: number): Promise<PostResult>;
+  /** Hand over up to `qty` for an order; they wait for the buyer as a parcel. */
+  fillOrder(sellerId: string, orderId: number, qty: number, now: number): Promise<{ result: FillResult; n: number; coins: number }>;
+  /** Stop your order: the held coins come back. */
+  cancelOrder(accountId: string, orderId: number): Promise<"ok" | "gone">;
+  /** Parcels at the post into your bags, as many as fit. */
+  collectParcels(accountId: string): Promise<{ moved: number; left: number }>;
+  /** Run out of time: listings become parcels for their sellers, orders give their coins back. */
+  expireMarket(now: number): Promise<number>;
 }
 
 const toView = (r: { id: string; def: string; qty: number; dur: number; place: string }): ItemView => ({ id: r.id, def: r.def, qty: r.qty, dur: r.dur, place: r.place });
+
+const listingRecord = (l: typeof marketListings.$inferSelect): ListingRecord => ({
+  id: l.id, sellerId: l.sellerId, sellerName: l.sellerName, itemId: l.itemId, def: l.def, qty: l.qty, dur: l.dur, price: l.price, expiresAt: l.expiresAt.getTime(),
+});
+const orderRecord = (o: typeof marketOrders.$inferSelect): OrderRecord => ({
+  id: o.id, buyerId: o.buyerId, buyerName: o.buyerName, def: o.def, qty: o.qty, price: o.price, expiresAt: o.expiresAt.getTime(),
+});
 
 /** The most the world pays in one go (anything bigger is a bug, refused). */
 export const MAX_REWARD = 10_000;
@@ -317,7 +357,7 @@ export class SqlAccountStore implements AccountStore {
     return this.db.transaction(async (tx) => {
       await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for("update");
       const [row] = await tx.select().from(items).where(and(eq(items.id, itemId), eq(items.accountId, accountId))).for("update");
-      if (!row) return "missing";
+      if (!row || !isHeld(row.place)) return "missing";
       if (qty > row.qty) return "too many";
       if (qty === row.qty) await tx.delete(items).where(eq(items.id, itemId));
       else await tx.update(items).set({ qty: row.qty - qty }).where(eq(items.id, itemId));
@@ -331,7 +371,7 @@ export class SqlAccountStore implements AccountStore {
       const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
       const [row] = await tx.select().from(items).where(and(eq(items.id, itemId), eq(items.accountId, accountId))).for("update");
       const def = row ? ITEMS[row.def] : undefined;
-      if (!a || !row || !def) return { result: "missing" as const, cost: 0 };
+      if (!a || !row || !def || !isHeld(row.place)) return { result: "missing" as const, cost: 0 };
       const cost = repairCost(def, row.dur);
       if (cost <= 0) return { result: "fine" as const, cost: 0 };
       if (a.coins < cost) return { result: "poor" as const, cost };
@@ -412,6 +452,202 @@ export class SqlAccountStore implements AccountStore {
       }
       return "ok" as const;
     });
+  }
+
+  // ---------- trading (task 3.1) ----------
+  /** Lock accounts in id order (two trades at once can never deadlock). */
+  private async lockAccounts(tx: Db, ids: string[]): Promise<Map<string, Account>> {
+    const out = new Map<string, Account>();
+    for (const id of [...new Set(ids)].sort()) {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, id)).for("update");
+      if (a) out.set(id, a);
+    }
+    return out;
+  }
+
+  private async ownedLocked(tx: Db, accountId: string): Promise<ItemView[]> {
+    return (await tx.select().from(items).where(eq(items.accountId, accountId)).for("update")).map(toView);
+  }
+
+  private async applyPlan(tx: Db, plan: TradePlan, accts: Map<string, Account>) {
+    for (const op of plan.ops) {
+      if (op.k === "move") await tx.update(items).set({ accountId: op.to, place: op.place }).where(eq(items.id, op.id));
+      else if (op.k === "qty") await tx.update(items).set({ qty: op.qty }).where(eq(items.id, op.id));
+      else await tx.insert(items).values({ id: op.id, accountId: op.accountId, def: op.def, qty: op.qty, dur: op.dur, place: op.place });
+    }
+    for (const l of plan.itemLog) await tx.insert(itemLog).values(l);
+    for (const c of plan.coins) {
+      const a = accts.get(c.accountId)!;
+      a.coins += c.delta;
+      await tx.update(accounts).set({ coins: a.coins }).where(eq(accounts.id, a.id));
+      await tx.insert(economyLog).values({ accountId: a.id, coinsDelta: c.delta, chestDelta: 0, coinsAfter: a.coins, chestAfter: a.chestCoins, reason: c.reason });
+    }
+  }
+
+  async trade(a: { id: string; offer: Offer }, b: { id: string; offer: Offer }): Promise<TradeResult> {
+    if (a.id === b.id) return "missing";
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [a.id, b.id]);
+      const A = accts.get(a.id);
+      const B = accts.get(b.id);
+      if (!A || !B) return "missing";
+      const r = planTrade(
+        { id: a.id, coins: A.coins, items: await this.ownedLocked(tx, a.id), offer: a.offer },
+        { id: b.id, coins: B.coins, items: await this.ownedLocked(tx, b.id), offer: b.offer },
+      );
+      if (r.result !== "ok") return r.result;
+      await this.applyPlan(tx, r.plan, accts);
+      return "ok";
+    });
+  }
+
+  async marketView(accountId: string, now: number): Promise<MarketView> {
+    const ls = await this.db.select().from(marketListings).orderBy(desc(marketListings.id)).limit(300);
+    const os = await this.db.select().from(marketOrders).orderBy(desc(marketOrders.id)).limit(300);
+    const parcels = await this.db.select().from(items).where(and(eq(items.accountId, accountId), eq(items.place, PARCEL_PLACE)));
+    return marketViewOf(ls.map(listingRecord), os.map(orderRecord), parcels.map(toView), accountId, now);
+  }
+
+  async listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number): Promise<ListResult> {
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [accountId]);
+      const a = accts.get(accountId);
+      if (!a) return "missing";
+      const mine = await tx.select({ id: marketListings.id }).from(marketListings).where(eq(marketListings.sellerId, accountId));
+      if (mine.length >= MAX_LISTINGS) return "too many";
+      const have = await this.ownedLocked(tx, accountId);
+      const r = planList(accountId, a.coins, have, itemId, listingFee(price));
+      if (r.result !== "ok") return r.result;
+      const item = have.find((i) => i.id === itemId)!;
+      await this.applyPlan(tx, r.plan, accts);
+      await tx.insert(marketListings).values({ sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, price, expiresAt: new Date(now + LISTING_MS) });
+      return "ok";
+    });
+  }
+
+  async buyListing(buyerId: string, listingId: number, price: number, now: number): Promise<BuyResult> {
+    return this.db.transaction(async (tx) => {
+      const [first] = await tx.select().from(marketListings).where(eq(marketListings.id, listingId));
+      if (!first) return "gone";
+      const accts = await this.lockAccounts(tx, [buyerId, first.sellerId]);
+      const [l] = await tx.select().from(marketListings).where(eq(marketListings.id, listingId)).for("update");
+      const buyer = accts.get(buyerId);
+      if (!l || !buyer || !accts.has(l.sellerId)) return "gone";
+      if (l.price !== price) return "changed";
+      const [row] = await tx.select().from(items).where(eq(items.id, l.itemId)).for("update");
+      const item = row ? { ...toView(row), accountId: row.accountId } : undefined;
+      const r = planBuy(listingRecord(l), item, buyerId, buyer.coins, await this.ownedLocked(tx, buyerId), now);
+      if (r.result !== "ok") return r.result;
+      await this.applyPlan(tx, r.plan, accts);
+      await tx.delete(marketListings).where(eq(marketListings.id, listingId));
+      return "ok";
+    });
+  }
+
+  async cancelListing(accountId: string, listingId: number): Promise<"ok" | "gone" | "full"> {
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [accountId]);
+      const [l] = await tx.select().from(marketListings).where(and(eq(marketListings.id, listingId), eq(marketListings.sellerId, accountId))).for("update");
+      if (!l || !accts.has(accountId)) return "gone";
+      const { plan, left } = planCollect(accountId, await this.ownedLocked(tx, accountId), [l.itemId], `market_cancel:${l.id}`);
+      if (left) return "full";
+      await this.applyPlan(tx, plan, accts);
+      await tx.delete(marketListings).where(eq(marketListings.id, listingId));
+      return "ok";
+    });
+  }
+
+  async postOrder(accountId: string, buyerName: string, def: string, qty: number, price: number, now: number): Promise<PostResult> {
+    const total = qty * price;
+    const fee = listingFee(total);
+    if (!ITEMS[def] || !Number.isInteger(total) || total <= 0) return "poor";
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [accountId]);
+      const a = accts.get(accountId);
+      if (!a || a.coins < total + fee) return "poor";
+      const mine = await tx.select({ id: marketOrders.id }).from(marketOrders).where(eq(marketOrders.buyerId, accountId));
+      if (mine.length >= MAX_ORDERS) return "too many";
+      const [o] = await tx.insert(marketOrders).values({ buyerId: accountId, buyerName, def, qty, price, expiresAt: new Date(now + ORDER_MS) }).returning();
+      await this.applyPlan(tx, { ops: [], itemLog: [], coins: [{ accountId, delta: -total, reason: `order_hold:${o!.id}` }, { accountId, delta: -fee, reason: `order_fee:${o!.id}` }] }, accts);
+      return "ok";
+    });
+  }
+
+  async fillOrder(sellerId: string, orderId: number, qty: number, now: number) {
+    return this.db.transaction(async (tx) => {
+      const none = (result: FillResult) => ({ result, n: 0, coins: 0 });
+      const [first] = await tx.select().from(marketOrders).where(eq(marketOrders.id, orderId));
+      if (!first) return none("gone");
+      const accts = await this.lockAccounts(tx, [sellerId, first.buyerId]);
+      const [o] = await tx.select().from(marketOrders).where(eq(marketOrders.id, orderId)).for("update");
+      if (!o || !accts.has(sellerId) || !accts.has(o.buyerId)) return none("gone");
+      const r = planFill(orderRecord(o), sellerId, await this.ownedLocked(tx, sellerId), qty, now);
+      if (r.result !== "ok") return none(r.result);
+      const n = Math.min(qty, o.qty);
+      await this.applyPlan(tx, r.plan, accts);
+      if (o.qty - n <= 0) await tx.delete(marketOrders).where(eq(marketOrders.id, orderId));
+      else await tx.update(marketOrders).set({ qty: o.qty - n }).where(eq(marketOrders.id, orderId));
+      return { result: "ok" as const, n, coins: sellerGets(n * o.price) };
+    });
+  }
+
+  async cancelOrder(accountId: string, orderId: number): Promise<"ok" | "gone"> {
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [accountId]);
+      const [o] = await tx.select().from(marketOrders).where(and(eq(marketOrders.id, orderId), eq(marketOrders.buyerId, accountId))).for("update");
+      if (!o || !accts.has(accountId)) return "gone";
+      const refund = o.qty * o.price;
+      if (refund > 0) await this.applyPlan(tx, { ops: [], itemLog: [], coins: [{ accountId, delta: refund, reason: `order_refund:${o.id}` }] }, accts);
+      await tx.delete(marketOrders).where(eq(marketOrders.id, orderId));
+      return "ok";
+    });
+  }
+
+  async collectParcels(accountId: string) {
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [accountId]);
+      if (!accts.has(accountId)) return { moved: 0, left: 0 };
+      const have = await this.ownedLocked(tx, accountId);
+      const ids = have.filter((i) => i.place === PARCEL_PLACE).map((i) => i.id);
+      const { plan, left } = planCollect(accountId, have, ids, "parcel");
+      await this.applyPlan(tx, plan, accts);
+      return { moved: plan.ops.length, left };
+    });
+  }
+
+  async expireMarket(now: number): Promise<number> {
+    const at = new Date(now);
+    let n = 0;
+    const ls = await this.db.select().from(marketListings).where(sql`${marketListings.expiresAt} <= ${at.toISOString()}`).limit(100);
+    for (const first of ls) {
+      await this.db.transaction(async (tx) => {
+        const accts = await this.lockAccounts(tx, [first.sellerId]);
+        const [l] = await tx.select().from(marketListings).where(eq(marketListings.id, first.id)).for("update");
+        if (!l || l.expiresAt.getTime() > now) return;
+        const [row] = await tx.select().from(items).where(eq(items.id, l.itemId)).for("update");
+        const plan: TradePlan = { ops: [], itemLog: [], coins: [] };
+        if (row && row.accountId === l.sellerId && row.place === MARKET_PLACE) {
+          plan.ops.push({ k: "move", id: row.id, to: l.sellerId, place: PARCEL_PLACE });
+          plan.itemLog.push({ accountId: l.sellerId, itemId: row.id, def: row.def, qtyDelta: 0, reason: `market_expired:${l.id}` });
+        }
+        await this.applyPlan(tx, plan, accts);
+        await tx.delete(marketListings).where(eq(marketListings.id, l.id));
+        n++;
+      });
+    }
+    const os = await this.db.select().from(marketOrders).where(sql`${marketOrders.expiresAt} <= ${at.toISOString()}`).limit(100);
+    for (const first of os) {
+      await this.db.transaction(async (tx) => {
+        const accts = await this.lockAccounts(tx, [first.buyerId]);
+        const [o] = await tx.select().from(marketOrders).where(eq(marketOrders.id, first.id)).for("update");
+        if (!o || o.expiresAt.getTime() > now || !accts.has(o.buyerId)) return;
+        const refund = o.qty * o.price;
+        if (refund > 0) await this.applyPlan(tx, { ops: [], itemLog: [], coins: [{ accountId: o.buyerId, delta: refund, reason: `order_expired:${o.id}` }] }, accts);
+        await tx.delete(marketOrders).where(eq(marketOrders.id, o.id));
+        n++;
+      });
+    }
+    return n;
   }
 
   async vendorEarnings(accountId: string, sinceMs: number): Promise<number> {
@@ -759,7 +995,7 @@ export class MemoryAccountStore implements AccountStore {
   async discardItem(accountId: string, itemId: string, qty: number): Promise<DiscardResult> {
     if (!Number.isInteger(qty) || qty <= 0) return "too many";
     const row = this.items.get(itemId);
-    if (!row || row.accountId !== accountId) return "missing";
+    if (!row || row.accountId !== accountId || !isHeld(row.place)) return "missing";
     if (qty > row.qty) return "too many";
     if (qty === row.qty) this.items.delete(itemId);
     else row.qty -= qty;
@@ -771,7 +1007,7 @@ export class MemoryAccountStore implements AccountStore {
     const a = this.accounts.get(accountId);
     const row = this.items.get(itemId);
     const def = row ? ITEMS[row.def] : undefined;
-    if (!a || !row || row.accountId !== accountId || !def) return { result: "missing", cost: 0 };
+    if (!a || !row || row.accountId !== accountId || !def || !isHeld(row.place)) return { result: "missing", cost: 0 };
     const cost = repairCost(def, row.dur);
     if (cost <= 0) return { result: "fine", cost: 0 };
     if (a.coins < cost) return { result: "poor", cost };
@@ -846,6 +1082,143 @@ export class MemoryAccountStore implements AccountStore {
       this.addLog(a, coins, 0, req.reason);
     }
     return "ok";
+  }
+
+  // ---------- trading (task 3.1): synchronous inside each call, so atomic in Node ----------
+  private readonly listings = new Map<number, ListingRecord>();
+  private readonly orders = new Map<number, OrderRecord>();
+  private nextListing = 1;
+  private nextOrder = 1;
+
+  private applyPlan(plan: TradePlan) {
+    for (const op of plan.ops) {
+      if (op.k === "move") {
+        const r = this.items.get(op.id)!;
+        r.accountId = op.to;
+        r.place = op.place;
+      } else if (op.k === "qty") this.items.get(op.id)!.qty = op.qty;
+      else this.items.set(op.id, { id: op.id, accountId: op.accountId, def: op.def, qty: op.qty, dur: op.dur, place: op.place });
+    }
+    for (const l of plan.itemLog) this.logItem(l.accountId, l.itemId, l.def, l.qtyDelta, l.reason);
+    for (const c of plan.coins) {
+      const a = this.accounts.get(c.accountId)!;
+      a.coins += c.delta;
+      this.addLog(a, c.delta, 0, c.reason);
+    }
+  }
+
+  async trade(a: { id: string; offer: Offer }, b: { id: string; offer: Offer }): Promise<TradeResult> {
+    const A = this.accounts.get(a.id);
+    const B = this.accounts.get(b.id);
+    if (!A || !B || a.id === b.id) return "missing";
+    const r = planTrade({ id: a.id, coins: A.coins, items: this.owned(a.id), offer: a.offer }, { id: b.id, coins: B.coins, items: this.owned(b.id), offer: b.offer });
+    if (r.result !== "ok") return r.result;
+    this.applyPlan(r.plan);
+    return "ok";
+  }
+
+  async marketView(accountId: string, now: number) {
+    const ls = [...this.listings.values()].sort((x, y) => y.id - x.id);
+    const os = [...this.orders.values()].sort((x, y) => y.id - x.id);
+    return marketViewOf(ls, os, this.owned(accountId), accountId, now);
+  }
+
+  async listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number): Promise<ListResult> {
+    const a = this.accounts.get(accountId);
+    if (!a) return "missing";
+    if ([...this.listings.values()].filter((l) => l.sellerId === accountId).length >= MAX_LISTINGS) return "too many";
+    const have = this.owned(accountId);
+    const r = planList(accountId, a.coins, have, itemId, listingFee(price));
+    if (r.result !== "ok") return r.result;
+    const item = have.find((i) => i.id === itemId)!;
+    this.applyPlan(r.plan);
+    const id = this.nextListing++;
+    this.listings.set(id, { id, sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, price, expiresAt: now + LISTING_MS });
+    return "ok";
+  }
+
+  async buyListing(buyerId: string, listingId: number, price: number, now: number): Promise<BuyResult> {
+    const l = this.listings.get(listingId);
+    const buyer = this.accounts.get(buyerId);
+    if (!l || !buyer || !this.accounts.has(l.sellerId)) return "gone";
+    if (l.price !== price) return "changed";
+    const r = planBuy(l, this.items.get(l.itemId), buyerId, buyer.coins, this.owned(buyerId), now);
+    if (r.result !== "ok") return r.result;
+    this.applyPlan(r.plan);
+    this.listings.delete(listingId);
+    return "ok";
+  }
+
+  async cancelListing(accountId: string, listingId: number): Promise<"ok" | "gone" | "full"> {
+    const l = this.listings.get(listingId);
+    if (!l || l.sellerId !== accountId) return "gone";
+    const { plan, left } = planCollect(accountId, this.owned(accountId), [l.itemId], `market_cancel:${l.id}`);
+    if (left) return "full";
+    this.applyPlan(plan);
+    this.listings.delete(listingId);
+    return "ok";
+  }
+
+  async postOrder(accountId: string, buyerName: string, def: string, qty: number, price: number, now: number): Promise<PostResult> {
+    const total = qty * price;
+    const fee = listingFee(total);
+    const a = this.accounts.get(accountId);
+    if (!a || !ITEMS[def] || !Number.isInteger(total) || total <= 0 || a.coins < total + fee) return "poor";
+    if ([...this.orders.values()].filter((o) => o.buyerId === accountId).length >= MAX_ORDERS) return "too many";
+    const id = this.nextOrder++;
+    this.orders.set(id, { id, buyerId: accountId, buyerName, def, qty, price, expiresAt: now + ORDER_MS });
+    this.applyPlan({ ops: [], itemLog: [], coins: [{ accountId, delta: -total, reason: `order_hold:${id}` }, { accountId, delta: -fee, reason: `order_fee:${id}` }] });
+    return "ok";
+  }
+
+  async fillOrder(sellerId: string, orderId: number, qty: number, now: number) {
+    const o = this.orders.get(orderId);
+    if (!o || !this.accounts.has(sellerId) || !this.accounts.has(o.buyerId)) return { result: "gone" as FillResult, n: 0, coins: 0 };
+    const r = planFill(o, sellerId, this.owned(sellerId), qty, now);
+    if (r.result !== "ok") return { result: r.result as FillResult, n: 0, coins: 0 };
+    const n = Math.min(qty, o.qty);
+    this.applyPlan(r.plan);
+    o.qty -= n;
+    if (o.qty <= 0) this.orders.delete(orderId);
+    return { result: "ok" as FillResult, n, coins: sellerGets(n * o.price) };
+  }
+
+  async cancelOrder(accountId: string, orderId: number): Promise<"ok" | "gone"> {
+    const o = this.orders.get(orderId);
+    if (!o || o.buyerId !== accountId) return "gone";
+    const refund = o.qty * o.price;
+    if (refund > 0) this.applyPlan({ ops: [], itemLog: [], coins: [{ accountId, delta: refund, reason: `order_refund:${o.id}` }] });
+    this.orders.delete(orderId);
+    return "ok";
+  }
+
+  async collectParcels(accountId: string) {
+    if (!this.accounts.has(accountId)) return { moved: 0, left: 0 };
+    const have = this.owned(accountId);
+    const { plan, left } = planCollect(accountId, have, have.filter((i) => i.place === PARCEL_PLACE).map((i) => i.id), "parcel");
+    this.applyPlan(plan);
+    return { moved: plan.ops.length, left };
+  }
+
+  async expireMarket(now: number) {
+    let n = 0;
+    for (const l of [...this.listings.values()]) {
+      if (l.expiresAt > now) continue;
+      const row = this.items.get(l.itemId);
+      if (row && row.accountId === l.sellerId && row.place === MARKET_PLACE) {
+        this.applyPlan({ ops: [{ k: "move", id: row.id, to: l.sellerId, place: PARCEL_PLACE }], itemLog: [{ accountId: l.sellerId, itemId: row.id, def: row.def, qtyDelta: 0, reason: `market_expired:${l.id}` }], coins: [] });
+      }
+      this.listings.delete(l.id);
+      n++;
+    }
+    for (const o of [...this.orders.values()]) {
+      if (o.expiresAt > now) continue;
+      const refund = o.qty * o.price;
+      if (refund > 0 && this.accounts.has(o.buyerId)) this.applyPlan({ ops: [], itemLog: [], coins: [{ accountId: o.buyerId, delta: refund, reason: `order_expired:${o.id}` }] });
+      this.orders.delete(o.id);
+      n++;
+    }
+    return n;
   }
 
   async vendorEarnings(accountId: string, sinceMs: number) {

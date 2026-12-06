@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.12** (all of Phase 2) is finished, tested (269 tests) and on `main`.
-**Next task: 3.1 (player trading + market with listing fee and sales tax; orders board)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
+Everything up to and including **task 3.1** is finished, tested (290 tests) and on `main`.
+**Next task: 3.2 (all professions and crafting chains from GAME_SPEC §8; quality tiers; NPC jobs)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -227,6 +227,21 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   (`tools/loadtest/fifty.load.ts`, not part of check) — 50 bots walking and chatting for 20 s; on the
   dev PC a tick took 1.8 ms on average (p95 6.5 ms, budget 50 ms), no bot dropped.
 
+- Trading (from 3.1): rules/schemas in `shared/src/market.ts` (fee 2% min 1, sales tax 8%, 8 listings,
+  5 orders, 7-day expiry, 6 trade slots, MAX_PRICE 50k). Pure planners in `server/src/db/market.ts`
+  (`planTrade`, `planList`, `planBuy`, `planCollect`, `planFill`, `marketViewOf`): items keep their id
+  when they change hands; a listed item sits in place `market`, goods waiting for you in place `parcel`
+  (`isHeld()` = bag or worn; move/discard/repair/sell/trade refuse anything else). Store methods in both
+  engines (`trade`, `marketView`, `listItem`, `buyListing`, `cancelListing`, `postOrder`, `fillOrder`,
+  `cancelOrder`, `collectParcels`, `expireMarket`); SQL locks accounts in id order, then the rows.
+  Tables `market_listings` and `market_orders`. Room logic `server/src/rooms/market.ts` (trade
+  invitations, the shared table — any change un-accepts both, closes if you walk apart >64 px or are
+  downed; Trading Post actions only within 48 px of map point `market_1` at the red stall (59,79)).
+  Client: `client/src/ui/marketPanel.ts` (Buy/Sell/Orders/Parcels), `client/src/ui/tradePanel.ts`
+  (invitation card, two-sided table, coin shower + handshake), "Trade" in the player menu, swaying coin
+  sign `drawMarketSign`. Tests: `tests/market.test.ts` (store, both engines, incl. races) and
+  `tests/market-live.test.ts` (real server, cheating clients).
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -270,7 +285,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.10 Quests + board + NPC memory | done | 5 hand-written quests, job board that follows the world, 4 Watch bounties, NPCs remember you, quest log/tracker/markers |
 | 2.11 Farm plot | done | 8 rentable plots, carrots/cabbages/potatoes/wheat by season, watering (rain helps), grows only while you play, harvest, bread + baked potatoes |
 | 2.12 Low-data + quality + load test | done | Low/Medium/High quality, low-data mode, waking-up screen checked (live server woke in 3 s), 50-bot load test passes, security review (request spam throttled) |
-| 3.1 | not started | next: player trading + market |
+| 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
+| 3.2 | not started | next: professions, crafting chains, quality tiers, NPC jobs |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -312,3 +328,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.10 done — quests. People now have work for you: a gold "!" floats over anyone with a quest. Marta wants the barley rats dealt with (and later the graveyard ghouls), Tobin needs mushrooms and herbs for a stew, Lark wants you to visit the Ancient Grove for her ballad, and Bram needs iron bars. A quest board on the market square posts jobs that follow the world (hunts for whatever monsters are out in force, deliveries for what Bram has run out of) and the Watch's bounties on the troll, the Hollow Stag, goblin shamans and bandits. A 📖 quest log (J), a little tracker at the top right, a "?" over people waiting for you, and a banner with sparkles when you finish. NPCs now remember you: they greet you as a friend after you've met, and thank you for what you did for them. 257 tests.
 - 2026-12-06: 2.11 done — farming. Eight plots of tilled earth in Brightfield Farms can be rented for 20 coins a week (one each; your first comes with a watering can). Buy seeds from Bram and sow carrots, cabbages, potatoes or wheat — each only in its seasons, and nothing grows in winter. Water them (or let the rain do it); like hunger, crops only grow while you're in the world. When they're ripe they sparkle; harvest them into your bags. Bake potatoes and turn three wheat into two loaves at any fire. Animations for sowing (a puff of earth), watering (a tipped can and falling drops), harvesting (produce flying to you) and crops swaying in the breeze. 265 tests.
 - 2026-12-06: 2.12 done — Phase 2 complete. Settings now have a Quality switch (Low/Medium/High: fewer raindrops and snowflakes, no flickering extra lights and no swaying crops on Low) and a Low-data mode (no music downloads, smaller map preloading; turned on by itself if the phone asks to save data). The waking-up screen was checked (the live server woke in 3 s). A 50-bot load test (`npm run loadtest`) passes easily. Security review: every message is schema-checked, size- and rate-limited and range-checked; one gap fixed — asking for your bag/shop/skills/quests over and over is now folded into a few answers so it can't hammer the database. 269 tests.
+- 2026-12-06: 3.1 done — trading. Tap another player → Trade: both put up to six things and some coins on the table; any change un-ticks both sides; when both accept the swap happens all at once (coins hop between you). The Trading Post at the red stall on the market square: list your things for sale (small fee; the post keeps 8% when it sells, the rest reaches you even while you're away), buy what others listed, post "wanted" orders (your coins are held) that others fill from their bags, and collect parcels. Nothing can be copied: items keep their ids, everything happens in one locked transaction and is logged. 290 tests.

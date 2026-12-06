@@ -89,7 +89,8 @@ export interface MovePlan {
  */
 export function planMove(items: ItemView[], id: string, to: number | EquipSlot): MovePlan {
   const item = items.find((i) => i.id === id);
-  if (!item) return { result: "missing", changes: [] };
+  // Only things in your bags or worn can be moved (not goods waiting at the Trading Post).
+  if (!item || !(isBagPlace(item.place) || isEquipSlot(item.place))) return { result: "missing", changes: [] };
   const def = ITEMS[item.def];
   const dest = typeof to === "number" ? bagPlace(to) : to;
   if (dest === item.place) return { result: "same", changes: [] };

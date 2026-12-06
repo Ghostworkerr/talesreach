@@ -234,6 +234,20 @@ export function drawQuestBoard(scene: Phaser.Scene, x: number, y: number) {
   return g.setPosition(x, y).setDepth(y);
 }
 
+/** The Trading Post's sign (task 3.1): a post with a swinging board showing a gold coin and scales. */
+export function drawMarketSign(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 10, 4);
+  g.fillStyle(0x5a3b22, 1).fillRect(-1, -26, 2, 26); // post
+  g.fillStyle(0x5a3b22, 1).fillRect(-1, -26, 12, 1.5); // arm
+  g.fillStyle(0x3a2a1a, 1).fillRect(3, -24.5, 0.6, 2).fillRect(9, -24.5, 0.6, 2); // chains
+  g.fillStyle(0x8a6a42, 1).fillRect(1, -22.5, 11, 9); // board
+  g.fillStyle(0x6e5030, 1).fillRect(1, -22.5, 11, 1).fillRect(1, -14.5, 11, 1);
+  g.fillStyle(0xffd84a, 1).fillCircle(6.5, -18, 2.6); // coin
+  g.fillStyle(0xc99a1e, 1).fillCircle(6.5, -18, 1.4);
+  return g.setPosition(x, y).setDepth(y);
+}
+
 /** A goblin totem: a stack of carved, painted heads with feathers. */
 export function drawTotem(scene: Phaser.Scene, x: number, y: number) {
   const g = scene.add.graphics();

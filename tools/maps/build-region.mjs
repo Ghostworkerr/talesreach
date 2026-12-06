@@ -309,5 +309,9 @@ for (const layer of ["decor", "furniture", "above"]) m.put(layer, 57, 80, 0);
 m.point("quest_board_1", "quest_board", 57, 80);
 m.solid(57, 80);
 
+// The Trading Post (task 3.1): the red stall at the west end of the market square. Players list
+// goods for each other, post orders and collect parcels here. The stall tile is already solid.
+m.point("market_1", "market", 59, 79);
+
 writeMap(m, OUT, "The Crossroads");
 console.log(`wrote ${OUT} (${W}x${H}, ${m.objects.length} objects)`);
