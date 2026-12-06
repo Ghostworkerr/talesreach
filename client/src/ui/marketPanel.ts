@@ -1,6 +1,6 @@
 import type { Room } from "@colyseus/sdk";
 import {
-  ITEMS, ITEM_IDS, MAX_ORDER_QTY, MAX_PRICE, SALES_TAX_PCT, isBagPlace, listingFee, sellerGets,
+  ITEMS, ITEM_IDS, MAX_ORDER_QTY, MAX_PRICE, policy, isBagPlace, listingFee, sellerGets,
   type ItemView, type MarketView,
 } from "@talesreach/shared";
 import { audio } from "../audio";
@@ -125,7 +125,7 @@ export class MarketPanel {
       const pricing = this.pricing ? bag.find((i) => i.id === this.pricing) : undefined;
       const suggest = pricing ? Math.max(1, (ITEMS[pricing.def]?.value ?? 1) * pricing.qty) : 0;
       body =
-        `<p class="note">Listing costs ${listingFee(100)} coins per 100 (at least 1). When it sells, the post keeps ${SALES_TAX_PCT}% and the rest is yours — even while you're away. Up to 8 at a time, for a week.</p>` +
+        `<p class="note">Listing costs ${listingFee(100)} coins per 100 (at least 1). When it sells, the post keeps ${policy.salesTax}% (set by the crown) and the rest is yours — even while you're away. Up to 8 at a time, for a week.</p>` +
         (pricing
           ? `<div class="pricing"><b>${icon(pricing.def)} ${name(pricing.def)}${pricing.qty > 1 ? ` ×${pricing.qty}` : ""}</b>
               <label>Price 🪙 <input type="number" inputmode="numeric" min="1" max="${MAX_PRICE}" value="${suggest}" class="price-in"></label>

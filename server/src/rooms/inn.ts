@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { INTERACT_RANGE, ROOM_PRICE, type ClientMessage, type GameMap, type MapPoint, type Wallet } from "@talesreach/shared";
+import { INTERACT_RANGE, policy, type ClientMessage, type GameMap, type MapPoint, type Wallet } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 
@@ -97,9 +97,9 @@ export class Inn {
     if (!account) return;
     if (this.room.wanted?.(client.sessionId)) return this.room.reject(client, "wanted");
     if (!this.nearInnkeeper(client)) return this.room.reject(client, "too far");
-    const result = await getAccountStore().rentRoom(account.id, ROOM_PRICE, Date.now());
+    const result = await getAccountStore().rentRoom(account.id, policy.roomPrice, Date.now());
     if (result !== "ok") return this.room.reject(client, "not enough coins");
-    client.send("notice", { text: `You rented a room for ${ROOM_PRICE} coins. Rest in your bed to wake up there.` });
+    client.send("notice", { text: `You rented a room for ${policy.roomPrice} coins. Rest in your bed to wake up there.` });
     client.send("sound", { name: "coins" });
     await this.sendWallet(client);
   }

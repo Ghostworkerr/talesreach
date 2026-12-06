@@ -1,5 +1,5 @@
 import type { Room } from "@colyseus/sdk";
-import { CROPS, CROP_IDS, ITEMS, PLOT_RENT, PLOT_RENT_MS, RIPE, inSeason, isBagPlace, parseTiles, type CropId, type ItemView, type Season } from "@talesreach/shared";
+import { CROPS, CROP_IDS, ITEMS, policy, PLOT_RENT_MS, RIPE, inSeason, isBagPlace, parseTiles, type CropId, type ItemView, type Season } from "@talesreach/shared";
 import { audio } from "../audio";
 import type { PlotView } from "../farmView";
 
@@ -79,8 +79,8 @@ export class FarmPanel {
     let body: string;
     if (!rented) {
       body = `<p>Six squares of good earth in Brightfield Farms. Grow carrots, cabbages, potatoes, wheat, barley, hops or flax — each in its season.</p>
-        <p class="note">Rent: <b>🪙 ${PLOT_RENT}</b> a week. Comes with a watering can. One plot each.</p>
-        <button type="button" class="btn" data-act="rent">Rent this plot (🪙 ${PLOT_RENT})</button>`;
+        <p class="note">Rent: <b>🪙 ${policy.plotRent}</b> a week. Comes with a watering can. One plot each.</p>
+        <button type="button" class="btn" data-act="rent">Rent this plot (🪙 ${policy.plotRent})</button>`;
     } else if (!mine) {
       body = `<p>This is <b>${p.owner}</b>'s plot. Best not to trample it.</p>`;
     } else {
@@ -112,7 +112,7 @@ export class FarmPanel {
           <button type="button" class="btn small" data-act="harvest" ${ripe ? "" : "disabled"}>🧺 Harvest${ripe ? ` (${ripe})` : ""}</button>
         </div>
         <p class="note">${season}. Crops grow only while you're in the world and watered — rain waters them for you.${p.resting ? " <b>Resting:</b> out of season or you're away." : ""}</p>
-        <p class="note">Rent left: ${days}d ${hours}h. ${left <= PLOT_RENT_MS ? `<button type="button" class="btn small" data-act="rent">Pay another week (🪙 ${PLOT_RENT})</button>` : ""}</p>`;
+        <p class="note">Rent left: ${days}d ${hours}h. ${left <= PLOT_RENT_MS ? `<button type="button" class="btn small" data-act="rent">Pay another week (🪙 ${policy.plotRent})</button>` : ""}</p>`;
     }
     this.panel.innerHTML = `<div class="head"><h2>🌾 Farm plot</h2><button type="button" class="close" aria-label="Close">✕</button></div>${body}`;
     this.panel.querySelector(".close")!.addEventListener("click", () => this.close());

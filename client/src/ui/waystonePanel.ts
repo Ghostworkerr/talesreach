@@ -1,5 +1,5 @@
 import type { Room } from "@colyseus/sdk";
-import { MAP_TITLES, WAYSTONES, WAYSTONE_FEE } from "@talesreach/shared";
+import { MAP_TITLES, WAYSTONES, policy } from "@talesreach/shared";
 import { audio } from "../audio";
 
 interface Host {
@@ -47,7 +47,7 @@ export class WaystonePanel {
       .map((w) => {
         const known = found.has(w.id);
         return `<li class="${known ? "" : "unknown"}"><span>${known ? "🔷" : "◇"} <b>${w.name}</b><small>${MAP_TITLES[w.map as keyof typeof MAP_TITLES] ?? ""}</small></span>
-          ${known ? `<button type="button" class="btn small" data-to="${w.id}" ${this.host.coins() < WAYSTONE_FEE ? "disabled" : ""}>Travel 🪙 ${WAYSTONE_FEE}</button>` : `<em>Not found yet</em>`}</li>`;
+          ${known ? `<button type="button" class="btn small" data-to="${w.id}" ${this.host.coins() < policy.waystoneFee ? "disabled" : ""}>Travel 🪙 ${policy.waystoneFee}</button>` : `<em>Not found yet</em>`}</li>`;
       })
       .join("");
     const name = WAYSTONES.find((w) => w.id === here)?.name ?? "Waystone";

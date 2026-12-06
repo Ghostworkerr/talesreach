@@ -7,7 +7,7 @@ import {
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type GuildRank, type HouseAccess, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, bonds, bounties, firsts, news, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, bonds, bounties, firsts, meta, news, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
   type ListingRecord, type Offer, type OrderRecord, type PlanResult, type TradePlan,
@@ -182,6 +182,9 @@ export interface AccountStore {
   /** Friendship and marriage with villagers (JSON, "" = none yet; task 3.7a). */
   romance(accountId: string): Promise<string>;
   saveRomance(accountId: string, json: string): Promise<void>;
+  /** World-wide settings by key (task 4.1: the realm). */
+  meta(key: string): Promise<string>;
+  saveMeta(key: string, value: string): Promise<void>;
   /** Task 3.8: the Herald's world news (append-only), newest first. */
   addNews(kind: string, text: string): Promise<void>;
   news(limit: number): Promise<NewsRecord[]>;
@@ -880,6 +883,16 @@ export class SqlAccountStore implements AccountStore {
 
   async saveFamily(accountId: string, json: string) {
     await this.db.update(accounts).set({ family: json.slice(0, 10_000) }).where(eq(accounts.id, accountId));
+  }
+
+  async meta(key: string) {
+    const [r] = await this.db.select().from(meta).where(eq(meta.key, key));
+    return r?.value ?? "";
+  }
+
+  async saveMeta(key: string, value: string) {
+    const v = value.slice(0, 50_000);
+    await this.db.insert(meta).values({ key, value: v }).onConflictDoUpdate({ target: meta.key, set: { value: v } });
   }
 
   async addNews(kind: string, text: string) {
@@ -2088,6 +2101,15 @@ export class MemoryAccountStore implements AccountStore {
   }
 
   private readonly newsRows: NewsRecord[] = [];
+  private readonly metaRows = new Map<string, string>();
+
+  async meta(key: string) {
+    return this.metaRows.get(key) ?? "";
+  }
+
+  async saveMeta(key: string, value: string) {
+    this.metaRows.set(key, value.slice(0, 50_000));
+  }
   private readonly firstKeys = new Set<string>();
 
   async addNews(kind: string, text: string) {

@@ -987,3 +987,32 @@
 .orphanage .warn { color: #8e2b2b; font-weight: 600; }
 .romance-banner.family { box-shadow: 0 0 22px rgba(255, 210, 120, 0.55); }
 .romance-banner.family h2 { color: #ffd98a; }
+
+/* ---- The realm (task 4.1) ---- */
+.realm-btn { right: calc(458px + var(--safe-right)); }
+.realm-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); right: calc(10px + var(--safe-right));
+  width: min(480px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; font-size: 13px;
+}
+.realm-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.realm-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.realm-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.realm-panel h3 { margin: 12px 0 4px; }
+.offices, .policies, .decrees { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.offices li, .policies li { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.1); }
+.offices li > div, .policies li > div { flex: 1; min-width: 0; }
+.offices .icon { font-size: 22px; }
+.offices .t { font: 700 15px Georgia, serif; }
+.offices li.empty { opacity: 0.8; }
+.realm-panel .acts { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.realm-panel select, .realm-panel input[type="number"], .realm-panel textarea { font: inherit; padding: 5px 6px; border-radius: 6px; border: 1px solid #8a6a40; background: #fff8e6; }
+.realm-panel input[type="number"] { width: 4.5em; }
+.realm-panel textarea { width: 100%; resize: vertical; }
+.realm-panel .claim { padding: 8px; border-radius: 8px; background: rgba(201, 162, 39, 0.2); margin-bottom: 8px; }
+.realm-panel .mine { padding: 6px 0; display: grid; gap: 6px; }
+.realm-panel .btn.on { outline: 3px solid #ffd76a; }
+.realm-panel .btn.tiny { padding: 0 5px; font-size: 11px; min-height: 0; }
+.decrees li { font-size: 13px; }
+.decrees time { color: #7a6040; margin-right: 6px; }
+.romance-banner.realm { box-shadow: 0 0 24px rgba(255, 215, 106, 0.6); }
+.romance-banner.realm h2 { color: #ffd76a; }

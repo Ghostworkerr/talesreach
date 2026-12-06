@@ -23,7 +23,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT } from "@talesreach/shared";
+  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, CROWN_NPC } from "@talesreach/shared";
 import { CampState, DishState, FurnitureState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -48,6 +48,7 @@ import { GuildHall } from "./guildHall.js";
 import { Romance } from "./romance.js";
 import { Bonds } from "./bonds.js";
 import { Family } from "./family.js";
+import { Realm } from "./realm.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
@@ -78,6 +79,7 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   heartsInfo: 500,
   friendsInfo: 500,
   familyInfo: 500,
+  realmInfo: 500,
   orphanage: 500,
   guildChestOpen: 300,
   houseInfo: 500,
@@ -192,6 +194,25 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     },
     broadcast: (type, msg) => this.broadcast(type, msg),
     changed: (sid) => this.family.bondsChanged(sid),
+  });
+  /** The Kingdom of the Vale: offices, policies, knights (task 4.1). */
+  readonly realm: Realm = new Realm({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    near: (client, npc) => !!this.npcs?.isNear(client, npc),
+    sessions: () => this.clients.map((c) => c.sessionId),
+    findPeer: (sid, pid) => this.social.findPeer(sid, pid),
+    fame: (sid) => this.reps.of(sid).fame,
+    infamy: (sid) => this.reps.of(sid).infamy,
+    wanted: (sid) => this.law.wanted(sid),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    broadcast: (type, msg) => this.broadcast(type, msg),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
   });
   /** Adoption, children, family names and crests (task 3.7c). */
   readonly family: Family = new Family({
@@ -464,6 +485,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
     void this.farming.load().catch(() => undefined);
     void this.housing.load().catch(() => undefined);
+    void this.realm.load().catch(() => undefined);
     this.jobs = new Jobs({
       account: (sid) => this.accountBySession.get(sid),
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
@@ -526,7 +548,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       renown: (sid) => ({ infamy: this.reps.of(sid).infamy, wanted: this.law.wanted(sid) }),
       talked: (sid, npc) => this.romance.talked(sid, npc),
       hello: (sid, npc) => this.romance.hello(sid, npc),
-      romanceOptions: (sid, npc) => [...this.romance.options(sid, npc), ...(npc === OFFICIANT ? [{ id: "orphanage:open", label: "🧸 Visit the orphanage" }] : [])],
+      romanceOptions: (sid, npc) => [
+        ...this.romance.options(sid, npc),
+        ...(npc === OFFICIANT ? [{ id: "orphanage:open", label: "🧸 Visit the orphanage" }] : []),
+        ...(npc === CROWN_NPC ? [{ id: "realm:open", label: "👑 Matters of the realm" }] : []),
+      ],
     });
 
     this.combat = new Combat({
@@ -569,6 +595,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.romance.update().catch(() => undefined), 60_000);
     this.clock.setInterval(() => this.bonds.update(), 2000);
     this.clock.setInterval(() => void this.family.update().catch(() => undefined), 2000);
+    this.clock.setInterval(() => void this.realm.tick().catch(() => undefined), 60_000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -644,6 +671,15 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("familyCrest", (client, msg) => void this.family.setCrest(client, msg).catch(() => undefined));
     this.handle("childPlay", (client, msg) => void this.family.play(client, msg).catch(() => undefined));
     this.handle("familyInfo", (client) => this.family.sendView(client));
+    this.handle("realmInfo", (client) => this.realm.sendView(client));
+    this.handle("claimThrone", (client) => void this.realm.claim(client).catch(() => undefined));
+    this.handle("abdicate", (client) => void this.realm.abdicate(client).catch(() => undefined));
+    this.handle("appoint", (client, msg) => void this.realm.appoint(client, msg).catch(() => undefined));
+    this.handle("dismiss", (client, msg) => void this.realm.dismiss(client, msg).catch(() => undefined));
+    this.handle("setPolicy", (client, msg) => void this.realm.setPolicy(client, msg).catch(() => undefined));
+    this.handle("knight", (client, msg) => void this.realm.knight(client, msg).catch(() => undefined));
+    this.handle("setStyle", (client, msg) => void this.realm.setStyle(client, msg).catch(() => undefined));
+    this.handle("proclaim", (client, msg) => void this.realm.proclaim(client, msg).catch(() => undefined));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
     this.handle("stand", (client) => this.standUp(client.sessionId));
@@ -908,6 +944,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.romance.load(client.sessionId).catch(() => undefined);
     await this.bonds.load(client.sessionId).catch(() => undefined);
     await this.family.load(client.sessionId).catch(() => undefined);
+    this.realm.join(client.sessionId);
     await this.waystones.join(client.sessionId);
     this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
@@ -960,6 +997,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.romance.leave(client.sessionId);
     this.bonds.leave(client.sessionId);
     this.family.leave(client.sessionId);
+    this.realm.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     const here = this.state.players.get(client.sessionId);
     if (account && here) {

@@ -4,7 +4,7 @@ import {
   CROP_IDS,
   PLOT_H,
   PLOT_REACH,
-  PLOT_RENT,
+  policy,
   PLOT_RENT_MS,
   PLOT_TILES,
   PLOT_W,
@@ -199,7 +199,7 @@ export class Farming {
     try {
       const until = (yours ? plot.until : now) + PLOT_RENT_MS;
       const store = getAccountStore();
-      const result = await store.rentPlot(account.id, plot.id, account.name, PLOT_RENT, until, now);
+      const result = await store.rentPlot(account.id, plot.id, account.name, policy.plotRent, until, now);
       if (result !== "ok") return this.h.reject(client, result === "poor" ? "not enough coins" : result === "has" ? "one plot only" : "taken");
       if (!yours) plot.tiles = emptyTiles();
       Object.assign(plot, { accountId: account.id, ownerName: account.name, until, dirty: false });

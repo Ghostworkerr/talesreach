@@ -1,6 +1,6 @@
 import type { Client } from "@colyseus/core";
 import {
-  HOUSE_ADMIT_MS, HOUSE_DOOR_RANGE, HOUSE_PLOTS, HOUSE_PRICE, HOUSE_REFUND_SHARE, HOUSE_RELEASE_MS, HOUSE_UPKEEP, HOUSE_WEEK_MS,
+  HOUSE_ADMIT_MS, HOUSE_DOOR_RANGE, HOUSE_PLOTS, HOUSE_PRICE, HOUSE_REFUND_SHARE, HOUSE_RELEASE_MS, policy, HOUSE_WEEK_MS,
   STRONGBOX_MAX, houseLets,
   type ClientMessage, type GameMap, type HouseView, type WardSign,
 } from "@talesreach/shared";
@@ -168,12 +168,12 @@ export class Housing {
     const client = this.h.client(sid);
     const r = this.records.get(plot);
     if (!r) {
-      client?.send("houseDoor", { plot, status: "for sale", price: HOUSE_PRICE, upkeep: HOUSE_UPKEEP });
+      client?.send("houseDoor", { plot, status: "for sale", price: HOUSE_PRICE, upkeep: policy.houseUpkeep });
       return front;
     }
     const owner = this.h.account(sid)?.id === r.ownerId;
     if (r.dormant) {
-      client?.send("houseDoor", { plot, status: "dormant", owner: r.ownerName, mine: owner, upkeep: HOUSE_UPKEEP });
+      client?.send("houseDoor", { plot, status: "dormant", owner: r.ownerName, mine: owner, upkeep: policy.houseUpkeep });
       return front;
     }
     if (this.mayEnter(sid, r)) {
@@ -254,7 +254,7 @@ export class Housing {
   async wake(client: Client) {
     const r = this.ownedBy(client.sessionId);
     if (!r) return this.h.reject(client, "no house");
-    const result = await getAccountStore().wakeHouse(r.ownerId, HOUSE_UPKEEP, this.now(), HOUSE_WEEK_MS);
+    const result = await getAccountStore().wakeHouse(r.ownerId, policy.houseUpkeep, this.now(), HOUSE_WEEK_MS);
     if (result === "poor") return this.h.reject(client, "not enough coins");
     if (result !== "ok") return this.h.reject(client, result === "awake" ? "not dormant" : "no house");
     await this.load();
@@ -281,7 +281,7 @@ export class Housing {
   async sendInfo(client: Client) {
     const r = this.ownedBy(client.sessionId);
     const mine: HouseView | null = r ? { plot: r.plot, access: r.access, strongbox: r.strongbox, paidUntil: r.paidUntil, dormant: r.dormant } : null;
-    client.send("house", { mine, price: HOUSE_PRICE, upkeep: HOUSE_UPKEEP, plots: HOUSE_PLOTS, refund: Math.floor(HOUSE_PRICE * HOUSE_REFUND_SHARE), signs: this.signs() });
+    client.send("house", { mine, price: HOUSE_PRICE, upkeep: policy.houseUpkeep, plots: HOUSE_PLOTS, refund: Math.floor(HOUSE_PRICE * HOUSE_REFUND_SHARE), signs: this.signs() });
   }
 
   // ------------------------------------------------------------------ upkeep
@@ -295,7 +295,7 @@ export class Housing {
       let changed = false;
       for (const r of [...this.records.values()]) {
         if (r.dormant || r.paidUntil > now) continue;
-        const result = await getAccountStore().chargeUpkeep(r.plot, HOUSE_UPKEEP, now, HOUSE_WEEK_MS);
+        const result = await getAccountStore().chargeUpkeep(r.plot, policy.houseUpkeep, now, HOUSE_WEEK_MS);
         if (result !== "not due") changed = true;
       }
       const owners = new Map([...this.records.values()].map((r) => [r.plot, r.ownerId]));

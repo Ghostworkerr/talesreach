@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { WAYSTONES, WAYSTONE_CAST_MS, WAYSTONE_FEE, WAYSTONE_RANGE, type ClientMessage, type GameMap } from "@talesreach/shared";
+import { WAYSTONES, WAYSTONE_CAST_MS, policy, WAYSTONE_RANGE, type ClientMessage, type GameMap } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import type { PlayerState } from "./WorldState.js";
@@ -85,7 +85,7 @@ export class Waystones {
     this.casting.add(sid);
     let scheduled = false;
     try {
-      const paid = await getAccountStore().spend(account.id, WAYSTONE_FEE, `waystone:${dest.id}`);
+      const paid = await getAccountStore().spend(account.id, policy.waystoneFee, `waystone:${dest.id}`);
       if (paid !== "ok") return this.h.reject(client, "not enough coins");
       await this.h.sendWallet(client);
       if (!this.h.cast(sid)) return this.h.reject(client, "busy");

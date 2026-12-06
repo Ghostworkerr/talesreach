@@ -11,7 +11,7 @@ import type { AccountStore } from "./db/store.js";
  * instead. Text only ever contains character/guild names, which already passed the name filter.
  */
 
-export type NewsKind = "wedding" | "guild" | "hall" | "bounty" | "justice" | "first" | "family";
+export type NewsKind = "wedding" | "guild" | "hall" | "bounty" | "justice" | "first" | "family" | "crown" | "decree" | "office";
 /** Someone the news is about: their (filtered) character name and date of birth. */
 export interface Subject {
   name: string;

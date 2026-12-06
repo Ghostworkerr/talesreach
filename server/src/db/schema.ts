@@ -216,6 +216,11 @@ export const news = pgTable("news", {
   kind: text("kind").notNull(),
   text: text("text").notNull(),
 });
+/** Small world-wide settings saved as JSON (task 4.1: "realm" — offices, policies, knights). */
+export const meta = pgTable("meta", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull().default(""),
+});
 /** "First in the realm" achievements: each key can be claimed once. */
 export const firsts = pgTable("firsts", {
   key: text("key").primaryKey(),
@@ -416,6 +421,10 @@ export const CREATE_TABLES = [
     at timestamptz NOT NULL DEFAULT now(),
     kind text NOT NULL,
     text text NOT NULL
+  )`,
+  sql`CREATE TABLE IF NOT EXISTS meta (
+    key text PRIMARY KEY,
+    value text NOT NULL DEFAULT ''
   )`,
   sql`CREATE TABLE IF NOT EXISTS firsts (
     key text PRIMARY KEY,

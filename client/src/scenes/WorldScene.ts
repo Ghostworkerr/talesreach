@@ -72,6 +72,7 @@ import { JobPanel } from "../ui/jobPanel";
 import { LawPanel } from "../ui/lawPanel";
 import { GuildPanel } from "../ui/guildPanel";
 import { HeartsPanel } from "../ui/heartsPanel";
+import { RealmPanel } from "../ui/realmPanel";
 import { HousePanel } from "../ui/housePanel";
 import { MealPanel } from "../ui/mealPanel";
 import { Minimap } from "../ui/minimap";
@@ -96,6 +97,9 @@ interface PlayerView extends Appearance {
   /** Family name and crest code (task 3.7c). */
   family?: string;
   crest?: string;
+  /** Rank word and office (task 4.1). */
+  noble?: string;
+  office?: string;
   /** Character level (sum of skill levels earned). */
   level?: number;
   fame?: number;
@@ -154,6 +158,7 @@ interface Avatar {
   guildTag: string;
   spouse: string;
   family: string;
+  noble: string;
   /** Character level shown by the name (0 = not drawn yet). */
   level: number;
   label: Phaser.GameObjects.Text;
@@ -208,6 +213,8 @@ export class WorldScene extends Phaser.Scene {
   private hallArt: Phaser.GameObjects.GameObject[] = [];
   /** Friendship and family (task 3.7a): the 💞 sheet; my spouse standing in my cottage. */
   private hearts: HeartsPanel | null = null;
+  /** The Kingdom of the Vale (task 4.1). */
+  private realmPanel: RealmPanel | null = null;
   private atHome = false;
   private spouseArt: { view: CharacterView; label: Phaser.GameObjects.Text; timer: Phaser.Time.TimerEvent } | null = null;
   /** Who lives in the cottage we're in (task 3.7c): children wandering, the crest over the hearth. */
@@ -694,6 +701,10 @@ export class WorldScene extends Phaser.Scene {
         room.onMessage("hallChest", (m: { id: string }) => this.avatars.get(m.id)?.view.bob(1, -2, 120));
         room.onMessage("guildCheer", (m: { id: string }) => this.guildCheer(m.id));
         // Friendship, courting, weddings (task 3.7a).
+        this.realmPanel = new RealmPanel(uiRoot, room, { toast: (text) => combatUi.toast(text) });
+        room.onMessage("crowned", (m: { id: string }) => this.crowning(m.id));
+        room.onMessage("knighted", (m: { id: string; by: string }) => this.knighting(m.id, m.by));
+        room.onMessage("appointed", (m: { id: string }) => this.appointing(m.id));
         this.hearts = new HeartsPanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
           bag: () => bag.contents,
@@ -777,6 +788,7 @@ export class WorldScene extends Phaser.Scene {
         if (this.hud)
           this.hud.onChoice = (id, speaker) => {
             if (this.hearts?.choose(id)) return true;
+            if (this.realmPanel?.choose(id)) return true;
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
             else if (id.startsWith("pickpocket:")) this.lawPanel?.pickpocket(id.slice(11));
             else if (id === "pray") room.send("pray", {});
@@ -1001,7 +1013,7 @@ export class WorldScene extends Phaser.Scene {
       } else {
         a.interp.add(now, { x: p.x, y: p.y });
       }
-      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag || (p.level ?? 1) !== a.level || (p.spouse ?? "") !== a.spouse || (p.family ?? "") !== a.family) {
+      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted || (p.guildTag ?? "") !== a.guildTag || (p.level ?? 1) !== a.level || (p.spouse ?? "") !== a.spouse || (p.family ?? "") !== a.family || `${p.noble ?? ""}|${p.office ?? ""}` !== a.noble) {
         const newlyWanted = (p.wanted ?? 0) > a.wanted;
         const levelled = a.level > 0 && (p.level ?? 1) > a.level;
         const newBand = levelled && levelBand(p.level ?? 1) !== levelBand(a.level);
@@ -1010,8 +1022,9 @@ export class WorldScene extends Phaser.Scene {
         a.guildTag = p.guildTag ?? "";
         a.spouse = p.spouse ?? "";
         a.family = p.family ?? "";
+        a.noble = `${p.noble ?? ""}|${p.office ?? ""}`;
         a.level = p.level ?? 1;
-        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag, a.level, a.spouse, a.family));
+        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted, a.guildTag, a.level, a.spouse, a.family, p.noble ?? "", p.office ?? ""));
         // Criminals' names glow red; otherwise the higher your level, the brighter your name.
         const band = levelBand(a.level);
         a.label.setColor(a.wanted > 0 ? "#ff8a7a" : band.from > 1 ? band.colour : "#f3e6c8");
@@ -1813,6 +1826,58 @@ export class WorldScene extends Phaser.Scene {
     this.tweens.add({ targets: art, alpha: 0, delay: 2400, duration: 500, onComplete: () => art.destroy() });
   }
 
+  /** A coronation: a golden crown descends onto their head, light bursts, petals of gold fall. */
+  private crowning(id: string) {
+    const v = this.avatars.get(id)?.view;
+    if (!v) return;
+    const x = v.feet.x;
+    const top = v.feet.y - 22;
+    const crown = this.add.text(x, top - 40, "👑", { fontSize: "10px", resolution: 4 }).setOrigin(0.5).setDepth(200_002).setAlpha(0);
+    this.tweens.add({ targets: crown, alpha: 1, y: top, duration: 1400, ease: "Sine.easeOut" });
+    this.tweens.add({ targets: crown, alpha: 0, delay: 3600, duration: 600, onComplete: () => crown.destroy() });
+    const burst = this.add.circle(x, top, 6, 0xffe08a, 0.9).setDepth(200_001).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+    this.tweens.add({ targets: burst, alpha: { from: 0.9, to: 0 }, scale: 7, delay: 1350, duration: 900, onComplete: () => burst.destroy() });
+    this.time.delayedCall(1400, () => {
+      audio.play("jingleQuest", { volume: 0.6 });
+      for (let i = 0; i < 24; i++) {
+        const s = this.add.text(x + (Math.random() - 0.5) * 70, top - 30 - Math.random() * 20, i % 3 ? "✨" : "⭐", { fontSize: "5px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+        this.tweens.add({ targets: s, y: s.y + 40 + Math.random() * 20, x: s.x + (Math.random() - 0.5) * 16, alpha: 0, duration: 1800 + Math.random() * 800, delay: Math.random() * 500, onComplete: () => s.destroy() });
+      }
+    });
+  }
+
+  /** A knighting: the monarch's sword taps each shoulder, then the new knight shines. */
+  private knighting(id: string, by: string) {
+    const k = this.avatars.get(id)?.view;
+    const m = this.avatars.get(by)?.view;
+    if (!k) return;
+    k.crouch(2200);
+    const from = m ? { x: m.feet.x, y: m.feet.y - 14 } : { x: k.feet.x + 16, y: k.feet.y - 20 };
+    const sword = this.add.text(from.x, from.y, "🗡️", { fontSize: "8px", resolution: 4 }).setOrigin(0.5).setDepth(200_002);
+    const tap = (dx: number, delay: number) =>
+      this.tweens.add({ targets: sword, x: k.feet.x + dx, y: k.feet.y - 16, angle: dx > 0 ? 30 : -30, duration: 350, delay, ease: "Quad.easeInOut" });
+    tap(6, 100);
+    tap(-6, 700);
+    tap(6, 1300);
+    this.tweens.add({ targets: sword, alpha: 0, delay: 1900, duration: 300, onComplete: () => sword.destroy() });
+    this.time.delayedCall(2000, () => {
+      const glow = this.add.circle(k.feet.x, k.feet.y - 10, 5, 0xbfe0ff, 0.9).setDepth(200_001).setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({ targets: glow, scale: 5, alpha: 0, duration: 800, onComplete: () => glow.destroy() });
+      audio.play("jingleQuest", { volume: 0.5 });
+    });
+  }
+
+  /** Named to an office: a seal stamps down beside them with a ring of light. */
+  private appointing(id: string) {
+    const v = this.avatars.get(id)?.view;
+    if (!v) return;
+    const seal = this.add.text(v.feet.x, v.feet.y - 26, "📜", { fontSize: "9px", resolution: 4 }).setOrigin(0.5).setDepth(200_002).setScale(2.4).setAlpha(0);
+    this.tweens.add({ targets: seal, scale: 1, alpha: 1, duration: 380, ease: "Back.easeIn" });
+    this.tweens.add({ targets: seal, alpha: 0, y: seal.y - 10, delay: 2200, duration: 500, onComplete: () => seal.destroy() });
+    const ring = this.add.circle(v.feet.x, v.feet.y - 8, 4, 0xffd76a, 0.8).setDepth(200_001).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: ring, scale: 5, alpha: 0, delay: 380, duration: 700, onComplete: () => ring.destroy() });
+  }
+
   /** Tapped the hall banner (opens the Hall tab) or the hall chest (open it, or walk over). */
   private tapGuildHall(at: Vec2): boolean {
     if (this.world?.name !== GUILD_HALL_MAP || !this.map) return false;
@@ -2100,13 +2165,14 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.labels)
       .setResolution(WORLD_ZOOM);
-    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", spouse: "", family: "", level: 0, label, interp: new Interpolator(100) };
+    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", spouse: "", family: "", noble: "", level: 0, label, interp: new Interpolator(100) };
   }
 }
 
 /** A player's name label: their title (if any) above the name. */
-function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = "", level = 1, spouse = "", family = ""): string {
-  const full = family ? `${name} ${family}` : name;
+function nameLine(name: string, title: string, isMe: boolean, wanted = 0, guildTag = "", level = 1, spouse = "", family = "", noble = "", office = ""): string {
+  const icon = office === "monarch" ? "👑 " : office === "knight" ? "⚔️ " : office ? "⚜️ " : "";
+  const full = `${icon}${noble ? `${noble} ` : ""}${family ? `${name} ${family}` : name}`;
   const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}Lv ${level} ${guildTag ? `[${guildTag}] ` : ""}${isMe ? `${full} (you)` : full}${spouse ? " 💍" : ""}`;
   return title ? `« ${title} »
 ${n}` : n;

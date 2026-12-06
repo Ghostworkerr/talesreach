@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ITEM_IDS } from "./items.js";
 import { PlayerId } from "./chat.js";
+import { policy } from "./realm.js";
 
 /**
  * Task 3.1: players trading with each other.
@@ -36,7 +37,8 @@ export const SALES_TAX_PCT = 8;
 /** Paid up front to list something (kept even if it doesn't sell): 2%, at least 1 coin. */
 export const listingFee = (price: number) => Math.max(1, Math.floor((price * LISTING_FEE_PCT) / 100));
 /** Kept by the Trading Post from each sale (8%, rounded down). */
-export const salesTax = (price: number) => Math.floor((price * SALES_TAX_PCT) / 100);
+/** The tax in force (the Monarch sets it within bounds, task 4.1; SALES_TAX_PCT is the default). */
+export const salesTax = (price: number) => Math.floor((price * policy.salesTax) / 100);
 /** What the seller receives for a sale at `price`. */
 export const sellerGets = (price: number) => price - salesTax(price);
 

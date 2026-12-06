@@ -2,7 +2,7 @@ import type { Client } from "@colyseus/core";
 import {
   ARREST_CHOICE_MS, BOUNTY_MIN_INFAMY, FENCE_MIN_INFAMY, GUARD_ARREST_RANGE, GUARD_SIGHT, JAIL_ROCK_GAP_MS, JAIL_ROCK_MS, MAX_WANTED,
   NEW_PLAYER_SHIELD_MS, PICKPOCKET_COOLDOWN_MS, PICKPOCKET_RANGE, PLAYER_SPEED, PVP_INFAMY, REPEAT_KILL_INFAMY, REPEAT_KILL_WINDOW_MS,
-  TOWN_BOUNTY_PER_STAR, WANTED_FADE_MS, dangerAt, fineFor, jailMsFor, pardonCost, pickpocketChance,
+  policy, WANTED_FADE_MS, dangerAt, fineFor, jailMsFor, pardonCost, pickpocketChance,
   type ClientMessage, type DangerLevel, type GameMap, type WantedEntry,
 } from "@talesreach/shared";
 import { getAccountStore, news } from "../services.js";
@@ -335,7 +335,7 @@ export class Law {
       const killerAccount = killer ? this.h.account(killer) : undefined;
       if (killer && killerAccount) {
         const store = getAccountStore();
-        const town = rv.stars * TOWN_BOUNTY_PER_STAR;
+        const town = rv.stars * policy.watchReward;
         await store.reward(killerAccount.id, town, "bounty:watch");
         const players = await store.claimBounties(victimAccount.id, killerAccount.id);
         const kc = this.h.client(killer);
@@ -395,7 +395,7 @@ export class Law {
       const stars = this.wanted(sid);
       const infamy = this.h.reps.of(sid).infamy;
       if (stars <= 0 && infamy < BOUNTY_MIN_INFAMY) continue;
-      out.push({ accountId: a.id, pid: p.pid, name: p.name, dob: a.dob, stars, infamy, bounty: stars * TOWN_BOUNTY_PER_STAR });
+      out.push({ accountId: a.id, pid: p.pid, name: p.name, dob: a.dob, stars, infamy, bounty: stars * policy.watchReward });
     }
     return out;
   }
@@ -409,7 +409,7 @@ export class Law {
       const stars = this.wanted(sid);
       const infamy = this.h.reps.of(sid).infamy;
       if (stars <= 0 && infamy < BOUNTY_MIN_INFAMY) continue;
-      list.push({ pid: p.pid, name: p.name, stars, infamy, bounty: stars * TOWN_BOUNTY_PER_STAR, accountId: a.id });
+      list.push({ pid: p.pid, name: p.name, stars, infamy, bounty: stars * policy.watchReward, accountId: a.id });
     }
     const totals = await getAccountStore().bountyTotals(list.map((e) => e.accountId));
     const entries: WantedEntry[] = list

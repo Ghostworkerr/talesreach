@@ -1,4 +1,4 @@
-import { ROOM_PRICE, SONG_PRICE, BARD_SONGS, type WorldTime } from "@talesreach/shared";
+import { policy, SONG_PRICE, BARD_SONGS, type WorldTime } from "@talesreach/shared";
 import type { Routine } from "./npcs.js";
 import type { Recall } from "./memory.js";
 
@@ -47,17 +47,17 @@ export function innkeeperDialog(name: string, ctx: TalkContext): Dialog {
   const hello = ctx.talks === 0 ? (ctx.playerName ? `Welcome to the Crossroads, ${ctx.playerName}!` : "Welcome to the Crossroads, traveller!") : pick(["Back again? Good.", "What can I do for you?", "Need anything, love?"], ctx.talks);
   const staff = ctx.talks % 3 === 1 ? " That's Tobin waiting tables, and Lark sings for us every evening." : "";
   const text = late
-    ? `*yawns* ${hello} It's late, but a room's a room. ${ROOM_PRICE} coins a night.`
+    ? `*yawns* ${hello} It's late, but a room's a room. ${policy.roomPrice} coins a night.`
     : ctx.rented
-      ? `${hello} Your room's ready whenever you need it — another night is ${ROOM_PRICE} coins if you'd like to stay longer.`
-      : `${hello} A warm bed, a chest for your coins, and you'll wake here safe and sound. ${ROOM_PRICE} coins a night.`;
+      ? `${hello} Your room's ready whenever you need it — another night is ${policy.roomPrice} coins if you'd like to stay longer.`
+      : `${hello} A warm bed, a chest for your coins, and you'll wake here safe and sound. ${policy.roomPrice} coins a night.`;
   const said = `${text}${staff}`;
   return {
     speaker: `${name} the Innkeeper`,
     point: "innkeeper",
     text: said,
     options: [
-      { id: "rentRoom", label: ctx.rented ? `Stay another night (${ROOM_PRICE} coins)` : `Rent a room (${ROOM_PRICE} coins)` },
+      { id: "rentRoom", label: ctx.rented ? `Stay another night (${policy.roomPrice} coins)` : `Rent a room (${policy.roomPrice} coins)` },
       { id: "bye", label: "Maybe later" },
     ],
   };

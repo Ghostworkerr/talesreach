@@ -55,6 +55,9 @@ export class PlayerState extends Schema {
   /** Task 3.7c: family name (shown after the name) and crest code ("heater.1.3.oak"). */
   @type("string") family = "";
   @type("string") crest = "";
+  /** Task 4.1: rank before the name ("Queen", "Lord", "Commander", "Sir") and which office (or "knight"). */
+  @type("string") noble = "";
+  @type("string") office = "";
   // ---- survival (task 2.8) ----
   /** How they feel, e.g. "cold,hungry" (others see them shiver or clutch their belly). */
   @type("string") needs = "";
