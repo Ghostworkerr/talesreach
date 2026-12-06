@@ -43,6 +43,8 @@ export interface FarmHooks {
   random?: () => number;
   /** The time (tests set it). */
   now?: () => number;
+  /** A harvest raises standing with the Farmers' Commons (task 3.3). */
+  deed?(sessionId: string, deed: "harvest"): void;
 }
 
 interface Tile {
@@ -290,6 +292,7 @@ export class Farming {
       combat.practiseSkill(sid, "farming", xp);
       this.publish(plot, this.now());
       client.send("harvested", { items: grants });
+      this.h.deed?.(sid, "harvest");
       this.h.notifyNear(plot.map, plot.x, plot.y, "farmed", { id: sid, plot: plot.id, kind: "harvest", items: grants.map((g) => g.def) });
       await this.h.refreshInventory(sid);
     } finally {

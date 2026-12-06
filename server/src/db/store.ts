@@ -134,6 +134,9 @@ export interface AccountStore {
   /** Quest journal + NPC memory as saved JSON ("" if none yet). The quest code checks it on load. */
   journal(accountId: string): Promise<string>;
   saveJournal(accountId: string, json: string): Promise<void>;
+  /** Standing, Fame and Infamy as saved JSON ("" if none yet; task 3.3). */
+  reputation(accountId: string): Promise<string>;
+  saveReputation(accountId: string, json: string): Promise<void>;
   /** Take/give items and coins in one transaction (crafting, gathering, shops). Logged. */
   exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult>;
   /** Coins earned selling to NPC shops since then (the daily cap). */
@@ -701,6 +704,15 @@ export class SqlAccountStore implements AccountStore {
     await this.db.update(accounts).set({ journal: json }).where(eq(accounts.id, accountId));
   }
 
+  async reputation(accountId: string): Promise<string> {
+    const [a] = await this.db.select({ reputation: accounts.reputation }).from(accounts).where(eq(accounts.id, accountId));
+    return a?.reputation ?? "";
+  }
+
+  async saveReputation(accountId: string, json: string) {
+    await this.db.update(accounts).set({ reputation: json }).where(eq(accounts.id, accountId));
+  }
+
   async plots(): Promise<PlotRecord[]> {
     const rows = await this.db.select().from(plots);
     return rows.map((r) => ({ id: r.id, accountId: r.accountId, ownerName: r.ownerName, until: r.rentUntil.getTime(), crops: r.crops }));
@@ -871,7 +883,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -1270,6 +1282,15 @@ export class MemoryAccountStore implements AccountStore {
   async saveJournal(accountId: string, json: string) {
     const a = this.accounts.get(accountId);
     if (a) a.journal = json;
+  }
+
+  async reputation(accountId: string) {
+    return this.accounts.get(accountId)?.reputation ?? "";
+  }
+
+  async saveReputation(accountId: string, json: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.reputation = json;
   }
 
   private readonly plotRows = new Map<string, PlotRecord>();

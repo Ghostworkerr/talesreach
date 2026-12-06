@@ -4,6 +4,7 @@
  * you to specialise. Shared so the client can show the same numbers the server uses.
  */
 import { z } from "zod";
+import { reputationTitleText } from "./reputation.js";
 
 export const SKILL_GROUPS = {
   Combat: ["swords", "axes", "spears", "daggers", "bows", "shields", "unarmed", "heavyArmour", "lightArmour"],
@@ -85,8 +86,13 @@ export const SKILL_NOUNS: Record<SkillId, string> = {
   farming: "Farmer", husbandry: "Herder", trading: "Trader", persuasion: "Diplomat", stealth: "Shadow", leadership: "Captain",
 };
 
-/** A title id is "<skill>:<rank 0-3>"; its text is e.g. "Journeyman Archer". */
+/**
+ * A title id is "<skill>:<rank 0-3>"; its text is e.g. "Journeyman Archer". Reputation titles
+ * ("rep:crossroads", "fame:1", task 3.3) read e.g. "Pride of the Crossroads", "the Renowned".
+ */
 export function titleText(id: string): string {
+  const rep = reputationTitleText(id);
+  if (rep) return rep;
   const [skill, rank] = id.split(":");
   const noun = SKILL_NOUNS[skill as SkillId];
   const r = RANKS[Number(rank)];
@@ -120,6 +126,6 @@ const SkillIdSchema = z.enum(SKILLS as [SkillId, ...SkillId[]]);
 /** "skills": ask for your skill sheet (the server answers with a "skills" message). */
 export const SkillsRequestMessage = z.object({}).strict();
 /** "setTitle": wear a title you have earned ("" for none). */
-export const SetTitleMessage = z.object({ title: z.union([z.literal(""), z.string().regex(/^[a-zA-Z]{2,16}:[0-3]$/)]) }).strict();
+export const SetTitleMessage = z.object({ title: z.union([z.literal(""), z.string().regex(/^(?:[a-zA-Z]{2,16}:[0-3]|rep:[a-z]{2,16})$/)]) }).strict();
 /** "lowerSkill": let a skill drop one level, to make room under the total cap. */
 export const LowerSkillMessage = z.object({ skill: SkillIdSchema }).strict();

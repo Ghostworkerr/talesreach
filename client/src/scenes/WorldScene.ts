@@ -23,6 +23,8 @@ import {
   type MapZone,
   type Vec2,
   JOB_IDS,
+  FACTIONS,
+  type FactionId,
   type JobId,
 } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
@@ -114,6 +116,14 @@ interface Avatar {
   title: string;
   label: Phaser.GameObjects.Text;
   interp: Interpolator;
+}
+
+/** A reputation change, as the server reports it (task 3.3). */
+interface RepGain {
+  changes: { id: string; name: string; delta: number; standing: string; rose: boolean; fell: boolean }[];
+  fame: number;
+  infamy: number;
+  newTitles: { id: string; text: string }[];
 }
 
 /** Workshops you can use (task 3.2): the action button's words for each. */
@@ -264,7 +274,11 @@ export class WorldScene extends Phaser.Scene {
       // Tapped another player: open their menu instead of walking there.
       if (this.combat?.tapAttack(p)) return;
       const other = this.playerAt(p.x, p.y);
-      if (other && this.social) this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR);
+      if (other && this.social) {
+        const id = [...this.avatars].find(([, a]) => a === other)?.[0];
+        const st = id ? this.room?.state.players.get(id) : undefined;
+        this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0 } : undefined);
+      }
       else this.walkTo(p);
     });
   }
@@ -457,6 +471,9 @@ export class WorldScene extends Phaser.Scene {
         new MarketPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         new TradePanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         room.onMessage("tradeCheer", (m: { x: number; y: number }) => this.coinShower(m.x, m.y));
+        // Reputation (task 3.3): little "+8 🏘️" floats for every gain; a banner when standing rises.
+        room.onMessage("repGain", (m: RepGain) => this.repGain(m, (text) => combatUi.toast(text)));
+        room.onMessage("repCheer", (m: { id: string }) => this.jobCheer(m.id, "promoted"));
         // NPC jobs (task 3.2).
         const jobs = new JobPanel(uiRoot, room, { toast: (text) => combatUi.toast(text), cheer: (id, kind) => this.jobCheer(id, kind) });
         const quests = new QuestPanel(uiRoot, room, { items: () => bag.contents, toast: (text) => combatUi.toast(text) });
@@ -824,6 +841,27 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** A trade done between two players (task 3.1): coins hop between them and sparkle. */
+  private repGain(m: RepGain, toast: (text: string) => void) {
+    const me = this.room ? this.avatars.get(this.room.sessionId)?.view : undefined;
+    const bits = [
+      ...m.changes.map((c) => `${c.delta > 0 ? "+" : ""}${c.delta} ${FACTIONS[c.id as FactionId]?.icon ?? ""}`),
+      ...(m.fame ? [`+${m.fame} ⭐`] : []),
+      ...(m.infamy ? [`+${m.infamy} 💀`] : []),
+    ];
+    if (me && bits.length) {
+      const t = this.add.text(me.feet.x, me.feet.y - 30, bits.join("  "), { fontSize: "7px", color: m.changes.some((c) => c.delta < 0) ? "#ff9a8a" : "#fff2b0", stroke: "#3a2a1a", strokeThickness: 2, resolution: 4 }).setOrigin(0.5).setDepth(200_002);
+      this.tweens.add({ targets: t, y: t.y - 14, duration: 1400, ease: "Sine.easeOut" });
+      this.tweens.add({ targets: t, alpha: 0, delay: 1000, duration: 500, onComplete: () => t.destroy() });
+    }
+    for (const c of m.changes) {
+      if (c.rose) {
+        toast(`${FACTIONS[c.id as FactionId]?.icon ?? ""} The ${c.name} now see you as ${c.standing}!`);
+        audio.play("jingleWelcome", { volume: 0.45 });
+      } else if (c.fell) toast(`${FACTIONS[c.id as FactionId]?.icon ?? ""} The ${c.name} now see you as ${c.standing}.`);
+    }
+    for (const t of m.newTitles) toast(`🏅 New title: “${t.text}” — wear it from Skills (📜).`);
+  }
+
   /** A worker's little moments: a nod and a sparkle for a good answer, a hop and stars for a promotion. */
   private jobCheer(id: string, kind: "beat" | "promoted") {
     const view = this.avatars.get(id)?.view;

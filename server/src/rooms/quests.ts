@@ -111,6 +111,8 @@ export interface QuestHooks {
   refreshInventory(sessionId: string): Promise<unknown>;
   notifyNear(map: string, x: number, y: number, type: string, msg: unknown): void;
   random?: () => number;
+  /** A deed for reputation (task 3.3). */
+  deed?(sessionId: string, deed: "quest:story" | "quest:job" | "quest:bounty"): void;
 }
 
 const NPC_NAMES: Record<string, string> = Object.fromEntries(NPC_DEFS.map((d) => [d.id, d.name]));
@@ -313,6 +315,7 @@ export class Quests {
       if (q.reward.xp) this.h.practise(sid, q.reward.xp.skill as SkillId, q.reward.xp.amount);
       if (q.giver !== "board") j.memory = remember(j.memory, { npc: q.giver, event: "helped", note: q.title, weight: 3, at: Date.now() }, Date.now());
       this.dirty.add(sid);
+      this.h.deed?.(sid, `quest:${q.kind}`);
       client.send("questDone", {
         id: q.id,
         title: q.title,

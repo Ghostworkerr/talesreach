@@ -10,6 +10,7 @@ import {
   ParcelCollectMessage, TradeAcceptMessage, TradeCancelMessage, TradeInviteMessage, TradeOfferMessage, TradeRespondMessage,
 } from "./market.js";
 import { JobAnswerMessage, JobQuitMessage, JobStartMessage } from "./jobs.js";
+import { ReputationRequestMessage } from "./reputation.js";
 import { HarvestMessage, PlantMessage, PlotRentMessage, WaterMessage } from "./farming.js";
 import { BoardOpenMessage, QuestAbandonMessage, QuestAcceptMessage, QuestLogMessage, QuestTurnInMessage } from "./quests.js";
 import { DiscardItemMessage, InventoryRequestMessage, MoveItemMessage, RepairItemMessage } from "./items.js";
@@ -66,6 +67,7 @@ export const ClientMessageSchemas = {
   special: SpecialMessage,
   skills: SkillsRequestMessage,
   setTitle: SetTitleMessage,
+  reputation: ReputationRequestMessage,
   lowerSkill: LowerSkillMessage,
   inventory: InventoryRequestMessage,
   moveItem: MoveItemMessage,

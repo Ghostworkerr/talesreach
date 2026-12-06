@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { ITEMS, VENDOR_DAILY_CAP, isBagPlace, type ClientMessage, type ItemView, type VendorId } from "@talesreach/shared";
+import { ITEMS, VENDOR_DAILY_CAP, isBagPlace, type ClientMessage, type ItemView, type VendorId, priceFor, standingLevel, standingOf } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { SUPPLY_RECOVER_MS, VENDOR_DEFS, vendorBuyPrice } from "../world/vendors.js";
@@ -13,6 +13,8 @@ export interface VendorHooks {
   refreshInventory(sessionId: string): Promise<ItemView[]>;
   /** They traded with this vendor's NPC (NPC memory, task 2.10). */
   traded?(sessionId: string, npc: string): void;
+  /** Standing points with the shop's town or guild (prices follow it, task 3.3). */
+  standing?(sessionId: string, npc: string): number;
 }
 
 /** Start of today (UTC) — the daily selling cap resets then. */
@@ -76,7 +78,8 @@ export class Vendors {
     client.send("shop", {
       vendor: msg.vendor,
       name: v.name,
-      stock: Object.entries(v.stock).map(([def, price]) => ({ def, price })),
+      stock: Object.entries(v.stock).map(([def, price]) => ({ def, price: priceFor(price, this.h.standing?.(client.sessionId, v.npc) ?? 0) })),
+      standing: standingOf(this.h.standing?.(client.sessionId, v.npc) ?? 0),
       offers,
       earned,
       cap: VENDOR_DAILY_CAP,
@@ -89,8 +92,11 @@ export class Vendors {
     const v = VENDOR_DEFS[msg.vendor];
     if (!account || !v) return;
     if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
-    const price = v.stock[msg.def];
-    if (!price) return this.h.reject(client, "not sold here");
+    const base = v.stock[msg.def];
+    if (!base) return this.h.reject(client, "not sold here");
+    const points = this.h.standing?.(sid, v.npc) ?? 0;
+    if (standingLevel(points) === 0) return this.h.reject(client, "won't serve you");
+    const price = priceFor(base, points);
     if (this.inFlight.has(sid)) return this.h.reject(client, "busy");
     this.inFlight.add(sid);
     try {

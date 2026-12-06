@@ -37,6 +37,8 @@ import { Vendors } from "./vendor.js";
 import { Quests } from "./quests.js";
 import { Farming } from "./farming.js";
 import { Market } from "./market.js";
+import { Reputations } from "./reputation.js";
+import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
 
 /** How often changed skills are written to the database. */
@@ -54,6 +56,7 @@ const COLOUR_COUNT = 8;
 const VIEW_EVERY_TICKS = 5;
 /** Read-only requests answered at most once per this many ms per player (see throttled()). */
 const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
+  reputation: 500,
   inventory: 300,
   skills: 300,
   questLog: 300,
@@ -137,6 +140,18 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     sendWallet: (client) => this.inn.sendWallet(client),
     refreshInventory: (sid) => this.inventory.refresh(sid),
     traded: (sid, npc) => this.quests.remember(sid, npc, "traded", 1),
+    standing: (sid, npc) => (VENDOR_FACTION[npc] ? this.reps.points(sid, VENDOR_FACTION[npc]) : 0),
+  });
+  /** Standing, Fame and Infamy (task 3.3). */
+  readonly reps = new Reputations({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    titlesChanged: (sid) => this.combat?.sendSkills(sid),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
   });
   /** Quests, the board, bounties and NPC memory (task 2.10). */
   quests!: Quests;
@@ -164,6 +179,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       state: this.state,
       maps: this.maps,
       nameOf: (sid) => this.state.players.get(sid)?.name ?? "",
+      deed: (sid, deed) => this.reps.deed(sid, deed),
       account: (sid) => this.accountBySession.get(sid),
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
       reject: (client, reason) => this.reject(client, reason),
@@ -178,6 +194,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       account: (sid) => this.accountBySession.get(sid),
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
       sessionOf: (accountId) => this.sessionsByAccount.get(accountId),
+      deed: (sid, deed) => this.reps.deed(sid, deed),
       reject: (client, reason) => this.reject(client, reason),
       combat: () => this.combat,
       weather: () => this.weather.kind,
@@ -192,6 +209,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       reject: (client, reason) => this.reject(client, reason),
       nearNpc: (client, npc) => this.npcs?.isNear(client, npc, JOB_RANGE) ?? false,
       holdNpc: (npc, ms) => this.npcs?.hold(npc, ms),
+      deed: (sid, deed) => this.reps.deed(sid, deed),
       practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill as SkillId, amount),
       sendWallet: (client) => this.inn.sendWallet(client),
       busy: (sid) => (this.combat?.isDowned(sid) ?? false) || this.market.isTrading(sid),
@@ -222,6 +240,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       reject: (client, reason) => this.reject(client, reason),
       nearNpc: (client, npc) => this.npcs?.isNear(client, npc) ?? false,
       areas: () => this.combat?.areaStatus() ?? [],
+      deed: (sid, deed) => this.reps.deed(sid, deed),
       traderShortOf: (def) => this.vendors.isShortOf("trader", def),
       practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill, amount),
       sendWallet: (client) => this.inn.sendWallet(client),
@@ -257,7 +276,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       skillsChanged: (sid) => this.skillsDirty.add(sid),
       gearChanged: (sid) => this.wearDirty.add(sid),
       onLoot: (sid, accountId, items) => void this.inventory.loot(sid, accountId, items, "loot").catch(() => undefined),
-      onKill: (kind, sids) => this.quests.onKill(kind, sids),
+      onKill: (kind, sids) => {
+        this.quests.onKill(kind, sids);
+        for (const sid of sids) this.reps.deed(sid, "kill");
+      },
+      extraTitles: (sid) => this.reps.titles(sid),
       titleChanged: (sid, title) => {
         const account = this.accountBySession.get(sid);
         if (account) void getAccountStore().setTitle(account.id, title).catch(() => undefined);
@@ -267,6 +290,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.saveSkills(), SKILL_SAVE_MS);
     this.clock.setInterval(() => void this.saveNeeds(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => void this.quests.saveDirty(), NEEDS_SAVE_MS);
+    this.clock.setInterval(() => void this.reps.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => this.quests.update(), 1000);
     this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
     this.clock.setInterval(() => void this.farming.saveDirty(), NEEDS_SAVE_MS);
@@ -284,6 +308,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("special", (client, msg) => this.combat?.special(client, msg));
     this.handle("skills", (client) => this.combat?.skillSheet(client));
     this.handle("setTitle", (client, msg) => this.combat?.setTitle(client, msg));
+    this.handle("reputation", (client) => this.reps.send(client));
     this.handle("lowerSkill", (client, msg) => this.combat?.lowerSkill(client, msg));
     this.handle("inventory", (client) => void this.inventory.request(client).catch(() => undefined));
     this.handle("moveItem", (client, msg) => void this.inventory.move(client, msg).catch(() => undefined));
@@ -408,6 +433,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     player.pid = await this.social.add(client, account, player.name);
     this.state.players.set(client.sessionId, player);
     this.combat?.addPlayer(client.sessionId, player);
+    // Reputation first: a title you wear may come from it.
+    await this.reps.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
     await this.inventory.join(client.sessionId);
@@ -453,6 +480,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.crafting.cancel(client.sessionId);
     this.market.leave(client.sessionId);
     this.jobs.leave(client.sessionId);
+    const rep = this.reps.leave(client.sessionId);
+    if (account && rep) void getAccountStore().saveReputation(account.id, rep).catch(() => undefined);
     const journal = this.quests.leave(client.sessionId);
     if (account && journal) void getAccountStore().saveJournal(account.id, journal).catch(() => undefined);
     const needs = this.survival.leave(client.sessionId);

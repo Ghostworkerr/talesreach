@@ -8,6 +8,8 @@ interface ShopMsg {
   vendor: VendorId;
   name: string;
   stock: { def: string; price: number }[];
+  /** Your standing with the shop's town or guild (prices follow it, task 3.3). */
+  standing?: string;
   /** What they'd pay for one of each of your items (by item id). */
   offers: Record<string, number>;
   earned: number;
@@ -74,7 +76,13 @@ export class ShopPanel {
     const coins = this.host.coins();
     let body: string;
     if (this.tab === "buy") {
-      body = shop.stock
+      const mood: Record<string, string> = {
+        Liked: "😊 They like you here — a little off every price.",
+        Honoured: "🏅 You're honoured here — the best prices in town.",
+        Distrusted: "😒 They don't trust you — prices are higher.",
+        Hated: "😠 They won't serve you.",
+      };
+      body = (shop.standing && mood[shop.standing] ? `<p class="note standing-note">${mood[shop.standing]}</p>` : "") + shop.stock
         .map((s) => {
           const d = ITEMS[s.def];
           const afford = coins >= s.price;

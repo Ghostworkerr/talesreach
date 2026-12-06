@@ -173,13 +173,19 @@ export class SocialUI {
 
   // ------------------------------------------------------------------ player menu
   /** Tapped another player: invite, mute, block or report. */
-  openPlayerMenu(pid: string, name: string, screenX: number, screenY: number) {
+  openPlayerMenu(pid: string, name: string, screenX: number, screenY: number, renown?: { fame: number; infamy: number }) {
     this.closeMenu();
     const menu = el("div", "player-menu panel");
     menu.setAttribute("role", "menu");
     const title = el("h3");
     title.textContent = name;
     menu.append(title);
+    // Fame and Infamy are public (task 3.3).
+    if (renown) {
+      const line = el("p", "renown");
+      line.textContent = `⭐ Fame ${renown.fame} · 💀 Infamy ${renown.infamy}`;
+      menu.append(line);
+    }
     const add = (label: string, fn: () => void, danger = false) => {
       const b = el("button", `btn${danger ? " danger" : ""}`) as HTMLButtonElement;
       b.type = "button";

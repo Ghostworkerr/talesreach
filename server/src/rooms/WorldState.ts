@@ -39,6 +39,9 @@ export class PlayerState extends Schema {
   @type("string") weapon = "unarmed";
   /** Title earned from a skill milestone, shown above the name (e.g. "Journeyman Archer"). */
   @type("string") title = "";
+  /** Public Fame and Infamy (task 3.3): everyone can see how known you are. */
+  @type("uint16") fame = 0;
+  @type("uint16") infamy = 0;
   // ---- survival (task 2.8) ----
   /** How they feel, e.g. "cold,hungry" (others see them shiver or clutch their belly). */
   @type("string") needs = "";

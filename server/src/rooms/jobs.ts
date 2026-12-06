@@ -22,6 +22,8 @@ export interface JobHooks {
   notifyNear(sessionId: string, type: string, msg: unknown): void;
   random?: () => number;
   now?: () => number;
+  /** A paid shift raises standing (task 3.3). */
+  deed?(sessionId: string, deed: `job:${JobId}`): void;
 }
 
 interface Shift {
@@ -176,6 +178,7 @@ export class Jobs {
       capped: paid < earned, rank: newRank, rankName: RANK_NAMES[newRank], promoted: newRank > rank,
     });
     if (paid > 0) {
+      this.h.deed?.(sid, `job:${shift.job}`);
       client.send("sound", { name: "coins" });
       void this.h.sendWallet(client);
     }

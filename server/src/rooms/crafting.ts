@@ -44,6 +44,8 @@ export interface CraftingHooks {
   random?: () => number;
   /** Character name (signed on Masterwork pieces). */
   nameOf?(sessionId: string): string;
+  /** A Masterwork brings fame (task 3.3). */
+  deed?(sessionId: string, deed: "masterwork"): void;
 }
 
 /** Something a player is busy doing (it finishes in `update`). */
@@ -247,6 +249,7 @@ export class Crafting {
       combat?.practiseSkill(sid, recipe.skill, recipe.xp + (quality >= 2 ? Math.ceil(recipe.xp / 4) : 0));
       client.send("crafted", { recipe: recipe.id, ok: true, def: recipe.output.def, qty: recipe.output.qty, ...(gear ? { quality, qualityName: QUALITY_NAMES[quality] } : {}) });
       this.h.notifyNear(p.map, p.x, p.y, "craftDone", { id: sid, def: recipe.output.def, quality });
+      if (quality === 3) this.h.deed?.(sid, "masterwork");
     }
     await this.h.refreshInventory(sid);
   }

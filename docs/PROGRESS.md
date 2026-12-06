@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.2** is finished, tested (301 tests) and on `main`.
-**Next task: 3.3 (reputation per town/faction; Fame/Infamy; titles shown above names)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
+Everything up to and including **task 3.3** is finished, tested (312 tests) and on `main`.
+**Next task: 3.4 (crime, Wanted levels, guards, fines/jail/pardon; PvP lawless zones; bounties; bandit life + Thieves' Den)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -258,6 +258,19 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   `monsterArt.ts`, chore animations (sawing, loom, stirring bubbles) in `survivalView.ts`, quality
   colours and "Made by" in the bag. Tests: `tests/professions.test.ts`.
 
+- Reputation (from 3.3): rules in `shared/src/reputation.ts` (`FACTIONS` crossroads/adventurers/
+  merchants/farmers/church/thieves — thieves hidden until Infamy 50; points −1000..1000 → Hated/
+  Distrusted/Neutral/Liked/Honoured at −500/−100/100/500; `priceFor` ×1.2/1/0.95/0.9, Hated not served;
+  Fame/Infamy title steps 50/250/1000; title ids `rep:<faction>`, `fame:<n>`, `infamy:<n>` handled by
+  `titleText`). Deed table `server/src/world/reputation.ts` (`DEEDS`, `VENDOR_FACTION`); room logic
+  `server/src/rooms/reputation.ts` (`Reputations`: join/leave/saveDirty, `deed`, `apply(effect)` —
+  use `apply` with negative standing + infamy for crimes in 3.4). Saved in `accounts.reputation`
+  (JSON). `PlayerState.fame/infamy` are public. Hooks `deed?` in quests (turn-in), jobs (paid shift),
+  market (buy/fill), crafting (Masterwork), farming (harvest), combat onKill. Combat `titlesOf` = skill
+  titles + `extraTitles` (reputation). Client: "🏅 Standing" tab in the Skills panel, "+8 🏘️" floats and
+  standing-rise toasts in WorldScene (`repGain`), Fame/Infamy in the player menu, shop mood note.
+  Tests: `tests/reputation.test.ts` (rules, store both engines, prices, live server on port 2612).
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -303,6 +316,7 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.12 Low-data + quality + load test | done | Low/Medium/High quality, low-data mode, waking-up screen checked (live server woke in 3 s), 50-bot load test passes, security review (request spam throttled) |
 | 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
 | 3.2 Professions, quality, NPC jobs | done | workbench, loom, alchemy table, brewing barrel; Crude→Masterwork gear with maker's name; shifts for Tobin, Marta and Bram with wages and promotions |
+| 3.3 Reputation, Fame/Infamy, titles | done | standing with the Crossroads and five factions, public Fame/Infamy, titles for Honoured/famous, prices follow standing |
 | 3.2 | not started | next: professions, crafting chains, quality tiers, NPC jobs |
 
 ## Waiting for the owner
@@ -347,3 +361,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.12 done — Phase 2 complete. Settings now have a Quality switch (Low/Medium/High: fewer raindrops and snowflakes, no flickering extra lights and no swaying crops on Low) and a Low-data mode (no music downloads, smaller map preloading; turned on by itself if the phone asks to save data). The waking-up screen was checked (the live server woke in 3 s). A 50-bot load test (`npm run loadtest`) passes easily. Security review: every message is schema-checked, size- and rate-limited and range-checked; one gap fixed — asking for your bag/shop/skills/quests over and over is now folded into a few answers so it can't hammer the database. 269 tests.
 - 2026-12-06: 3.1 done — trading. Tap another player → Trade: both put up to six things and some coins on the table; any change un-ticks both sides; when both accept the swap happens all at once (coins hop between you). The Trading Post at the red stall on the market square: list your things for sale (small fee; the post keeps 8% when it sells, the rest reaches you even while you're away), buy what others listed, post "wanted" orders (your coins are held) that others fill from their bags, and collect parcels. Nothing can be copied: items keep their ids, everything happens in one locked transaction and is logged. 290 tests.
 - 2026-12-06: 3.2 done — professions. Four new workshops by the anvil (workbench, loom, alchemy table, brewing barrel) with recipes for flour, planks, a bow, linen clothes, healing and stamina potions and ale; new crops barley, hops and flax. Crafted gear now comes out Crude, Common, Fine or Masterwork depending on skill (Masterwork carries your name and is tougher). Work shifts: Tobin (serving tables), Marta (stables) and Bram (copying notices) pay wages for a quick tapping game, with promotions and a daily cap; the NPC waits for you while you work. 301 tests.
+- 2026-12-06: 3.3 done — reputation. Every character now has a standing with the Crossroads, the Adventurers' Guild, the Merchants' League, the Farmers' Commons and the Church (Hated → Honoured), plus public Fame and Infamy. Quests, shifts, trading, harvests, Masterworks and hunting monsters raise them (a little "+8 🏘️" floats over your head; a cheer when your standing rises). Being Honoured or famous earns titles to wear above your name. Shops charge friends less and refuse those they hate. See it under Skills → 🏅 Standing. 312 tests.

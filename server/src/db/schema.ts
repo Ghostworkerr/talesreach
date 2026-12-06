@@ -31,6 +31,8 @@ export const accounts = pgTable("accounts", {
   needs: text("needs").notNull().default(""),
   /** Quests taken and done, bounty cooldowns and what NPCs remember about you, as JSON (task 2.10). */
   journal: text("journal").notNull().default(""),
+  /** Standing with each town/faction and Fame/Infamy as JSON (task 3.3); "" = all neutral. */
+  reputation: text("reputation").notNull().default(""),
 });
 
 /**
@@ -202,6 +204,7 @@ export const CREATE_TABLES = [
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS kit integer NOT NULL DEFAULT 0`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS needs text NOT NULL DEFAULT ''`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS journal text NOT NULL DEFAULT ''`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS reputation text NOT NULL DEFAULT ''`,
   sql`CREATE TABLE IF NOT EXISTS plots (
     id text PRIMARY KEY,
     account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

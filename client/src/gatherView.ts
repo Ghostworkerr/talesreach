@@ -42,6 +42,7 @@ const REFUSALS: Record<string, string> = {
   interrupted: "You were interrupted.",
   "not enough coins": "You don't have enough coins.",
   "not sold here": "They don't sell that here.",
+  "won't serve you": "They won't serve you here — mend your standing first (see 🏅 Standing in Skills).",
   "vendor cap": "Bram can't buy any more from you today — come back tomorrow.",
   worthless: "Nobody would pay for that.",
   "too many": "You don't have that many.",

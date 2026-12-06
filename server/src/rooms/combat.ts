@@ -238,6 +238,8 @@ export interface CombatHooks {
   skillsChanged?(sessionId: string): void;
   /** A player chose a title (the room saves it). */
   titleChanged?(sessionId: string, title: string): void;
+  /** Titles earned some other way (reputation, task 3.3). */
+  extraTitles?(sessionId: string): string[];
   /** Is it night (night-only monsters)? Defaults to the world clock. */
   isNight?(now: number): boolean;
   /** A player's gear wore down (the room saves it soon). */
@@ -518,8 +520,14 @@ export class Combat {
       if (typeof v === "number" && Number.isFinite(v) && v > 0) clean[skill] = Math.min(v, xpForLevel(100));
     }
     f.skills = clean;
-    p.title = earnedTitles(clean).includes(title) ? titleText(title) : "";
+    p.title = this.titlesOf(sid).includes(title) ? titleText(title) : "";
     f.titleId = p.title ? title : "";
+  }
+
+  /** Every title this player has earned: skill milestones plus reputation. */
+  titlesOf(sid: string): string[] {
+    const f = this.players.get(sid);
+    return [...earnedTitles(f?.skills ?? {}), ...(this.room.extraTitles?.(sid) ?? [])];
   }
 
   /** The skill sheet: every skill's practice, the titles you have earned and the one you wear. */
@@ -527,7 +535,7 @@ export class Combat {
     const f = this.players.get(sid);
     const client = this.room.client(sid);
     if (!f || !client) return;
-    client.send("skills", { xp: f.skills, title: f.titleId, titles: earnedTitles(f.skills) });
+    client.send("skills", { xp: f.skills, title: f.titleId, titles: this.titlesOf(sid) });
   }
 
   skillSheet(client: Client) {
@@ -539,7 +547,7 @@ export class Combat {
     const f = this.players.get(client.sessionId);
     const p = this.player(client.sessionId);
     if (!f || !p) return;
-    if (msg.title && !earnedTitles(f.skills).includes(msg.title)) return this.room.reject(client, "not earned");
+    if (msg.title && !this.titlesOf(client.sessionId).includes(msg.title)) return this.room.reject(client, "not earned");
     f.titleId = msg.title;
     p.title = msg.title ? titleText(msg.title) : "";
     this.room.titleChanged?.(client.sessionId, msg.title);
@@ -556,7 +564,7 @@ export class Combat {
     f.skills[msg.skill] = xpForLevel(level - 1);
     this.room.skillsChanged?.(client.sessionId);
     // A title from a milestone you've dropped below is taken off.
-    if (f.titleId && !earnedTitles(f.skills).includes(f.titleId)) {
+    if (f.titleId && !this.titlesOf(client.sessionId).includes(f.titleId)) {
       f.titleId = "";
       p.title = "";
       this.room.titleChanged?.(client.sessionId, "");

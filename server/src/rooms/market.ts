@@ -22,6 +22,8 @@ export interface MarketHooks {
   pidOf(sessionId: string): string | undefined;
   /** Is this player downed (no trading while knocked out)? */
   downed(sessionId: string): boolean;
+  /** An honest deal raises standing with the Merchants' League (task 3.3). */
+  deed?(sessionId: string, deed: "sale"): void;
   /** Tell everyone near a spot (for a little celebration). */
   notifyNear(map: string, x: number, y: number, type: string, msg: unknown): void;
 }
@@ -289,6 +291,7 @@ export class Market {
       const r = await getAccountStore().buyListing(account.id, msg.listing, msg.price, Date.now());
       if (r === "ok") {
         client.send("marketDone", { kind: "bought", text: `Bought for 🪙 ${msg.price}.` });
+        this.h.deed?.(client.sessionId, "sale");
         client.send("sound", { name: "coins" });
         return null;
       }
@@ -331,6 +334,7 @@ export class Market {
       const r = await getAccountStore().fillOrder(account.id, msg.order, msg.qty, Date.now());
       if (r.result === "ok") {
         client.send("marketDone", { kind: "filled", text: `Handed over ${r.n}. You got 🪙 ${r.coins}.` });
+        this.h.deed?.(client.sessionId, "sale");
         client.send("sound", { name: "coins" });
         return null;
       }
