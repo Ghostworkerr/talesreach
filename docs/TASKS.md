@@ -75,7 +75,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 3.6b Player housing: the Hearthside Ward with plots; every house interior is its own
       instance; buy/rent, permissions (private/friends/guild/everyone), knock to visit,
       weekly upkeep from a strongbox, dormant instead of deleted.
-- [ ] 3.6c Build mode + furniture: craft furniture and garden pieces, place them on a grid in
+- [x] 3.6c Build mode + furniture: craft furniture and garden pieces, place them on a grid in
       what you own (server-checked, unique ids, logged); house chest, bed, stations, farm beds,
       trophy wall; Rested bonus; Homeward charm.
 - [ ] 3.6d Guild treasury (logged deposits/withdrawals by rank) and guild halls with a shared

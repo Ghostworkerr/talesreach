@@ -22,7 +22,7 @@ import {
   type ClientMessage,
   type ClientMessageType,
   type PendingInput, JOB_RANGE } from "@talesreach/shared";
-import { CampState, DishState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
+import { CampState, DishState, FurnitureState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
 import { getAccountStore } from "../services.js";
@@ -45,6 +45,7 @@ import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
 import { QuestGuide } from "./questGuide.js";
+import { Home } from "./home.js";
 import { Reputations } from "./reputation.js";
 import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
@@ -68,6 +69,7 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   guildInfo: 500,
   houseInfo: 500,
   questTrack: 300,
+  chestOpen: 300,
   reputation: 500,
   inventory: 300,
   skills: 300,
@@ -152,6 +154,30 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     client: (sid) => this.clients.find((c) => c.sessionId === sid),
     reject: (client, reason) => this.reject(client, reason),
   });
+  /** Build mode, the house chest, Rested and the Homeward charm (task 3.6c). */
+  readonly home: Home = new Home({
+    state: () => this.state,
+    houseMap: this.maps.house!,
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    sessions: () => this.clients.map((c) => c.sessionId),
+    reject: (client, reason) => this.reject(client, reason),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+    instance: (sid) => this.housing.instance(sid),
+    atHome: (sid) => this.housing.atHome(sid),
+    ownerOf: (plot) => this.housing.recordOf(plot)?.ownerId,
+    goHome: (sid) => this.housing.goHome(sid),
+    myHouse: (sid) => this.housing.houseOf(sid),
+    seat: (sid) => this.seated.get(sid),
+    blocked: (sid) =>
+      this.law.wanted(sid) > 0 ? "wanted" : this.law.held(sid) ? "held" : this.combat?.isDowned(sid) ? "downed" : this.combat?.inFight(sid) ? "in a fight" : null,
+    cast: (sid) => !!this.combat?.perform(sid, "waystone", 3000),
+  });
   /** Houses in the Hearthside Ward (task 3.6b). */
   readonly housing: Housing = new Housing({
     account: (sid) => this.accountBySession.get(sid),
@@ -172,6 +198,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     },
     sessions: () => this.clients.map((c) => c.sessionId),
     wardMap: this.maps[WARD_MAP]!,
+    movedOut: (ownerId, plot) => this.home.movedOut(ownerId, plot),
   });
   /** Guilds and guild chat (task 3.5). */
   readonly guilds: Guilds = new Guilds({
@@ -284,6 +311,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   override onCreate() {
     this.state = new WorldState();
     this.survival = new Survival({
+      homeward: (client, item) => this.home.homeward(client, item),
       state: this.state,
       maps: this.maps,
       account: (sid) => this.accountBySession.get(sid),
@@ -295,6 +323,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
     this.crafting = new Crafting({
+      homeStation: (p, station, range) => {
+        const sid = [...this.state.players.entries()].find(([, q]) => q === p)?.[0];
+        return !!sid && this.home.stationNear(p, sid, station, range);
+      },
       state: this.state,
       maps: this.maps,
       nameOf: (sid) => this.state.players.get(sid)?.name ?? "",
@@ -385,6 +417,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
 
     this.combat = new Combat({
+      practiceBonus: (sid) => this.home.bonus(sid),
       state: this.state,
       maps: this.maps,
       account: (sid) => this.accountBySession.get(sid),
@@ -443,6 +476,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => {
       this.quests.update();
       this.guide.update();
+      this.home.update();
     }, 1000);
     this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
     this.clock.setInterval(() => void this.farming.saveDirty(), NEEDS_SAVE_MS);
@@ -507,6 +541,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("questTurnIn", (client, msg) => void this.quests.turnIn(client, msg).catch(() => undefined));
     this.handle("questAbandon", (client, msg) => this.quests.abandon(client, msg));
     this.handle("questTrack", (client, msg) => this.guide.track(client, msg));
+    this.handle("furniturePlace", (client, msg) => void this.home.place(client, msg).catch(() => undefined));
+    this.handle("furniturePickup", (client, msg) => void this.home.pickup(client, msg).catch(() => undefined));
+    this.handle("chestOpen", (client) => void this.home.openChest(client).catch(() => undefined));
+    this.handle("chestPut", (client, msg) => void this.home.chest(client, msg, true).catch(() => undefined));
+    this.handle("chestTake", (client, msg) => void this.home.chest(client, msg, false).catch(() => undefined));
     this.handle("questLog", (client) => this.quests.sendLog(client.sessionId));
     this.handle("plotRent", (client, msg) => void this.farming.rent(client, msg).catch(() => undefined));
     this.handle("plant", (client, msg) => void this.farming.plant(client, msg).catch(() => undefined));
@@ -611,7 +650,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     const map = p && this.maps[p.map];
     if (!p || !map) return;
     if (this.law.held(sid)) return this.reject(client, "held");
-    const point = map.points.find((pt) => pt.name === target);
+    const point = map.points.find((pt) => pt.name === target) ?? this.home.seatPoint(sid, p.map, target);
     const camp = this.state.camps.get(target);
     let pose: Pose;
     let spot: { x: number; y: number; faceX: number; faceY: number };
@@ -711,6 +750,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.law.join(client.sessionId);
     await this.guilds.join(client.sessionId);
     await this.waystones.join(client.sessionId);
+    this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
     await this.inventory.join(client.sessionId);
@@ -756,6 +796,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.seated.delete(client.sessionId);
     this.waystones.leave(client.sessionId);
     this.guide.leave(client.sessionId);
+    this.home.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
     this.crafting.cancel(client.sessionId);
@@ -797,7 +838,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const map = this.maps[player.map] ?? this.map;
       // Hungry, parched or freezing: shorter steps (the owner's client predicts the same).
       const speed = this.survival.speed(sessionId);
-      const next = applyInput(player, { x: input.x * speed, y: input.y * speed }, map.grid);
+      const next = applyInput(player, { x: input.x * speed, y: input.y * speed }, this.home.gridFor(sessionId, player.map) ?? map.grid);
       player.x = next.x;
       player.y = next.y;
       player.ack = input.seq;
@@ -888,7 +929,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const d = Math.hypot(o.x - me.x, o.y - me.y);
       return view.has(o as never) ? d <= VIEW_RANGE_LEAVE * sight : d <= VIEW_RANGE * sight;
     };
-    const apply = (o: PlayerState | NpcState | MobState | CampState | NodeState | DishState, visible: boolean) => {
+    const apply = (o: PlayerState | NpcState | MobState | CampState | NodeState | DishState | FurnitureState, visible: boolean) => {
       if (visible && !view.has(o)) view.add(o);
       else if (!visible && view.has(o)) view.remove(o);
     };
@@ -901,6 +942,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.nodes.forEach((n) => apply(n, sees(n)));
     this.state.plots.forEach((n) => apply(n, sees(n)));
     this.state.dishes.forEach((d) => apply(d, sees(d)));
+    this.state.furniture.forEach((f) => apply(f, f.map === me.map && `${f.map}#${f.inst}` === here));
   }
 
   /** The room is closing (server restart): save what changed. */

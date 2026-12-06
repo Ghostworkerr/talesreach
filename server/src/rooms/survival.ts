@@ -17,6 +17,7 @@ import {
   type Climate,
   type ClientMessage,
   type GameMap,
+  type ItemView,
   type Needs,
   type WeatherKind,
 } from "@talesreach/shared";
@@ -47,6 +48,8 @@ const CAMP_XP = 20;
 const WETNESS: Partial<Record<WeatherKind, number>> = { rain: 0.7, storm: 1, snow: 0.5 };
 
 export interface SurvivalHooks {
+  /** The Homeward charm (task 3.6c). */
+  homeward?(client: Client, item: ItemView): void;
   state: WorldState;
   maps: Record<string, GameMap>;
   account(sessionId: string): Account | undefined;
@@ -254,6 +257,7 @@ export class Survival {
       await this.consume(client, account, item.id, (d) => d === item.def, "eaten", undefined, () => this.nourish(client, item.def));
       return;
     }
+    if (def.use === "homeward") return this.h.homeward?.(client, item);
     if (def.use === "camp") {
       const problem = this.campProblem(p);
       if (problem) return this.h.reject(client, problem);

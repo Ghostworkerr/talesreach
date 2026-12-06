@@ -67,6 +67,8 @@ import { MealPanel } from "../ui/mealPanel";
 import { Minimap } from "../ui/minimap";
 import { WaystonePanel } from "../ui/waystonePanel";
 import { QuestArrow } from "../ui/questArrow";
+import { FurnitureView } from "../furnitureView";
+import { HomeUi } from "../ui/buildPanel";
 import { DishesView } from "../dishView";
 import { FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
@@ -173,6 +175,8 @@ export class WorldScene extends Phaser.Scene {
   /** Where the quest arrow points on this map (null: none). */
   questTarget: { x: number; y: number; label: string } | null = null;
   private questArrow: QuestArrow | null = null;
+  private furnitureView: FurnitureView | null = null;
+  private homeUi: HomeUi | null = null;
   private waystonePanel: WaystonePanel | null = null;
   private waystoneArt: Phaser.GameObjects.GameObject[] = [];
   /** Tapped a waystone that's a walk away: open it once we arrive. */
@@ -282,6 +286,7 @@ export class WorldScene extends Phaser.Scene {
     this.questView?.clear();
     this.farm?.clear();
     this.dishes?.clear();
+    this.furnitureView?.clear();
     this.drawHouseLabels();
     this.drawWaystones();
   }
@@ -315,6 +320,8 @@ export class WorldScene extends Phaser.Scene {
     }
     ui.moveInput.onTap((sx, sy) => {
       const p = this.cameras.main.getWorldPoint(sx, sy);
+      // Build mode (and the storage barrel) at home come first.
+      if (this.homeUi?.tap(p)) return;
       // Tapped another player: open their menu instead of walking there.
       if (this.combat?.tapAttack(p)) return;
       const other = this.playerAt(p.x, p.y);
@@ -390,7 +397,7 @@ export class WorldScene extends Phaser.Scene {
     const me = this.predictor?.position;
     if (!room || !me) return false;
     let seat: { target: string; x: number; y: number; range: number } | null = null;
-    for (const pt of this.map.points) {
+    for (const pt of [...this.map.points, ...(this.furnitureView?.seats() ?? [])]) {
       const isSeat = (SEAT_TYPES as readonly string[]).includes(pt.type);
       if (!isSeat && pt.type !== "campfire") continue;
       // A bed is two tiles tall (the point is its head).
@@ -707,6 +714,23 @@ export class WorldScene extends Phaser.Scene {
               .map((p) => ({ x: p.x, y: p.y, name: WAYSTONES.find((w) => w.point === p.name)?.name ?? "Waystone", found: this.waystonesFound.has(WAYSTONES.find((w) => w.point === p.name)?.id ?? "") })),
           questTarget: () => this.questTarget,
         });
+        // Furniture, build mode, the storage barrel, Rested, the Homeward charm (task 3.6c).
+        this.furnitureView = new FurnitureView(this, { mapName: () => this.world?.name ?? "", grid: () => this.map?.grid });
+        this.homeUi = new HomeUi(uiRoot, this, room, this.furnitureView, {
+          toast: (text) => combatUi.toast(text),
+          bag: () => bag.contents,
+          points: () => this.map?.points ?? [],
+          myPosition: () => this.predictor?.position,
+          walkTo: (p) => this.walkTo(p),
+          path: () => this.path.length,
+          stopWalking: () => {
+            this.path = [];
+          },
+        });
+        room.onMessage("placed", (m: { key?: string }) => m.key && this.furnitureView?.placed(m.key));
+        room.onMessage("pickedUp", (m: { key: string }) => this.furnitureView?.pickedUp(this.furnitureView.where(m.key)));
+        room.onMessage("restedGlow", (m: { id: string }) => this.waystoneGlow(m.id, 0xffd34d, 16));
+        room.onMessage("homewardCast", (m: { id: string }) => this.waystoneGlow(m.id, 0x7fd8ff, 24));
         // Waystones (owner request).
         this.waystonePanel = new WaystonePanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
@@ -870,6 +894,7 @@ export class WorldScene extends Phaser.Scene {
     this.gather?.sync(state as never);
     this.farm?.sync(state as never);
     this.dishes?.sync(state as never);
+    this.furnitureView?.sync(state as never);
     // Hungry, parched or freezing: you walk slower (the server says how much).
     const mine = state.players.get(room.sessionId) as { speed?: number } | undefined;
     if (this.predictor && mine?.speed) this.predictor.speed = mine.speed / 100;
@@ -910,6 +935,7 @@ export class WorldScene extends Phaser.Scene {
     this.dishes?.update(deltaMs);
     this.minimap?.update(deltaMs);
     this.questArrow?.update(this.cameras.main, this.game.canvas, this.predictor?.position);
+    this.homeUi?.update();
     this.mealPanel?.update();
     this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
     this.updateZone();

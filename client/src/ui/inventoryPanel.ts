@@ -174,6 +174,7 @@ export class InventoryPanel {
     const buttons = [
       f ? `<button type="button" class="btn small" data-act="use">Eat</button>` : "",
       def.use === "camp" ? `<button type="button" class="btn small" data-act="use">Pitch camp</button>` : "",
+      def.use === "homeward" ? `<button type="button" class="btn small" data-act="use">🧿 Go home</button>` : "",
       RECIPES_COOK[it.def] ? `<button type="button" class="btn small" data-act="cook" ${atFire ? "" : "disabled"} title="${atFire ? "" : "Stand by a fire"}">Cook</button>` : "",
       def.slot && !equipped ? `<button type="button" class="btn small" data-act="equip">${def.kind === "weapon" ? "Wield" : "Wear"}</button>` : "",
       equipped ? `<button type="button" class="btn small" data-act="unequip">Take off</button>` : "",
@@ -214,7 +215,7 @@ export class InventoryPanel {
     else if (action === "use") {
       this.room.send("useItem", { id: it.id });
       // Pitching a camp: close the bag so you can watch.
-      if (def?.use === "camp") this.toggle();
+      if (def?.use === "camp" || def?.use === "homeward") this.toggle();
     } else if (action === "cook") this.room.send("cook", { id: it.id });
     else if (action === "discard") {
       if (!confirm(`Throw away ${def?.name ?? "this"}${it.qty > 1 ? ` ×${it.qty}` : ""}? It's gone for good.`)) return;

@@ -86,6 +86,17 @@ export class DishState extends Schema {
   @type("string") owner = "";
 }
 
+/** A piece of furniture placed in a home (task 3.6c). Only people in that house see it. */
+export class FurnitureState extends Schema {
+  @type("string") map = "";
+  /** Which house (plot number). */
+  @type("uint8") inst = 0;
+  /** Top-left, world pixels. */
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  @type("string") def = "";
+}
+
 /** A farm plot (task 2.11): who rents it and what's growing in its six squares. */
 export class PlotState extends Schema {
   @type("string") map = "";
@@ -151,6 +162,7 @@ export class WorldState extends Schema {
   @view() @type({ map: NodeState }) nodes = new MapSchema<NodeState>();
   @view() @type({ map: PlotState }) plots = new MapSchema<PlotState>();
   @view() @type({ map: DishState }) dishes = new MapSchema<DishState>();
+  @view() @type({ map: FurnitureState }) furniture = new MapSchema<FurnitureState>();
   /** The bard's current song (index into BARD_SONGS) and a counter that changes on each request. */
   /** The region's weather (rolled by the server): now, before, and when it changed (epoch ms). */
   @type("string") weather = "clear";

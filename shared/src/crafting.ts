@@ -69,6 +69,18 @@ export const RECIPES: Recipe[] = [
   // ---- task 3.2: the chains (each needs things from at least one other way of life) ----
   r("grind_flour", "Grind flour", "workbench", "cooking", 1, { wheat: 2 }, "flour", 2500, 10),
   r("saw_planks", "Saw planks", "workbench", "carpentry", 1, { logs: 2 }, "planks", 2500, 12, 2),
+  // Task 3.6c: furniture for your home.
+  r("make_stool", "Make a stool", "workbench", "carpentry", 1, { planks: 2 }, "wooden_stool", 3000, 14),
+  r("make_chair", "Make a chair", "workbench", "carpentry", 2, { planks: 3 }, "wooden_chair", 3500, 18),
+  r("make_crates", "Pack a crate of food", "workbench", "carpentry", 2, { planks: 2, apple: 2 }, "food_crates", 3000, 14),
+  r("make_table", "Make a long table", "workbench", "carpentry", 5, { planks: 6 }, "wooden_table", 5000, 36),
+  r("make_keg", "Make an ale keg", "workbench", "carpentry", 5, { planks: 4, ale: 1 }, "ale_keg", 4000, 26),
+  r("make_chest", "Make a storage barrel", "workbench", "carpentry", 6, { planks: 6, iron_ingot: 1 }, "storage_chest", 5000, 40),
+  r("make_dresser", "Make a dresser", "workbench", "carpentry", 8, { planks: 5 }, "dresser", 5000, 40),
+  r("make_bookshelf", "Make a bookshelf", "workbench", "carpentry", 10, { planks: 6 }, "bookshelf", 5500, 46),
+  r("make_bed", "Make a cottage bed", "workbench", "carpentry", 10, { planks: 6, linen: 2 }, "cottage_bed", 6000, 52),
+  r("make_bench", "Build a home workbench", "workbench", "carpentry", 15, { planks: 8, iron_ingot: 2 }, "home_workbench", 7000, 70),
+  r("weave_rug", "Weave a rug", "loom", "tailoring", 4, { linen: 4 }, "woven_rug", 4500, 30),
   r("carve_bow", "Carve an oak bow", "workbench", "carpentry", 8, { planks: 3, leather: 1 }, "oak_bow", 5000, 60),
   r("spin_linen", "Spin & weave linen", "loom", "tailoring", 1, { flax: 3 }, "linen", 3000, 14),
   r("sew_hood", "Sew a linen hood", "loom", "tailoring", 3, { linen: 2 }, "linen_hood", 3500, 26),

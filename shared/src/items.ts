@@ -15,7 +15,7 @@ export const BAG_SIZE = 24;
 /** Is this place a bag space ("b0".."b23"), not an equip slot (careful: "body" starts with b too)? */
 export const isBagPlace = (place: string) => /^b\d{1,2}$/.test(place);
 
-export type ItemKind = "weapon" | "armour" | "material" | "food" | "trophy" | "tool";
+export type ItemKind = "weapon" | "armour" | "material" | "food" | "trophy" | "tool" | "furniture";
 
 export interface ItemDef {
   id: string;
@@ -38,7 +38,7 @@ export interface ItemDef {
   /** Food and drink: what it does for you when you eat it. */
   food?: Nourishment;
   /** Something you can use from your bags (task 2.8). */
-  use?: "camp";
+  use?: "camp" | "homeward";
   blurb: string;
 }
 
@@ -119,6 +119,20 @@ export const ITEMS: Record<string, ItemDef> = {
   grave_ring: stuff("grave_ring", "Grave ring", "💍", "trophy", 40, "Tarnished silver, taken from the dead.", 5),
   troll_club: stuff("troll_club", "Troll club", "🏏", "trophy", 120, "Far too heavy to swing. A fine trophy.", 1),
   spirit_antler: stuff("spirit_antler", "Spirit antler", "🦌", "trophy", 250, "Shed by the Hollow Stag. It hums faintly.", 1),
+  // ---- home (task 3.6c): furniture to place in your cottage, and the way back to it ----
+  wooden_chair: stuff("wooden_chair", "Wooden chair", "🪑", "furniture", 10, "A sturdy chair. Place it in your home and sit a while.", 5),
+  wooden_stool: stuff("wooden_stool", "Stool", "🪑", "furniture", 6, "Three legs, no back, no fuss.", 5),
+  wooden_table: stuff("wooden_table", "Long table", "🍽️", "furniture", 24, "A three-plank table for a proper supper.", 2),
+  cottage_bed: stuff("cottage_bed", "Cottage bed", "🛏️", "furniture", 30, "Straw mattress, linen sheets. Sleep in your own bed to wake up Rested.", 1),
+  bookshelf: stuff("bookshelf", "Bookshelf", "📚", "furniture", 24, "Tall shelves for books and keepsakes.", 2),
+  dresser: stuff("dresser", "Dresser", "🗄️", "furniture", 20, "Drawers for clothes you're not wearing.", 2),
+  storage_chest: stuff("storage_chest", "Storage barrel", "🛢️", "furniture", 26, "Place it at home and it holds 30 things for you, safe from thieves.", 1),
+  woven_rug: stuff("woven_rug", "Woven rug", "🟩", "furniture", 18, "A soft green rug with a cream border, three paces square.", 2),
+  ale_keg: stuff("ale_keg", "Ale keg", "🍺", "furniture", 14, "For show — or for guests.", 3),
+  food_crates: stuff("food_crates", "Crate of food", "📦", "furniture", 10, "Apples and turnips for the winter.", 3),
+  home_workbench: stuff("home_workbench", "Home workbench", "🪚", "furniture", 40, "A carpenter's bench of your own: craft at home.", 1),
+  candle_stand: stuff("candle_stand", "Candle", "🕯️", "furniture", 4, "A little light for a long evening.", 5),
+  homeward_charm: { ...stuff("homeward_charm", "Homeward charm", "🧿", "tool", 60, "A blue glass bead on a cord. Hold it and think of home: it takes you to your cottage (rest a while before using it again).", 1), use: "homeward" },
 };
 
 export const ITEM_IDS = Object.keys(ITEMS);

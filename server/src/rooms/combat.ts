@@ -223,6 +223,8 @@ interface Projectile {
 }
 
 export interface CombatHooks {
+  /** Practice multiplier (task 3.6c: Rested after sleeping at home). */
+  practiceBonus?(sessionId: string): number;
   state: WorldState;
   maps: Record<string, GameMap>;
   account(sessionId: string): Account | undefined;
@@ -623,7 +625,7 @@ export class Combat {
     const before = this.level(f, skill);
     if (before >= 100 || (training && before >= TRAINING_CAP)) return;
     if (skillTotal(f.skills) >= SKILL_TOTAL_CAP) return;
-    f.skills[skill] = (f.skills[skill] ?? 0) + amount;
+    f.skills[skill] = (f.skills[skill] ?? 0) + amount * (this.room.practiceBonus?.(sid) ?? 1);
     this.room.skillsChanged?.(sid);
     const after = this.level(f, skill);
     const p = this.player(sid);

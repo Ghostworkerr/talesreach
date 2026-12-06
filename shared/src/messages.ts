@@ -15,6 +15,7 @@ import { SitMessage } from "./seats.js";
 import { EatDishMessage, OrderMealMessage } from "./service.js";
 import { WaystoneTravelMessage } from "./waystones.js";
 import { QuestTrackMessage } from "./questGuide.js";
+import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePlaceMessage } from "./furniture.js";
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
 import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
@@ -104,6 +105,11 @@ export const ClientMessageSchemas = {
   eatDish: EatDishMessage,
   waystoneTravel: WaystoneTravelMessage,
   questTrack: QuestTrackMessage,
+  furniturePlace: FurniturePlaceMessage,
+  furniturePickup: FurniturePickupMessage,
+  chestOpen: EmptyMessage,
+  chestPut: ChestPutMessage,
+  chestTake: ChestTakeMessage,
   lowerSkill: LowerSkillMessage,
   inventory: InventoryRequestMessage,
   moveItem: MoveItemMessage,

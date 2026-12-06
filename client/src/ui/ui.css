@@ -824,3 +824,32 @@
 @keyframes quest-marker-bob { 50% { translate: 0 -5px; } }
 .quest .qfoot .follow.on { background: #ffd34d; color: #3a2410; }
 .quest-tracker .tq.following b::after { content: " 📍"; }
+/* Build mode, the storage barrel, Rested (task 3.6c). */
+.build-btn { position: absolute; left: 50%; bottom: calc(96px + var(--safe-bottom)); transform: translateX(-50%); min-height: 48px; padding: 0 18px; font-size: 16px; }
+.build-panel {
+  position: absolute; left: 50%; bottom: calc(150px + var(--safe-bottom)); transform: translateX(-50%);
+  width: min(380px, calc(100vw - 20px)); max-height: calc(100vh - 170px - var(--safe-top)); overflow-y: auto; font-size: 13px;
+}
+.build-panel .head, .chest-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.build-panel h2, .chest-panel h2 { margin: 2px 0; font: 700 18px Georgia, serif; color: var(--wood); }
+.build-panel .close, .chest-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.build-panel .note, .chest-panel .note { color: var(--ink-soft); font-size: 12px; }
+.build-panel .pieces { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.build-panel .piece { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 8px; text-align: left; }
+.build-panel .piece .icon { font-size: 22px; }
+.build-panel .piece small { display: block; color: var(--ink-soft); font-size: 11px; }
+.build-panel .foot { margin-top: 8px; text-align: right; }
+.build-bar {
+  position: absolute; left: 50%; top: calc(66px + var(--safe-top)); transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+  padding: 6px 10px; border-radius: 10px; background: rgba(28, 20, 12, .82); color: #fff3c4; font-size: 13px; max-width: calc(100vw - 20px);
+}
+.chest-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 20px)); max-height: calc(100vh - 20px); overflow-y: auto; font-size: 13px; z-index: 25; }
+.chest-panel h3 { margin: 8px 0 4px; font: 700 13px Georgia, serif; color: var(--wood); }
+.chest-panel .slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, 46px); gap: 4px; }
+.chest-panel .slot { position: relative; width: 46px; height: 46px; padding: 0; font-size: 22px; }
+.chest-panel .slot b { position: absolute; right: 3px; bottom: 1px; font: 700 11px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000; }
+.chest-panel .empty { color: var(--ink-soft); font-size: 12px; padding: 6px 0; }
+.rested-chip {
+  position: absolute; left: calc(10px + var(--safe-left)); top: calc(176px + var(--safe-top)); padding: 2px 8px; border-radius: 10px;
+  background: #b08a2e; color: #fff8e0; font: 600 11px system-ui, sans-serif; animation: pop-in 200ms ease-out;
+}

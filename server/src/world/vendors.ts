@@ -44,7 +44,7 @@ export const VENDOR_DEFS: Record<VendorId, VendorDef> = {
   grocer: {
     npc: "grocer",
     name: "Pell's General Store",
-    stock: { bread: 3, apple: 2, cooked_meat: 6, ale: 4, camp_kit: 18, logs: 4, worn_boots: 9, traveller_coat: 14, linen_hood: 16 },
+    stock: { bread: 3, apple: 2, cooked_meat: 6, ale: 4, camp_kit: 18, logs: 4, worn_boots: 9, traveller_coat: 14, linen_hood: 16, candle_stand: 4, wooden_stool: 8, homeward_charm: 60 },
     buyShare: 0.4,
   },
   miller: {

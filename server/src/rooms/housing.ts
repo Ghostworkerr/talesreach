@@ -32,6 +32,8 @@ export interface HousingHooks {
   sessions(): string[];
   wardMap: GameMap;
   now?(): number;
+  /** A house was given up or released (task 3.6c: its furniture and chest go to parcels). */
+  movedOut?(ownerId: string, plot: number): Promise<unknown>;
 }
 
 /**
@@ -75,6 +77,33 @@ export class Housing {
   /** Where a player is for "who can see/hear whom": the map, plus the house number indoors. */
   where(sid: string, map: string): string {
     return map === HOUSE_MAP ? `${map}#${this.inside.get(sid) ?? 0}` : map;
+  }
+
+  /** The house on this plot (task 3.6c). */
+  recordOf(plot: number): HouseRecord | undefined {
+    return this.records.get(plot);
+  }
+
+  /** The house this player owns, if any. */
+  houseOf(sid: string): HouseRecord | undefined {
+    return this.ownedBy(sid);
+  }
+
+  /** Is this player inside their own house right now? Returns the plot. */
+  atHome(sid: string): number | undefined {
+    const plot = this.inside.get(sid);
+    const r = plot === undefined ? undefined : this.records.get(plot);
+    return r && r.ownerId === this.h.account(sid)?.id ? plot : undefined;
+  }
+
+  /** The Homeward charm (task 3.6c): straight into your own house. */
+  goHome(sid: string): "ok" | "no house" | "dormant" {
+    const r = this.ownedBy(sid);
+    if (!r) return "no house";
+    if (r.dormant) return "dormant";
+    this.inside.set(sid, r.plot);
+    this.h.travel(sid, HOUSE_MAP, "house_entry", null);
+    return "ok";
   }
 
   /** Called by the room whenever a player is put on a map (doors, waking up, jail...). */
@@ -237,6 +266,7 @@ export class Housing {
     for (const sid of this.inHouse(r.plot)) this.goOut(sid, r.plot);
     const back = await getAccountStore().abandonHouse(r.ownerId, Math.floor(HOUSE_PRICE * HOUSE_REFUND_SHARE));
     if (back === null) return this.h.reject(client, "no house");
+    await this.h.movedOut?.(r.ownerId, r.plot)?.catch(() => undefined);
     await this.load();
     this.broadcastSigns();
     await this.h.sendWallet(client);
@@ -264,7 +294,12 @@ export class Housing {
         const result = await getAccountStore().chargeUpkeep(r.plot, HOUSE_UPKEEP, now, HOUSE_WEEK_MS);
         if (result !== "not due") changed = true;
       }
+      const owners = new Map([...this.records.values()].map((r) => [r.plot, r.ownerId]));
       const freed = await getAccountStore().releaseDormant(now - HOUSE_RELEASE_MS);
+      for (const plot of freed) {
+        const owner = owners.get(plot);
+        if (owner) await this.h.movedOut?.(owner, plot)?.catch(() => undefined);
+      }
       if (changed || freed.length) {
         await this.load();
         for (const r of this.records.values()) if (r.dormant) this.evict(r.plot);

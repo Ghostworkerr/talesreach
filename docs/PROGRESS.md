@@ -20,7 +20,7 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.6b** is finished, tested (370 tests) and on `main`. Also done since: the 🗺️ map, waystones and the quest arrow (owner request).
+Everything up to and including **task 3.6c** is finished, tested (376 tests) and on `main`. Also done since: the 🗺️ map, waystones and the quest arrow (owner request).
 **Next task: 3.6c (build mode + furniture, Rested bonus, Homeward charm)**; 3.6 was split into 3.6a–d after the owner asked for housing, guild halls, building and more regions (plan in `docs/RESEARCH.md`) in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
@@ -353,6 +353,27 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   never through private houses). Off screen: gold arrow on the screen edge with metres; on screen: a
   bouncing marker with the label.
 
+## Build mode, furniture, house chest, Rested, Homeward charm (task 3.6c)
+- **Furniture is items** (`shared/src/furniture.ts`, items in `shared/src/items.ts`): chair, stool, long
+  table, cottage bed, bookshelf, dresser, storage barrel, rug, ale keg, crate of food, home workbench,
+  candle. Made at the workbench (carpentry) or loom (rug); stool, candle and the Homeward charm are
+  sold at Pell's store. Any monster trophy hangs on the wall. Art: Kenney roguelike indoor frames.
+- **Placing** (`server/src/rooms/home.ts`, planners in `server/src/db/home.ts`): only the owner, only
+  inside their own house. A placed piece is still the owner's item with place `home:x,y` (stacks are
+  split, both halves logged) — one locked transaction via `store.rearrange`. Checked on the server:
+  floor tiles only (wall face for trophies), no overlap in the same layer, not on map points, the way in
+  kept clear, nobody standing where something solid goes, max 40 pieces. Solid pieces block movement
+  through a per-house collision grid (`home.gridFor`), mirrored on the client.
+- Placed chairs/stools/beds are seats (`home.seatPoint`); a home workbench counts as a workbench.
+- **Storage barrel**: once placed, a 30-slot house chest (`hchest:N`); only the owner, standing by it.
+  The last barrel can't be picked up while it holds things.
+- **Moving out / released dormant houses**: everything placed or in the barrel goes to parcels.
+- **Rested**: lie in a bed in your own home for 15 s → 60 min of +15% skill practice (kept in server
+  memory, so a restart clears it). **Homeward charm**: 3 s glow, then into your own house; 15 min rest;
+  refused when Wanted/held/downed/fighting, no house, or dormant.
+- The cottage interior is now 24×16 (floor 18×7) and starts bare except hearth, bed and strongbox.
+- Not done yet (spec mentions them): farm beds in the garden.
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -399,6 +420,7 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
 | 3.2 Professions, quality, NPC jobs | done | workbench, loom, alchemy table, brewing barrel; Crude→Masterwork gear with maker's name; shifts for Tobin, Marta and Bram with wages and promotions |
 | 3.3 Reputation, Fame/Infamy, titles | done | standing with the Crossroads and five factions, public Fame/Infamy, titles for Honoured/famous, prices follow standing |
+| 3.6c Build mode + furniture | done | craft furniture, place it in your cottage (server-checked, items stay yours), storage barrel chest, trophies on the wall, Rested, Homeward charm |
 | Map, waystones, quest arrow | done | 🗺️ map with legend, 4 waystones (5-coin travel), optional 📍 quest arrow through doors |
 | 3.6b Player housing (Hearthside Ward) | done | 12 cottages to buy; private copy of each interior; who-may-visit, knocking and "let in"; strongbox pays weekly upkeep; dormant not deleted |
 | 3.6a Enterable buildings + Millbrook | done | smithy, general store, chapel (blessing, pardons), Watch House (jail inside), the road east to Millbrook with its inn, mill, market and monsters |
@@ -458,3 +480,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: Owner request — chairs, pews, stools, beds and campfires now work. Tap one: you walk over and sit down (or lie in bed, or sit by the fire facing it). Only one person per chair. Resting brings health and stamina back faster; in bed little "z"s float up, by the fire warm sparks rise. Take a step to stand up; getting hit gets you up too. 360 tests.
 - 2026-12-06: Owner request — chairs and table service. People sitting on chairs that face away from you are now shown from behind, tucked into the chair. Sit at a table in the Crossroads Inn or the Mill Wheel and a 🍽️ Order button appears: pick from the menu (bread, roast, stew, baked potato, fish, apples, ale) and Tobin or Rowan walks over and sets the dish on the table in front of you, steaming, for everyone to see. Tap it to eat; an empty plate with crumbs is left behind. 363 tests.
 - 2026-12-06: Owner request — map, waystones and a quest arrow. A 🗺️ button sits with the other buttons at the top (or press M): it opens the whole map with a legend — you, other players, townsfolk with quest marks, monsters, doors (and where they go), shops and waystones. Four tall rune stones stand in key places (Crossroads Square, Old Oak Clearing, Millbrook Green, Hearthside Ward); walk past one to wake it, then tap any waystone to travel to another you've found for 5 coins, in a swirl of blue light. In the 📖 quest log, tap 📍 Follow on a quest and a gold arrow at the edge of the screen points the way (through the right doors), turning into a bouncing marker when it's in view. 370 tests.
+- 2026-12-06: 3.6c done — make your cottage a home. Carpenters can now make chairs, stools, long tables, beds, bookshelves, dressers, storage barrels, ale kegs, crates and a home workbench (rugs at the loom; stools, candles and a Homeward charm at Pell's store). In your own cottage a 🔨 Build button appears: pick a piece and tap where it goes — a green outline shows where it fits, red where it doesn't — and it drops into place with a puff of dust. ✋ picks things back up. Hang monster trophies on the wall. Sit on your own chairs; a placed storage barrel holds 30 things only you can open; a home workbench lets you craft at home. Sleep in your own bed to wake up Rested (skills improve 15% faster for an hour). The Homeward charm takes you home from anywhere. The cottage is bigger and starts bare so you can furnish it. 376 tests.

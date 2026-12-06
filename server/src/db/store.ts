@@ -8,7 +8,7 @@ import {
 import { CREATE_TABLES, accounts, blocks, bounties, economyLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
-  type ListingRecord, type Offer, type OrderRecord, type TradePlan,
+  type ListingRecord, type Offer, type OrderRecord, type PlanResult, type TradePlan,
 } from "./market.js";
 import { KIT_VERSION, planExchange, planGrant, planKit, planMove, type ExchangeRequest, type ExchangeResult, type Grant, type MoveResult } from "./inventory.js";
 
@@ -215,6 +215,11 @@ export interface AccountStore {
   cancelOrder(accountId: string, orderId: number): Promise<"ok" | "gone">;
   /** Parcels at the post into your bags, as many as fit. */
   collectParcels(accountId: string): Promise<{ moved: number; left: number }>;
+  /**
+   * Move your own items about (task 3.6c: placing furniture, the house chest) in one locked
+   * transaction: `planner` sees everything you own and returns the moves (logged), or a refusal.
+   */
+  rearrange<R extends string>(accountId: string, planner: (have: ItemView[]) => PlanResult<R>): Promise<"ok" | R | "missing">;
   /** Run out of time: listings become parcels for their sellers, orders give their coins back. */
   expireMarket(now: number): Promise<number>;
 }
@@ -558,7 +563,7 @@ export class SqlAccountStore implements AccountStore {
         { id: a.id, coins: A.coins, items: await this.ownedLocked(tx, a.id), offer: a.offer },
         { id: b.id, coins: B.coins, items: await this.ownedLocked(tx, b.id), offer: b.offer },
       );
-      if (r.result !== "ok") return r.result;
+      if (!("plan" in r)) return r.result;
       await this.applyPlan(tx, r.plan, accts);
       return "ok";
     });
@@ -580,7 +585,7 @@ export class SqlAccountStore implements AccountStore {
       if (mine.length >= MAX_LISTINGS) return "too many";
       const have = await this.ownedLocked(tx, accountId);
       const r = planList(accountId, a.coins, have, itemId, listingFee(price));
-      if (r.result !== "ok") return r.result;
+      if (!("plan" in r)) return r.result;
       const item = have.find((i) => i.id === itemId)!;
       await this.applyPlan(tx, r.plan, accts);
       await tx.insert(marketListings).values({ sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, quality: item.quality ?? 1, price, expiresAt: new Date(now + LISTING_MS) });
@@ -600,7 +605,7 @@ export class SqlAccountStore implements AccountStore {
       const [row] = await tx.select().from(items).where(eq(items.id, l.itemId)).for("update");
       const item = row ? { ...toView(row), accountId: row.accountId } : undefined;
       const r = planBuy(listingRecord(l), item, buyerId, buyer.coins, await this.ownedLocked(tx, buyerId), now);
-      if (r.result !== "ok") return r.result;
+      if (!("plan" in r)) return r.result;
       await this.applyPlan(tx, r.plan, accts);
       await tx.delete(marketListings).where(eq(marketListings.id, listingId));
       return "ok";
@@ -663,6 +668,17 @@ export class SqlAccountStore implements AccountStore {
       if (refund > 0) await this.applyPlan(tx, { ops: [], itemLog: [], coins: [{ accountId, delta: refund, reason: `order_refund:${o.id}` }] }, accts);
       await tx.delete(marketOrders).where(eq(marketOrders.id, orderId));
       return "ok";
+    });
+  }
+
+  async rearrange<R extends string>(accountId: string, planner: (have: ItemView[]) => PlanResult<R>): Promise<"ok" | R | "missing"> {
+    return this.db.transaction(async (tx) => {
+      const accts = await this.lockAccounts(tx, [accountId]);
+      if (!accts.has(accountId)) return "missing" as const;
+      const r = planner(await this.ownedLocked(tx, accountId));
+      if (!("plan" in r)) return r.result;
+      await this.applyPlan(tx, r.plan, accts);
+      return "ok" as const;
     });
   }
 
@@ -1486,7 +1502,7 @@ export class MemoryAccountStore implements AccountStore {
     const B = this.accounts.get(b.id);
     if (!A || !B || a.id === b.id) return "missing";
     const r = planTrade({ id: a.id, coins: A.coins, items: this.owned(a.id), offer: a.offer }, { id: b.id, coins: B.coins, items: this.owned(b.id), offer: b.offer });
-    if (r.result !== "ok") return r.result;
+    if (!("plan" in r)) return r.result;
     this.applyPlan(r.plan);
     return "ok";
   }
@@ -1503,7 +1519,7 @@ export class MemoryAccountStore implements AccountStore {
     if ([...this.listings.values()].filter((l) => l.sellerId === accountId).length >= MAX_LISTINGS) return "too many";
     const have = this.owned(accountId);
     const r = planList(accountId, a.coins, have, itemId, listingFee(price));
-    if (r.result !== "ok") return r.result;
+    if (!("plan" in r)) return r.result;
     const item = have.find((i) => i.id === itemId)!;
     this.applyPlan(r.plan);
     const id = this.nextListing++;
@@ -1517,7 +1533,7 @@ export class MemoryAccountStore implements AccountStore {
     if (!l || !buyer || !this.accounts.has(l.sellerId)) return "gone";
     if (l.price !== price) return "changed";
     const r = planBuy(l, this.items.get(l.itemId), buyerId, buyer.coins, this.owned(buyerId), now);
-    if (r.result !== "ok") return r.result;
+    if (!("plan" in r)) return r.result;
     this.applyPlan(r.plan);
     this.listings.delete(listingId);
     return "ok";
@@ -1563,6 +1579,14 @@ export class MemoryAccountStore implements AccountStore {
     const refund = o.qty * o.price;
     if (refund > 0) this.applyPlan({ ops: [], itemLog: [], coins: [{ accountId, delta: refund, reason: `order_refund:${o.id}` }] });
     this.orders.delete(orderId);
+    return "ok";
+  }
+
+  async rearrange<R extends string>(accountId: string, planner: (have: ItemView[]) => PlanResult<R>): Promise<"ok" | R | "missing"> {
+    if (!this.accounts.has(accountId)) return "missing";
+    const r = planner(this.owned(accountId));
+    if (!("plan" in r)) return r.result;
+    this.applyPlan(r.plan);
     return "ok";
   }
 

@@ -31,6 +31,8 @@ export const FISH_RANGE = 30;
 export const ANVIL_CRAFT_RANGE = INTERACT_RANGE + 8;
 
 export interface CraftingHooks {
+  /** A workstation placed at home (task 3.6c). */
+  homeStation?(p: PlayerState, station: string, range: number): boolean;
   state: WorldState;
   maps: Record<string, GameMap>;
   account(sessionId: string): Account | undefined;
@@ -258,7 +260,7 @@ export class Crafting {
     if (station === "fire") return this.h.fireNear(p.map, p.x, p.y);
     const map = this.h.maps[p.map];
     const range = station === "anvil" ? ANVIL_CRAFT_RANGE : STATION_RANGE;
-    return !!map?.points.some((pt) => pt.type === station && Math.hypot(pt.x - p.x, pt.y - p.y) <= range);
+    return !!map?.points.some((pt) => pt.type === station && Math.hypot(pt.x - p.x, pt.y - p.y) <= range) || !!this.h.homeStation?.(p, station, range);
   }
 
   /** Is this map point a workstation (task 3.2)? Returns its kind. */
