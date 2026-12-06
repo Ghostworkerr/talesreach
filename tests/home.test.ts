@@ -227,6 +227,16 @@ describe("a home through the server (task 3.6c)", () => {
     expect(owner.wr.home.bonus(owner.room.sessionId)).toBe(RESTED_BONUS);
     expect(other.wr.home.bonus(other.room.sessionId)).toBe(1);
 
+    // Lying in your own bed made home your wake-up spot: falling elsewhere brings you back here.
+    expect((await liveStore.wallet(owner.accountId)).restPoint).toBe("home");
+    expect(owner.got("notice").some((m) => String(m.text).includes("wake up here at home"))).toBe(true);
+    Object.assign(owner.me(), { map: "crossroads", x: 1000, y: 1100 });
+    owner.wr.housing.arrived(owner.room.sessionId, "crossroads");
+    await (owner.wr as unknown as { wakeUp(sid: string): Promise<void> }).wakeUp(owner.room.sessionId);
+    await wait(200);
+    expect(owner.me().map).toBe("house");
+    expect(owner.wr.housing.atHome(owner.room.sessionId)).toBe(3);
+
     // Pick a chair up.
     owner.room.send("input", { seq: owner.me().ack + 1, x: 0, y: 1 });
     await wait(150);

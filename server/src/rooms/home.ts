@@ -10,6 +10,8 @@ import { placedOf, planChestPut, planChestTake, planMoveOut, planPickup, planPla
 import { FurnitureState, type PlayerState, type WorldState } from "./WorldState.js";
 
 const HOUSE_MAP = "house";
+/** Rest point meaning "your own home" (inn beds use their point names). */
+export const HOME_SPAWN = "home";
 
 export interface HomeHooks {
   state(): WorldState;
@@ -61,6 +63,8 @@ export class Home {
   /** Account id → charm ready again at. */
   private readonly charmReady = new Map<string, number>();
   private readonly busy = new Set<string>();
+  /** Already checked "this is your bed now" for this lie-down. */
+  private readonly spawnChecked = new Set<string>();
   /** Last "you're at home" told to each player (the 🔨 Build button). */
   private readonly homeShown = new Map<string, boolean>();
 
@@ -300,9 +304,14 @@ export class Home {
       const inBed = seat?.pose === "lying" && plot !== undefined;
       if (!inBed) {
         this.sleeping.delete(sid);
+        this.spawnChecked.delete(sid);
         continue;
       }
       const since = this.sleeping.get(sid) ?? now;
+      if (!this.spawnChecked.has(sid)) {
+        this.spawnChecked.add(sid);
+        this.setSpawn(sid);
+      }
       this.sleeping.set(sid, since);
       if (now - since < RESTED_SLEEP_MS) continue;
       const account = this.h.account(sid);
@@ -313,6 +322,18 @@ export class Home {
       this.h.client(sid)?.send("rested", { until: now + RESTED_MS, bonus: RESTED_BONUS });
       this.h.notifyNear(sid, "restedGlow", { id: sid });
     }
+  }
+
+  /** Lying down in your own bed makes home where you wake up after falling (owner request). */
+  private setSpawn(sid: string) {
+    const account = this.h.account(sid);
+    if (!account) return;
+    void (async () => {
+      const store = getAccountStore();
+      if ((await store.wallet(account.id)).restPoint === HOME_SPAWN) return;
+      await store.setRestPoint(account.id, HOME_SPAWN);
+      this.h.client(sid)?.send("notice", { text: "🛏️ This is your bed now: if you fall, you'll wake up here at home." });
+    })().catch(() => undefined);
   }
 
   /** Practice multiplier for a player. */
@@ -329,6 +350,7 @@ export class Home {
 
   leave(sid: string) {
     this.homeShown.delete(sid);
+    this.spawnChecked.delete(sid);
     this.sleeping.delete(sid);
     this.busy.delete(sid);
   }

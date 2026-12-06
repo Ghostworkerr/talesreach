@@ -46,7 +46,7 @@ import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
 import { QuestGuide } from "./questGuide.js";
-import { Home } from "./home.js";
+import { HOME_SPAWN, Home } from "./home.js";
 import { Reputations } from "./reputation.js";
 import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
@@ -890,6 +890,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (!player) return;
     const camp = account ? this.survival.campSpot(account.id) : null;
     if (camp) return this.place(sessionId, player, camp.map, camp.x, camp.y, null);
+    // Last slept in your own bed at home: wake there (unless the house is locked up or gone).
+    const rest = account ? (await getAccountStore().wallet(account.id)).restPoint : null;
+    if (rest === HOME_SPAWN && this.housing.goHome(sessionId) === "ok") return;
     const bed = account ? await this.inn.wakePoint(account) : undefined;
     const spawns = this.map.points.filter((p) => p.type === "spawn");
     const spot = bed ?? spawns[Math.floor(Math.random() * spawns.length)];
