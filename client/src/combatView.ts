@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import type { Room } from "@colyseus/sdk";
 import {
   DODGE,
+  ATTACK_MOVE_FACTOR,
   REVIVE_RANGE,
   WEAPONS,
   aimDirection,
@@ -141,6 +142,8 @@ export class CombatView {
     return this.facing;
   }
   private lockUntil = 0;
+  /** Just swung: walk slower until the server's state catches up. */
+  private slowUntil = 0;
   private guarding = false;
   private danger: DangerLevel | null = null;
   private reviveTarget: { sid: string; pid: string; name: string } | null = null;
@@ -232,7 +235,10 @@ export class CombatView {
       } else if (m.reason === "tired") {
         this.ui.tired();
         this.lockUntil = 0;
-      } else if (m.reason === "busy" || m.reason === "stunned") this.lockUntil = 0;
+      } else if (m.reason === "busy" || m.reason === "stunned") {
+        this.lockUntil = 0;
+        this.slowUntil = 0;
+      }
       else if (m.reason === "hands full") this.ui.toast("Put your own weapon in your bag first (🎒) to borrow one.");
       else if (m.reason === "no anvil") this.ui.toast("Mending needs an anvil — there's one by the inn.");
       else if (m.reason === "wrong slot") this.ui.toast("That doesn't go there.");
@@ -257,7 +263,7 @@ export class CombatView {
     const aim = target ? aimDirection({ x: target.x - me.x, y: target.y - me.y }, this.facing) : this.facing;
     this.facing = aim;
     this.host.room.send("attack", { aim: { x: round2(aim.x), y: round2(aim.y) } });
-    this.lockUntil = performance.now() + 260;
+    this.slowUntil = performance.now() + 260;
   }
 
   /** A weapon's special move (1 or 2), aimed like an attack. */
@@ -269,7 +275,7 @@ export class CombatView {
     const aim = target ? aimDirection({ x: target.x - me.x, y: target.y - me.y }, this.facing) : this.facing;
     this.facing = aim;
     this.host.room.send("special", { slot, aim: { x: round2(aim.x), y: round2(aim.y) } });
-    this.lockUntil = performance.now() + 300;
+    this.slowUntil = performance.now() + 300;
   }
 
   /** Roll: the way you're walking, else away from the nearest enemy, else backwards. */
@@ -321,12 +327,18 @@ export class CombatView {
     return false;
   }
 
-  /** While swinging, rolling, stunned, reviving or downed, you don't walk. */
+  /** While rolling, stunned, reviving or downed, you don't walk. (Swinging only slows you.) */
   locked(): boolean {
     if (performance.now() < this.lockUntil) return true;
     const me = this.myState();
     if (!me) return false;
-    return /^(attack|special|dodge|downed|stunned|reviving)/.test(me.action);
+    return /^(dodge|downed|stunned|reviving)/.test(me.action);
+  }
+
+  /** Walking speed share: slower mid-swing (the server does the same). */
+  moveFactor(): number {
+    if (performance.now() < this.slowUntil) return ATTACK_MOVE_FACTOR;
+    return /^(attack|special)/.test(this.myState()?.action ?? "") ? ATTACK_MOVE_FACTOR : 1;
   }
 
   // ------------------------------------------------------------------ server updates

@@ -3,6 +3,7 @@ import { Client, CloseCode, type Room } from "@colyseus/sdk";
 import {
   MAX_MESSAGE_BYTES,
   MAX_QUEUED_INPUTS,
+  MOVE_BURST,
   MOVE_STEP_SECONDS,
   PLAYER_SPEED,
   TICK_RATE,
@@ -219,15 +220,34 @@ describe("abuse cases", () => {
     const room = await join();
     await wait(100);
     const start = { ...playerIn(room, room.sessionId)! };
-    const sent = 28;
+    const sent = 40;
     for (let i = 1; i <= sent; i++) {
       room.send("input", { seq: i, x: 1, y: 0 });
       await wait(1000 / sent);
     }
     await wait(400);
     const end = playerIn(room, room.sessionId)!;
-    // Roughly one second of ticks plus the small queue, never all 28.
-    expect(end.x - start.x).toBeLessThanOrEqual((TICK_RATE * 1.15 + MAX_QUEUED_INPUTS) * STEP);
+    // At most one step per tick (1.4 s of ticks, a little timer slack) plus the small catch-up
+    // allowance — never all 40.
+    expect(end.x - start.x).toBeLessThanOrEqual((TICK_RATE * 1.4 * 1.1 + MOVE_BURST) * STEP);
+    expect(end.x - start.x).toBeLessThan(sent * STEP);
+    await room.leave();
+  });
+
+  it("slow connections: steps that arrive in clumps are all walked, none dropped (no rubber-banding)", async () => {
+    const room = await join();
+    await wait(100);
+    const start = { ...playerIn(room, room.sessionId)! };
+    // An honest client sends one step per tick, but a laggy phone network delivers them 8 at a time.
+    let seq = 0;
+    for (let clump = 0; clump < 3; clump++) {
+      for (let i = 0; i < 8; i++) room.send("input", { seq: ++seq, x: 1, y: 0 });
+      await wait(400);
+    }
+    await wait(400);
+    const end = playerIn(room, room.sessionId)!;
+    expect(end.ack).toBe(seq);
+    expect(end.x - start.x).toBeCloseTo(seq * STEP, 0);
     await room.leave();
   });
 

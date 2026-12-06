@@ -61,8 +61,7 @@ import {
   type GameMap,
   type Resistances,
   type StatusName,
-  type Vec,
-} from "@talesreach/shared";
+  type Vec, ATTACK_MOVE_FACTOR } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { MobState, type PlayerState, type WorldState } from "./WorldState.js";
@@ -92,6 +91,8 @@ interface PlayerFighter extends Fighter {
   combo: number;
   comboUntil: number;
   busyUntil: number;
+  /** Mid-swing until (walking is allowed then, but slower). */
+  attackUntil?: number;
   pending: { at: number; move: Move; index: number; aim: Vec; special: boolean } | null;
   weapon: WeaponId;
   /** Practice per skill (task 2.5 saves these; levels come from levelFromXp). */
@@ -330,7 +331,19 @@ export class Combat {
   canMove(sessionId: string, now = Date.now()): boolean {
     const f = this.players.get(sessionId);
     if (!f) return true;
-    return !(f.downedUntil > 0 || this.has(f, "stun", now) || f.dodge || f.pending || f.revive || now < f.busyUntil);
+    // Owner request: you can walk while swinging (slower, see moveFactor); chores still root you.
+    const attacking = this.attacking(f, now);
+    return !(f.downedUntil > 0 || this.has(f, "stun", now) || f.dodge || f.revive || (now < f.busyUntil && !attacking));
+  }
+
+  private attacking(f: PlayerFighter, now: number): boolean {
+    return !!f.pending || now < (f.attackUntil ?? 0);
+  }
+
+  /** Walking speed share right now: slower mid-swing. */
+  moveFactor(sessionId: string, now = Date.now()): number {
+    const f = this.players.get(sessionId);
+    return f && this.attacking(f, now) ? ATTACK_MOVE_FACTOR : 1;
   }
 
   /** Went through a door: anything half-done is dropped. */
@@ -461,6 +474,7 @@ export class Combat {
     const windup = move.windupMs * (this.has(f, "chill", now) ? CHILL_WINDUP : 1);
     f.pending = { at: now + windup, move, index, aim, special };
     f.busyUntil = now + windup + move.recoverMs;
+    f.attackUntil = f.busyUntil;
     this.face(p, aim);
   }
 
@@ -660,6 +674,7 @@ export class Combat {
     f.revive = null;
     f.guardOn = false;
     f.busyUntil = 0;
+    f.attackUntil = 0;
     f.dodge = { until: now + DODGE.durationMs, invulnerableUntil: now + DODGE.invulnerableMs, dir };
     f.dodgeReadyAt = now + DODGE.durationMs + DODGE.cooldownMs;
     this.face(p, dir);

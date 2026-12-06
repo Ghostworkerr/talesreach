@@ -1003,8 +1003,10 @@ export class WorldScene extends Phaser.Scene {
   private stepInput(room: Room, deltaMs: number) {
     const predictor = this.predictor;
     if (!predictor) return;
-    // Mid-swing, rolling, stunned or knocked down: no walking (the server wouldn't move you anyway).
+    // Rolling, stunned or knocked down: no walking (the server wouldn't move you anyway).
+    // Mid-swing you can walk, at half speed (owner request).
     const dir = this.combat?.locked() ? { x: 0, y: 0 } : this.wantedDirection(deltaMs);
+    predictor.slow = this.combat?.moveFactor() ?? 1;
     if (dir.x === 0 && dir.y === 0) {
       // Let go: finish a step that was mostly done, so you don't slide back.
       const wasMoving = this.stepDir.x !== 0 || this.stepDir.y !== 0;

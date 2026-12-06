@@ -22,6 +22,7 @@ import {
   parseTiledMap,
   type GameMap,
 } from "@talesreach/shared";
+import { ATTACK_MOVE_FACTOR } from "@talesreach/shared";
 import type { Client } from "@colyseus/core";
 import { Combat } from "../server/src/rooms/combat.js";
 import { PlayerState, WorldState } from "../server/src/rooms/WorldState.js";
@@ -314,6 +315,19 @@ describe("the server's combat", () => {
     combat.attack(a.c, { aim: { x: 1, y: 0 } }, T);
     run(400);
     expect(b.p.hp).toBeLessThan(100);
+  });
+
+  it("owner request: you can walk while swinging, at half speed; chores still root you", async () => {
+    const town = openSpot("safe");
+    const a = await addPlayer("sw", town);
+    expect(combat.moveFactor("sw", T)).toBe(1);
+    combat.attack(a.c, { aim: { x: 1, y: 0 } }, T);
+    expect(combat.canMove("sw", T + 10)).toBe(true);
+    expect(combat.moveFactor("sw", T + 10)).toBe(ATTACK_MOVE_FACTOR);
+    run(2000);
+    expect(combat.moveFactor("sw", T)).toBe(1);
+    expect(combat.perform("sw", "eating", 1500, T)).toBe(true);
+    expect(combat.canMove("sw", T + 10)).toBe(false);
   });
 
   it("falling: downed for 30 s, can't act, a friend revives you by staying close for 3 s", async () => {

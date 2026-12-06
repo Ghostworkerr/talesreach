@@ -14,6 +14,7 @@ import {
   type GameMap,
   MAX_MESSAGES_PER_SECOND,
   MAX_QUEUED_INPUTS,
+  MOVE_BURST,
   applyInput,
   TICK_RATE,
   DEFAULT_APPEARANCE,
@@ -94,6 +95,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
    * the queue is capped and extras are dropped.
    */
   private readonly queues = new Map<string, PendingInput[]>();
+  /** Steps each player has earned but not used (one per tick, at most MOVE_BURST). */
+  private readonly moveBudget = new Map<string, number>();
   /** Highest input sequence number received per player (old/repeated ones are ignored). */
   private readonly lastSeq = new Map<string, number>();
   private joinCounter = 0;
@@ -813,6 +816,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.combat?.removePlayer(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.queues.delete(client.sessionId);
+    this.moveBudget.delete(client.sessionId);
     this.lastSeq.delete(client.sessionId);
     this.forgetAsks(client.sessionId);
     this.state.playerCount = this.state.players.size;
@@ -826,8 +830,24 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.survival.update(now);
     this.crafting.update(now);
     this.state.players.forEach((player, sessionId) => {
-      const input = this.queues.get(sessionId)?.shift();
-      if (!input) return;
+      // Late clumps of steps (slow connections) are caught up on, a few per tick, never faster
+      // than one step per tick over time.
+      const queue = this.queues.get(sessionId);
+      let budget = Math.min(MOVE_BURST, (this.moveBudget.get(sessionId) ?? 0) + 1);
+      // (Going through a door empties the queue: stop there.)
+      while (budget >= 1 && queue && queue.length > 0 && this.queues.get(sessionId) === queue) {
+        budget -= 1;
+        this.step(sessionId, player, queue.shift()!, now);
+      }
+      this.moveBudget.set(sessionId, budget);
+    });
+    this.tickCount += 1;
+    if (this.tickCount % VIEW_EVERY_TICKS === 0) for (const client of this.clients) this.refreshView(client);
+  }
+
+  /** Apply one movement step (the server decides where it really takes you). */
+  private step(sessionId: string, player: PlayerState, input: PendingInput, now: number) {
+    {
       // Any step gets you up off a chair or out of bed.
       if ((input.x !== 0 || input.y !== 0) && this.seated.has(sessionId)) this.standUp(sessionId);
       // Downed, stunned, rolling or mid-swing: the step is used up but you don't walk.
@@ -837,7 +857,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       }
       const map = this.maps[player.map] ?? this.map;
       // Hungry, parched or freezing: shorter steps (the owner's client predicts the same).
-      const speed = this.survival.speed(sessionId);
+      const speed = this.survival.speed(sessionId) * (this.combat?.moveFactor(sessionId, now) ?? 1);
       const next = applyInput(player, { x: input.x * speed, y: input.y * speed }, this.home.gridFor(sessionId, player.map) ?? map.grid);
       player.x = next.x;
       player.y = next.y;
@@ -849,9 +869,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         const dest = this.housing.door(sessionId, player.map, door.name) ?? { map: door.to, spot: door.spot };
         this.travel(sessionId, player, dest.map, dest.spot);
       }
-    });
-    this.tickCount += 1;
-    if (this.tickCount % VIEW_EVERY_TICKS === 0) for (const client of this.clients) this.refreshView(client);
+    }
   }
 
   /** Send an event to every client that can see (x, y) on that map. */

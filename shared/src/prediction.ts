@@ -5,8 +5,20 @@ import { TICK_RATE } from "./constants.js";
 /** Each input message moves the player for exactly one server tick. */
 export const MOVE_STEP_SECONDS = 1 / TICK_RATE;
 
-/** Most inputs the server will hold for one player; extras are dropped (anti speed hack). */
-export const MAX_QUEUED_INPUTS = 4;
+/**
+ * Most inputs the server will hold for one player; extras are dropped (anti speed hack). Phones on
+ * slow connections deliver steps in clumps, so there's room for half a second of them.
+ */
+export const MAX_QUEUED_INPUTS = 10;
+
+/**
+ * Steps the server may catch up on in one tick after a late clump arrives. Each tick earns one
+ * step (up to this many saved), so over time nobody can move faster than one step per tick.
+ */
+export const MOVE_BURST = 3;
+
+/** Owner request: you can keep walking while you swing, at this share of your speed. */
+export const ATTACK_MOVE_FACTOR = 0.5;
 
 /** Highest sequence number a client may use. */
 export const MAX_INPUT_SEQ = 2 ** 31 - 1;
@@ -33,6 +45,8 @@ export class Predictor {
   position: Vec2;
   /** Walking speed multiplier the server told us (hungry, parched or freezing: slower). */
   speed = 1;
+  /** Slowed for a moment (mid-swing: ATTACK_MOVE_FACTOR), as the server does it. */
+  slow = 1;
 
   constructor(
     start: Vec2,
@@ -45,7 +59,7 @@ export class Predictor {
   push(dir: Vec2): PendingInput {
     const input = { seq: this.nextSeq++, x: dir.x, y: dir.y };
     // Remember the step as the server will take it (scaled by our speed); send the plain intention.
-    const step = { seq: input.seq, x: dir.x * this.speed, y: dir.y * this.speed };
+    const step = { seq: input.seq, x: dir.x * this.speed * this.slow, y: dir.y * this.speed * this.slow };
     this.pending.push(step);
     // Never keep more than a few seconds of unacknowledged inputs.
     if (this.pending.length > TICK_RATE * 5) this.pending.shift();
