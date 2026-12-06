@@ -37,4 +37,5 @@ export type Deed = keyof typeof DEEDS;
 export const VENDOR_FACTION: Record<string, FactionId> = {
   innkeeper: "crossroads",
   trader: "merchants",
+  fence: "thieves",
 };

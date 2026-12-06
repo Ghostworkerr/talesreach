@@ -17,7 +17,7 @@ import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
 import { audio, type SfxName } from "./audio";
 import type { CombatUi } from "./ui/combatUi";
-import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook, drawWorkbench, drawLoom, drawAlchemy, drawBrewery } from "./monsterArt";
+import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook, drawWorkbench, drawLoom, drawAlchemy, drawBrewery, drawJail } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
 export interface FighterView {
@@ -132,7 +132,7 @@ export class CombatView {
   /** Arrows and spells in flight (the server decides what they hit; we fly them). */
   private readonly shots = new Map<number, { obj: Phaser.GameObjects.Container; tween: Phaser.Tweens.Tween; look: string; trail: number }>();
   /** Weapon racks drawn for the current map. */
-  private racks: Phaser.GameObjects.GameObject[] = [];
+  private racks: { destroy(): void }[] = [];
   private racksMap = "";
 
   constructor(
@@ -603,6 +603,7 @@ export class CombatView {
       if (pt.type === "anvil") this.racks.push(drawAnvil(this.scene, pt.x, pt.y + 5));
       // Workshops (task 3.2).
       if (pt.type === "workbench") this.racks.push(drawWorkbench(this.scene, pt.x, pt.y + 6));
+      if (pt.type === "jail") this.racks.push(drawJail(this.scene, pt.x, pt.y + 6));
       if (pt.type === "loom") this.racks.push(drawLoom(this.scene, pt.x, pt.y + 6));
       if (pt.type === "alchemy") this.racks.push(drawAlchemy(this.scene, pt.x, pt.y + 6));
       if (pt.type === "brewery") this.racks.push(drawBrewery(this.scene, pt.x, pt.y + 6));

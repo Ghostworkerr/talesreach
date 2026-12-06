@@ -3,7 +3,7 @@ import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, 
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { NPC_DEFS, NpcBrain } from "../world/npcs.js";
-import { bardDialog, innkeeperDialog, memoryLine, serverDialog, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
+import { bardDialog, fenceDialog, guardDialog, innkeeperDialog, memoryLine, serverDialog, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
 import type { Recall } from "../world/memory.js";
 import { NpcState, type WorldState } from "./WorldState.js";
 
@@ -25,6 +25,8 @@ interface RoomHooks {
   met?(sessionId: string, npc: string): void;
   /** Quest options this NPC adds (offers and hand-ins). */
   questOptions?(sessionId: string, npc: string): DialogOption[];
+  /** Infamy and Wanted stars (task 3.4). */
+  renown?(sessionId: string): { infamy: number; wanted: number };
 }
 
 /** The inn staff: their routines run here; everyone sees them through the room state. */
@@ -76,6 +78,16 @@ export class Npcs {
     return !!this.near(client, id, range);
   }
 
+  /** Send a guard after someone (null: back to patrol). */
+  chase(id: string, target: { x: number; y: number } | null, speed?: number) {
+    this.brains.get(id)?.chase(target, speed);
+  }
+
+  /** Which map an NPC is on. */
+  mapOfNpc(id: string): string | undefined {
+    return this.mapOf.get(id);
+  }
+
   /** Keep an NPC where it is for a while (it's busy with someone, e.g. a job shift). */
   hold(id: string, ms: number, nowMs = Date.now()) {
     if (this.brains.has(id)) this.heldUntil.set(id, Math.max(this.heldUntil.get(id) ?? 0, nowMs + ms));
@@ -104,8 +116,12 @@ export class Npcs {
       // Someone they've met before isn't introduced to again.
       talks: memory?.met ? Math.max(1, talks) : talks,
       rented: id === "innkeeper" ? await this.room.isRented(account.id) : false,
+      ...this.room.renown?.(client.sessionId),
     };
-    const make: Record<string, (name: string, c: TalkContext) => Dialog> = { innkeeper: innkeeperDialog, server: serverDialog, bard: bardDialog, trader: traderDialog };
+    const make: Record<string, (name: string, c: TalkContext) => Dialog> = {
+      innkeeper: innkeeperDialog, server: serverDialog, bard: bardDialog, trader: traderDialog,
+      guard_1: guardDialog, guard_2: guardDialog, fence: fenceDialog,
+    };
     const dialog = make[id]?.(npc.def.name, ctx);
     if (!dialog) return;
     // The first chat of a visit: a word about what they remember (task 2.10).
@@ -115,6 +131,8 @@ export class Npcs {
     }
     const quests = this.room.questOptions?.(client.sessionId, id) ?? [];
     if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
+    // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.
+    if (npc.def.title !== "Watch" && id !== "fence") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });
     this.room.met?.(client.sessionId, id);
     client.send("dialog", dialog);
   }

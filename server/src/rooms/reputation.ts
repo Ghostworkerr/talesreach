@@ -90,8 +90,8 @@ export class Reputations {
       const la = standingLevel(after);
       changes.push({ id, name: FACTIONS[id].name, delta: after - before, points: after, standing: STANDINGS[la]!, rose: la > lb, fell: la < lb });
     }
-    const fame = Math.min(RENOWN_MAX, rep.fame + (effect.fame ?? 0)) - rep.fame;
-    const infamy = Math.min(RENOWN_MAX, rep.infamy + (effect.infamy ?? 0)) - rep.infamy;
+    const fame = Math.max(0, Math.min(RENOWN_MAX, rep.fame + (effect.fame ?? 0))) - rep.fame;
+    const infamy = Math.max(0, Math.min(RENOWN_MAX, rep.infamy + (effect.infamy ?? 0))) - rep.infamy;
     rep.fame += fame;
     rep.infamy += infamy;
     if (!changes.length && !fame && !infamy) return;

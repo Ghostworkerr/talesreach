@@ -56,7 +56,7 @@ export class ShopPanel {
       host.toast(`Bought ${ITEMS[m.def]?.icon ?? ""} ${ITEMS[m.def]?.name ?? m.def}${m.qty > 1 ? ` ×${m.qty}` : ""} for ${coinWord(m.total)}.`);
     });
     room.onMessage("sold", (m: { def: string; qty: number; total: number; capped: boolean }) => {
-      host.toast(`Sold ${ITEMS[m.def]?.name ?? m.def}${m.qty > 1 ? ` ×${m.qty}` : ""} for ${coinWord(m.total)}.${m.capped ? " That's all Bram can pay you today." : ""}`);
+      host.toast(`Sold ${ITEMS[m.def]?.name ?? m.def}${m.qty > 1 ? ` ×${m.qty}` : ""} for ${coinWord(m.total)}.${m.capped ? " That's all the shops can pay you today." : ""}`);
       this.coinBurst();
     });
     document.addEventListener("keydown", (e) => {
@@ -95,7 +95,7 @@ export class ShopPanel {
       const left = Math.max(0, shop.cap - shop.earned);
       const mine = this.host.items().filter((i) => isBagPlace(i.place) && shop.offers[i.id]);
       body =
-        `<p class="note">Bram can pay you <b>${left}</b> more coins today. The more of something he's bought lately, the less he pays for it.</p>` +
+        `<p class="note">The shops can pay you <b>${left}</b> more coins today. The more of something they've bought lately, the less they pay for it.</p>` +
         (mine.length
           ? mine
               .map((i) => {

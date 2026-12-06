@@ -37,6 +37,7 @@ import { Vendors } from "./vendor.js";
 import { Quests } from "./quests.js";
 import { Farming } from "./farming.js";
 import { Market } from "./market.js";
+import { Law } from "./law.js";
 import { Reputations } from "./reputation.js";
 import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
@@ -56,6 +57,7 @@ const COLOUR_COUNT = 8;
 const VIEW_EVERY_TICKS = 5;
 /** Read-only requests answered at most once per this many ms per player (see throttled()). */
 const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
+  mostWanted: 500,
   reputation: 500,
   inventory: 300,
   skills: 300,
@@ -101,13 +103,14 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     reject: (client, reason) => this.reject(client, reason),
   });
   /** The inn: room rental, beds and chests. */
-  private readonly inn = new Inn({
+  private readonly inn: Inn = new Inn({
     map: this.map,
     mapName: START_MAP,
     position: (sid) => this.state.players.get(sid),
     account: (sid) => this.accountBySession.get(sid),
     reject: (client, reason) => this.reject(client, reason),
     npcPosition: (id) => this.npcs?.position(id),
+    wanted: (sid): boolean => this.law.wanted(sid) > 0,
   });
   /** Inn staff with daily routines and dialogue (created once the state exists). */
   private npcs: Npcs | null = null;
@@ -139,7 +142,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     nearNpc: (client, npc) => this.npcs?.isNear(client, npc) ?? false,
     sendWallet: (client) => this.inn.sendWallet(client),
     refreshInventory: (sid) => this.inventory.refresh(sid),
-    traded: (sid, npc) => this.quests.remember(sid, npc, "traded", 1),
+    traded: (sid, npc) => {
+      this.quests.remember(sid, npc, "traded", 1);
+      if (npc === "fence") this.reps.apply(sid, { standing: { thieves: 2 } }, "fence");
+    },
+    allowed: (sid, vendor) => vendor !== "fence" || this.law.knownToFence(sid),
     standing: (sid, npc) => (VENDOR_FACTION[npc] ? this.reps.points(sid, VENDOR_FACTION[npc]) : 0),
   });
   /** Standing, Fame and Infamy (task 3.3). */
@@ -151,6 +158,33 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     notifyNear: (sid, type, msg) => {
       const p = this.state.players.get(sid);
       if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+  });
+  /** Crime and the law (task 3.4). */
+  readonly law: Law = new Law({
+    maps: this.maps,
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    sessions: () => [...this.accountBySession.keys()],
+    reject: (client, reason) => this.reject(client, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    reps: this.reps,
+    npcs: () => this.npcs ?? undefined,
+    perform: (sid, action, ms) => this.combat?.perform(sid, action, ms, Date.now()) ?? false,
+    stealth: (sid) => this.combat?.skillLevel(sid, "stealth") ?? 1,
+    practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill, amount),
+    downed: (sid) => this.combat?.isDowned(sid) ?? false,
+    nearBoard: (sid) => this.quests.nearBoard(sid),
+    remember: (sid, npc, event, weight, note) => this.quests.remember(sid, npc, event, weight, note),
+    findPeer: (sid, pid) => this.social.findPeer(sid, pid),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+    place: (sid, map, spot) => {
+      const p = this.state.players.get(sid);
+      if (p) this.travel(sid, p, map, spot, null);
     },
   });
   /** Quests, the board, bounties and NPC memory (task 2.10). */
@@ -212,7 +246,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       deed: (sid, deed) => this.reps.deed(sid, deed),
       practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill as SkillId, amount),
       sendWallet: (client) => this.inn.sendWallet(client),
-      busy: (sid) => (this.combat?.isDowned(sid) ?? false) || this.market.isTrading(sid),
+      busy: (sid) => (this.combat?.isDowned(sid) ?? false) || this.market.isTrading(sid) || this.law.held(sid),
       notifyNear: (sid, type, msg) => {
         const p = this.state.players.get(sid);
         if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
@@ -229,7 +263,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       refreshInventory: (sid) => this.inventory.refresh(sid),
       findPeer: (sid, pid) => this.social.findPeer(sid, pid),
       pidOf: (sid) => this.social.pidOf(sid),
-      downed: (sid) => this.combat?.isDowned(sid) ?? false,
+      downed: (sid) => (this.combat?.isDowned(sid) ?? false) || this.law.held(sid),
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
     this.quests = new Quests({
@@ -261,6 +295,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       recall: (sid, npc) => this.quests.recall(sid, npc),
       met: (sid, npc) => this.quests.remember(sid, npc, "met", 3),
       questOptions: (sid, npc) => [...this.quests.npcOptions(sid, npc), ...this.jobs.npcOptions(npc)],
+      renown: (sid) => ({ infamy: this.reps.of(sid).infamy, wanted: this.law.wanted(sid) }),
     });
 
     this.combat = new Combat({
@@ -281,6 +316,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         for (const sid of sids) this.reps.deed(sid, "kill");
       },
       extraTitles: (sid) => this.reps.titles(sid),
+      wanted: (sid) => this.law.wanted(sid),
+      shielded: (sid) => this.law.shielded(sid),
+      downedBy: (sid, killer, danger) => this.law.downed(sid, killer, danger),
       titleChanged: (sid, title) => {
         const account = this.accountBySession.get(sid);
         if (account) void getAccountStore().setTitle(account.id, title).catch(() => undefined);
@@ -291,6 +329,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.saveNeeds(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => void this.quests.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => void this.reps.saveDirty(), NEEDS_SAVE_MS);
+    this.clock.setInterval(() => void this.law.saveDirty(), NEEDS_SAVE_MS);
+    this.clock.setInterval(() => this.law.update(), 500);
     this.clock.setInterval(() => this.quests.update(), 1000);
     this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
     this.clock.setInterval(() => void this.farming.saveDirty(), NEEDS_SAVE_MS);
@@ -299,13 +339,20 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // Old listings become parcels for their sellers; old orders give their coins back.
     this.clock.setInterval(() => void getAccountStore().expireMarket(Date.now()).catch(() => undefined), 60_000);
 
-    this.handle("attack", (client, msg) => this.combat?.attack(client, msg));
-    this.handle("dodge", (client, msg) => this.combat?.dodge(client, msg));
+    this.handle("attack", (client, msg) => (this.law.held(client.sessionId) ? this.reject(client, "held") : this.combat?.attack(client, msg)));
+    this.handle("dodge", (client, msg) => (this.law.held(client.sessionId) ? this.reject(client, "held") : this.combat?.dodge(client, msg)));
     this.handle("guard", (client, msg) => this.combat?.guard(client, msg));
+    // Crime and the law (task 3.4).
+    this.handle("pickpocket", (client, msg) => void this.law.pickpocket(client, msg).catch(() => undefined));
+    this.handle("arrestChoice", (client, msg) => void this.law.arrestChoice(client, msg).catch(() => undefined));
+    this.handle("breakRock", (client) => this.law.breakRock(client));
+    this.handle("bountyPost", (client, msg) => void this.law.bountyPost(client, msg).catch(() => undefined));
+    this.handle("mostWanted", (client) => void this.law.mostWanted(client).catch(() => undefined));
+    this.handle("pardon", (client, msg) => void this.law.pardon(client, msg).catch(() => undefined));
     this.handle("revive", (client, msg) => this.combat?.revive(client, msg));
     this.handle("respawn", (client) => void this.combat?.respawn(client));
     this.handle("equip", (client, msg) => this.combat?.equip(client, msg));
-    this.handle("special", (client, msg) => this.combat?.special(client, msg));
+    this.handle("special", (client, msg) => (this.law.held(client.sessionId) ? this.reject(client, "held") : this.combat?.special(client, msg)));
     this.handle("skills", (client) => this.combat?.skillSheet(client));
     this.handle("setTitle", (client, msg) => this.combat?.setTitle(client, msg));
     this.handle("reputation", (client) => this.reps.send(client));
@@ -433,8 +480,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     player.pid = await this.social.add(client, account, player.name);
     this.state.players.set(client.sessionId, player);
     this.combat?.addPlayer(client.sessionId, player);
-    // Reputation first: a title you wear may come from it.
+    // Reputation first: a title you wear may come from it. Then the law (jail on return).
     await this.reps.join(client.sessionId);
+    await this.law.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
     await this.inventory.join(client.sessionId);
@@ -480,6 +528,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.crafting.cancel(client.sessionId);
     this.market.leave(client.sessionId);
     this.jobs.leave(client.sessionId);
+    const law = this.law.leave(client.sessionId);
+    if (account && law) void getAccountStore().saveLaw(account.id, law).catch(() => undefined);
     const rep = this.reps.leave(client.sessionId);
     if (account && rep) void getAccountStore().saveReputation(account.id, rep).catch(() => undefined);
     const journal = this.quests.leave(client.sessionId);
@@ -505,7 +555,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const input = this.queues.get(sessionId)?.shift();
       if (!input) return;
       // Downed, stunned, rolling or mid-swing: the step is used up but you don't walk.
-      if (this.combat && !this.combat.canMove(sessionId, now)) {
+      if ((this.combat && !this.combat.canMove(sessionId, now)) || this.law.held(sessionId)) {
         player.ack = input.seq;
         return;
       }

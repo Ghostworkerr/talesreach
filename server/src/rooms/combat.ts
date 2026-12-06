@@ -176,7 +176,7 @@ const FIRE_STOPS_REGEN_MS = 6000;
 /** Everyday actions (and equipping) that end by themselves when their time is up. */
 const CHORES = new Set([
   "equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting",
-  "carpentry", "tailoring", "alchemy", "brewing",
+  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks",
 ]);
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */
@@ -240,6 +240,11 @@ export interface CombatHooks {
   titleChanged?(sessionId: string, title: string): void;
   /** Titles earned some other way (reputation, task 3.3). */
   extraTitles?(sessionId: string): string[];
+  /** Is this player Wanted (anyone may attack them outside safe ground), or shielded as new? (task 3.4) */
+  wanted?(sessionId: string): number;
+  shielded?(sessionId: string): boolean;
+  /** Someone fell (called as they wake): the law settles bounties, jail and infamy. */
+  downedBy?(sessionId: string, killer: string | null, danger: DangerLevel): Promise<void> | void;
   /** Is it night (night-only monsters)? Defaults to the world clock. */
   isNight?(now: number): boolean;
   /** A player's gear wore down (the room saves it soon). */
@@ -524,6 +529,14 @@ export class Combat {
     f.titleId = p.title ? title : "";
   }
 
+  /** What decides whether one player may hurt another (task 3.4). */
+  private pvpOpts(attacker: string, target: string): { targetWanted: boolean; shielded: boolean } {
+    return {
+      targetWanted: (this.room.wanted?.(target) ?? 0) > 0,
+      shielded: !!(this.room.shielded?.(attacker) || this.room.shielded?.(target)),
+    };
+  }
+
   /** Every title this player has earned: skill milestones plus reputation. */
   titlesOf(sid: string): string[] {
     const f = this.players.get(sid);
@@ -780,7 +793,7 @@ export class Combat {
       const tp = this.player(tsid);
       if (!tp || tp.map !== p.map || !inArc(p, hit.aim, tp, move.reach, arc)) continue;
       // Player versus player only in lawless land (outside it, swings pass harmlessly).
-      if (!canHurtPlayer(myZone, dangerAt(map, tp.x, tp.y))) continue;
+      if (!canHurtPlayer(myZone, dangerAt(map, tp.x, tp.y), this.pvpOpts(sid, tsid))) continue;
       landed = true;
       this.trainOnHit(sid, f, move, false);
       this.hurtPlayer(tsid, t, tp, this.power(f, move), move.type, { sid, f, p }, now, this.rollStatus(move));
@@ -870,7 +883,7 @@ export class Combat {
       const tp = this.player(tsid);
       if (!tp || tp.map !== pr.map) continue;
       if (Math.hypot(tp.x - pr.x, tp.y - 6 - pr.y) > radius + 3) continue;
-      if (!canHurtPlayer(dangerAt(map, owner.x, owner.y), dangerAt(map, tp.x, tp.y))) continue;
+      if (!canHurtPlayer(dangerAt(map, owner.x, owner.y), dangerAt(map, tp.x, tp.y), this.pvpOpts(pr.owner, tsid))) continue;
       return { sid: tsid };
     }
     return null;
@@ -914,7 +927,7 @@ export class Combat {
       if (tsid === pr.owner || t.downedUntil > 0) continue;
       const tp = this.player(tsid);
       if (!tp || tp.map !== pr.map || Math.hypot(tp.x - pr.x, tp.y - pr.y) > radius) continue;
-      if (!canHurtPlayer(dangerAt(map, owner.x, owner.y), dangerAt(map, tp.x, tp.y))) continue;
+      if (!canHurtPlayer(dangerAt(map, owner.x, owner.y), dangerAt(map, tp.x, tp.y), this.pvpOpts(pr.owner, tsid))) continue;
       this.projectileHit(pr, { sid: tsid }, now);
     }
   }
@@ -1057,18 +1070,23 @@ export class Combat {
     const account = this.room.account(sid);
     const client = this.room.client(sid);
     const danger = t.downedDanger;
-    // The share goes to a player only if they hurt you shortly before you fell.
-    const killer = danger === "lawless" && t.lastAttacker && t.downedAt - t.lastAttacker.at <= 30_000 ? t.lastAttacker : null;
+    // The share goes to a player only if they hurt you shortly before you fell — in lawless land,
+    // or anywhere if you were a Wanted criminal (task 3.4). Criminals lose twice the share.
+    const wanted = (this.room.wanted?.(sid) ?? 0) > 0;
+    const recent = t.lastAttacker && t.downedAt - t.lastAttacker.at <= 30_000 ? t.lastAttacker : null;
+    const killer = danger === "lawless" || wanted ? recent : null;
     t.lastAttacker = null;
     t.hp = WAKE_HP;
     t.stamina = MAX_STAMINA;
     t.statuses = [];
     this.act(tp, "");
     let lost = 0;
-    if (account && DEATH_COIN_SHARE[danger] > 0) {
-      lost = await getAccountStore().deathLoss(account.id, DEATH_COIN_SHARE[danger], killer?.accountId ?? null);
+    const share = Math.min(0.5, DEATH_COIN_SHARE[danger] * (wanted ? 2 : 1) + (wanted && danger === "safe" ? 0.1 : 0));
+    if (account && share > 0) {
+      lost = await getAccountStore().deathLoss(account.id, share, killer?.accountId ?? null);
     }
     await this.room.wake(sid);
+    await this.room.downedBy?.(sid, recent?.sid ?? null, danger);
     this.sync(tp, t, Date.now());
     if (client) {
       const where = danger === "safe" ? "You wake up, sore but safe. Nothing was lost." : lost > 0 ? `You wake up… ${lost} coins are gone from your purse.` : "You wake up, sore. Luckily your purse was empty.";

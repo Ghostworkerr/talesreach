@@ -33,6 +33,8 @@ export const accounts = pgTable("accounts", {
   journal: text("journal").notNull().default(""),
   /** Standing with each town/faction and Fame/Infamy as JSON (task 3.3); "" = all neutral. */
   reputation: text("reputation").notNull().default(""),
+  /** Wanted stars, jail time left and recent player kills as JSON (task 3.4); "" = clean. */
+  law: text("law").notNull().default(""),
 });
 
 /**
@@ -86,6 +88,15 @@ export const marketOrders = pgTable("market_orders", {
   qty: integer("qty").notNull(),
   price: integer("price").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+/** Coins players have put on a criminal's head (task 3.4). Held until someone downs them. */
+export const bounties = pgTable("bounties", {
+  id: serial("id").primaryKey(),
+  targetId: text("target_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  posterId: text("poster_id").notNull(),
+  coins: integer("coins").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** Append-only record of every item that appears, changes hands, merges or is destroyed. */
@@ -255,4 +266,13 @@ export const CREATE_TABLES = [
     price integer NOT NULL,
     expires_at timestamptz NOT NULL
   )`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS law text NOT NULL DEFAULT ''`,
+  sql`CREATE TABLE IF NOT EXISTS bounties (
+    id serial PRIMARY KEY,
+    target_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    poster_id text NOT NULL,
+    coins integer NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  sql`CREATE INDEX IF NOT EXISTS bounties_target_idx ON bounties(target_id)`,
 ];

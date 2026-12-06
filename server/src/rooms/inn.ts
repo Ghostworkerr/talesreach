@@ -18,6 +18,8 @@ interface RoomHooks {
   reject(client: Client, reason: string): void;
   /** Where an NPC is right now (NPCs walk around). */
   npcPosition(id: string): { x: number; y: number } | undefined;
+  /** Wanted criminals get no beds and no chest (task 3.4). */
+  wanted?(sessionId: string): boolean;
 }
 
 /**
@@ -93,6 +95,7 @@ export class Inn {
   async rentRoom(client: Client) {
     const account = this.room.account(client.sessionId);
     if (!account) return;
+    if (this.room.wanted?.(client.sessionId)) return this.room.reject(client, "wanted");
     if (!this.nearInnkeeper(client)) return this.room.reject(client, "too far");
     const result = await getAccountStore().rentRoom(account.id, ROOM_PRICE, Date.now());
     if (result !== "ok") return this.room.reject(client, "not enough coins");
@@ -106,6 +109,7 @@ export class Inn {
     if (!account) return;
     const bed = this.near(client, msg.point, ["inn_room"]);
     if (!bed) return this.room.reject(client, "too far");
+    if (this.room.wanted?.(client.sessionId)) return this.room.reject(client, "wanted");
     const w = await getAccountStore().wallet(account.id);
     if (w.roomUntil <= Date.now()) return this.room.reject(client, "no room");
     await getAccountStore().setRestPoint(account.id, bed.name);
@@ -118,6 +122,7 @@ export class Inn {
     if (!account) return;
     const roomPoint = this.room.map.points.find((p) => p.type === "inn_room" && this.near(client, p.name, ["inn_room"]));
     if (!roomPoint) return this.room.reject(client, "too far");
+    if (this.room.wanted?.(client.sessionId)) return this.room.reject(client, "wanted");
     const w = await getAccountStore().wallet(account.id);
     if (w.roomUntil <= Date.now()) return this.room.reject(client, "no room");
     const result = await getAccountStore().moveChestCoins(account.id, msg.amount);

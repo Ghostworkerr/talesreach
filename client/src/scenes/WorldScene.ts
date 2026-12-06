@@ -60,11 +60,16 @@ import { FarmPanel } from "../ui/farmPanel";
 import { MarketPanel } from "../ui/marketPanel";
 import { TradePanel } from "../ui/tradePanel";
 import { JobPanel } from "../ui/jobPanel";
+import { LawPanel } from "../ui/lawPanel";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
   name: string;
   title?: string;
+  /** Wanted stars, Fame and Infamy (tasks 3.3–3.4). */
+  wanted?: number;
+  fame?: number;
+  infamy?: number;
   pid: string;
   colour: number;
   x: number;
@@ -114,6 +119,8 @@ interface Avatar {
   look: string;
   /** Title shown above the name (from skill milestones). */
   title: string;
+  /** Wanted stars shown with the name (task 3.4). */
+  wanted: number;
   label: Phaser.GameObjects.Text;
   interp: Interpolator;
 }
@@ -141,6 +148,8 @@ const MAX_STEPS_PER_FRAME = 2;
 const DEPTH = { ground: 0, walls: 1, decor: 2, furniture: 3, above: 100_000, weather: 120_000, lighting: 150_000, flash: 160_000, labels: 200_000, marker: 2.5 } as const;
 
 export class WorldScene extends Phaser.Scene {
+  /** Crime and the law UI (task 3.4). */
+  private lawPanel: LawPanel | null = null;
   private room: Room | null = null;
   private avatars = new Map<string, Avatar>();
   private map!: GameMap;
@@ -471,6 +480,19 @@ export class WorldScene extends Phaser.Scene {
         new MarketPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         new TradePanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         room.onMessage("tradeCheer", (m: { x: number; y: number }) => this.coinShower(m.x, m.y));
+        // Crime and the law (task 3.4).
+        const law = new LawPanel(uiRoot, room, {
+          toast: (text) => combatUi.toast(text),
+          coins: () => this.hud?.wallet.coins ?? 0,
+          flash: (kind) => this.lawFlash(kind),
+        });
+        this.lawPanel = law;
+        room.onMessage("caught", (m: { id: string; npc: string }) => this.exclaim(this.npcs.get(m.npc)?.view, "❗"));
+        room.onMessage("arrestScene", (m: { id: string; guard: string }) => {
+          this.exclaim(this.npcs.get(m.guard)?.view, "⛓️");
+          this.avatars.get(m.id)?.view.crouch(900);
+        });
+        room.onMessage("rockBroken", () => undefined);
         // Reputation (task 3.3): little "+8 🏘️" floats for every gain; a banner when standing rises.
         room.onMessage("repGain", (m: RepGain) => this.repGain(m, (text) => combatUi.toast(text)));
         room.onMessage("repCheer", (m: { id: string }) => this.jobCheer(m.id, "promoted"));
@@ -480,6 +502,7 @@ export class WorldScene extends Phaser.Scene {
         if (this.hud)
           this.hud.onChoice = (id, speaker) => {
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
+            else if (id.startsWith("pickpocket:")) this.lawPanel?.pickpocket(id.slice(11));
             else if (id.startsWith("job:") && (JOB_IDS as readonly string[]).includes(id.slice(4))) jobs.start(id.slice(4) as JobId);
             else if (id.startsWith("turnin:")) room.send("questTurnIn", { id: id.slice(7) });
             else return false;
@@ -615,9 +638,14 @@ export class WorldScene extends Phaser.Scene {
       } else {
         a.interp.add(now, { x: p.x, y: p.y });
       }
-      if ((p.title ?? "") !== a.title) {
+      if ((p.title ?? "") !== a.title || (p.wanted ?? 0) !== a.wanted) {
+        const newlyWanted = (p.wanted ?? 0) > a.wanted;
         a.title = p.title ?? "";
-        a.label.setText(nameLine(p.name, a.title, isMe));
+        a.wanted = p.wanted ?? 0;
+        a.label.setText(nameLine(p.name, a.title, isMe, a.wanted));
+        // Criminals' names glow red; a fresh star makes the name jump.
+        a.label.setColor(a.wanted > 0 ? "#ff8a7a" : "#f3e6c8");
+        if (newlyWanted) this.tweens.add({ targets: a.label, scale: { from: 1.35, to: 1 }, duration: 400, ease: "Back.easeOut" });
       }
       const look = dollKey(p);
       if (look !== a.look) {
@@ -862,6 +890,28 @@ export class WorldScene extends Phaser.Scene {
     for (const t of m.newTitles) toast(`🏅 New title: “${t.text}” — wear it from Skills (📜).`);
   }
 
+  /** Crime and the law on screen: a red flash when caught or arrested, coins when a lift works. */
+  private lawFlash(kind: "caught" | "coins" | "arrest" | "free") {
+    const me = this.room ? this.avatars.get(this.room.sessionId)?.view : undefined;
+    const cam = this.cameras.main;
+    if (kind === "caught") {
+      cam.flash(200, 255, 80, 60, false);
+      this.exclaim(me, "❗");
+    } else if (kind === "arrest") {
+      cam.shake(220, 0.006);
+      cam.flash(260, 255, 60, 40, false);
+    } else if (kind === "free") cam.flash(300, 255, 255, 230, false);
+    else if (me) this.coinShower(me.feet.x, me.feet.y - 10);
+  }
+
+  /** A big "!" (or other mark) pops over someone's head. */
+  private exclaim(view: CharacterView | undefined, mark: string) {
+    if (!view) return;
+    const t = this.add.text(view.feet.x, view.feet.y - 28, mark, { fontSize: "12px", resolution: 4 }).setOrigin(0.5).setDepth(200_002).setScale(0.2);
+    this.tweens.add({ targets: t, scale: 1, y: t.y - 6, duration: 220, ease: "Back.easeOut" });
+    this.tweens.add({ targets: t, alpha: 0, delay: 1200, duration: 400, onComplete: () => t.destroy() });
+  }
+
   /** A worker's little moments: a nod and a sparkle for a good answer, a hop and stars for a promotion. */
   private jobCheer(id: string, kind: "beat" | "promoted") {
     const view = this.avatars.get(id)?.view;
@@ -1021,13 +1071,13 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.labels)
       .setResolution(WORLD_ZOOM);
-    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", label, interp: new Interpolator(100) };
+    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, label, interp: new Interpolator(100) };
   }
 }
 
 /** A player's name label: their title (if any) above the name. */
-function nameLine(name: string, title: string, isMe: boolean): string {
-  const n = isMe ? `${name} (you)` : name;
+function nameLine(name: string, title: string, isMe: boolean, wanted = 0): string {
+  const n = `${wanted > 0 ? `${"★".repeat(wanted)} ` : ""}${isMe ? `${name} (you)` : name}`;
   return title ? `« ${title} »
 ${n}` : n;
 }

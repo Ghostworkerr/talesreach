@@ -309,6 +309,15 @@ for (const layer of ["decor", "furniture", "above"]) m.put(layer, 57, 80, 0);
 m.point("quest_board_1", "quest_board", 57, 80);
 m.solid(57, 80);
 
+// The Watch (task 3.4): guard patrol posts around town, and the jail cell by the west road
+// (a cage drawn by the game around the spot where prisoners stand). The fence of the Thieves'
+// Den waits by the bandit fire.
+for (const [name, x, y] of [["guard_post_1", 52, 74], ["guard_post_2", 62, 74], ["guard_post_3", 72, 76], ["guard_post_4", 76, 84], ["guard_post_5", 52, 84], ["guard_post_6", 64, 78]]) m.point(name, "npc_spot", x, y);
+m.point("jail_cell", "jail", 47, 84);
+m.point("jail_exit", "place", 49, 84);
+m.point("fence", "npc_spot", 19, 66);
+m.point("fence_rest", "npc_spot", 17, 65);
+
 // The craft yard by the inn (task 3.2): a carpenter's workbench, a loom, an alchemy table and a
 // brewing barrel (drawn by the game; solid). Free town workstations for everyone.
 for (const [name, type, x, y] of [["workbench_1", "workbench", 54, 68], ["loom_1", "loom", 57, 69], ["alchemy_1", "alchemy", 60, 68], ["brewery_1", "brewery", 50, 66]]) {

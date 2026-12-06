@@ -15,6 +15,8 @@ export interface VendorHooks {
   traded?(sessionId: string, npc: string): void;
   /** Standing points with the shop's town or guild (prices follow it, task 3.3). */
   standing?(sessionId: string, npc: string): number;
+  /** Will this vendor deal with them at all? (The fence only knows the infamous, task 3.4.) */
+  allowed?(sessionId: string, vendor: string): boolean;
 }
 
 /** Start of today (UTC) — the daily selling cap resets then. */
@@ -70,6 +72,7 @@ export class Vendors {
     const v = VENDOR_DEFS[msg.vendor];
     if (!account || !v) return;
     if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
+    if (this.h.allowed && !this.h.allowed(client.sessionId, msg.vendor)) return this.h.reject(client, "doesn't know you");
     const now = Date.now();
     const bag = items ?? (await getAccountStore().inventory(account.id));
     const earned = await getAccountStore().vendorEarnings(account.id, dayStart(now));
@@ -92,6 +95,7 @@ export class Vendors {
     const v = VENDOR_DEFS[msg.vendor];
     if (!account || !v) return;
     if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
+    if (this.h.allowed && !this.h.allowed(client.sessionId, msg.vendor)) return this.h.reject(client, "doesn't know you");
     const base = v.stock[msg.def];
     if (!base) return this.h.reject(client, "not sold here");
     const points = this.h.standing?.(sid, v.npc) ?? 0;
@@ -120,6 +124,7 @@ export class Vendors {
     const v = VENDOR_DEFS[msg.vendor];
     if (!account || !v) return;
     if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
+    if (this.h.allowed && !this.h.allowed(client.sessionId, msg.vendor)) return this.h.reject(client, "doesn't know you");
     if (this.inFlight.has(sid)) return this.h.reject(client, "busy");
     this.inFlight.add(sid);
     try {

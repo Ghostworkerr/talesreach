@@ -228,10 +228,17 @@ export class QuestPanel {
       <div class="tabs" role="tablist">
         <button type="button" role="tab" class="tab ${this.boardTab === "jobs" ? "on" : ""}" data-tab="jobs">Jobs</button>
         <button type="button" role="tab" class="tab ${this.boardTab === "bounties" ? "on" : ""}" data-tab="bounties">Bounties</button>
+        <button type="button" role="tab" class="tab" data-wanted="1">🪧 Most Wanted</button>
       </div>
       <div class="notices">${rows}</div>
       <p class="note">Hand finished jobs and bounties in here.${this.turnInHere()}</p>`;
     this.boardEl.querySelector(".close")!.addEventListener("click", () => this.closeBoard());
+    // The Most Wanted list, bounties and pardons (task 3.4) open in their own panel.
+    this.boardEl.querySelector("[data-wanted]")?.addEventListener("click", () => {
+      audio.play("page", { volume: 0.4 });
+      this.room.send("mostWanted", {});
+      this.closeBoard();
+    });
     this.boardEl.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((t) =>
       t.addEventListener("click", () => {
         this.boardTab = t.dataset.tab as "jobs" | "bounties";

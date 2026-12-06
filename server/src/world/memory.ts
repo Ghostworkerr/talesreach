@@ -3,7 +3,7 @@
  * meeting them, helping them (quests), trading with them. Big things are kept; small things fade
  * after a while. Dialogue picks lines from this — no live AI.
  */
-export type MemoryEvent = "met" | "helped" | "traded";
+export type MemoryEvent = "met" | "helped" | "traded" | "robbed";
 
 export interface MemoryEntry {
   npc: string;

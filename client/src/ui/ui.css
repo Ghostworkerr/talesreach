@@ -686,3 +686,24 @@
 .faction-row .bar { height: 6px; border-radius: 3px; background: rgba(0,0,0,.15); overflow: hidden; }
 .faction-row .bar i { display: block; height: 100%; background: #c99a1e; }
 .standing-note { font-style: italic; }
+
+/* Crime and the law (task 3.4) */
+.wanted-banner { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 14px; background: rgba(60, 14, 10, .85); color: #ffd9cf; font: 600 13px/1.4 system-ui, sans-serif; pointer-events: none; white-space: nowrap; box-shadow: 0 0 10px rgba(255, 80, 60, .5); }
+.wanted-banner .stars { color: #ff6a50; letter-spacing: 1px; }
+.wanted-banner .stars .off { color: rgba(255, 255, 255, .25); }
+.wanted-banner .fine { opacity: .8; font-weight: 400; }
+.law-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(400px, calc(100vw - 24px)); max-height: calc(100vh - 40px); overflow-y: auto; text-align: center; }
+.law-panel h2 { margin: 2px 0 6px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.law-panel .head { display: flex; align-items: center; text-align: left; }
+.law-panel .head h2 { flex: 1; }
+.law-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.law-panel .choices { display: grid; gap: 8px; margin: 8px 0; }
+.law-panel .choices .btn, .law-panel .rock { min-height: 48px; font-size: 15px; }
+.law-panel .timer { font-size: 20px; font-weight: 700; margin: 6px 0; }
+.law-panel .rock { width: 100%; }
+.law-panel .note { color: var(--ink-soft); font-size: 12px; margin: 4px 0; }
+.wanted-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; text-align: left; padding: 6px 0; border-bottom: 1px dashed rgba(90,59,34,.25); }
+.wanted-row .stars { color: #c0392b; }
+.wanted-row .add { grid-column: 1 / -1; display: flex; gap: 6px; }
+.wanted-row input, .law-panel .pardon input { width: 80px; min-height: 36px; }
+.law-panel .pardon { margin-top: 10px; text-align: left; }

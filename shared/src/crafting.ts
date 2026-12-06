@@ -94,7 +94,7 @@ export function failChance(level: number, recipe: Recipe): number {
 }
 
 /** Vendors (NPC shops). */
-export const VENDORS = ["trader"] as const;
+export const VENDORS = ["trader", "fence"] as const;
 export type VendorId = (typeof VENDORS)[number];
 /** Most coins one character can earn selling to NPC shops in a day (keeps farming in check). */
 export const VENDOR_DAILY_CAP = 150;

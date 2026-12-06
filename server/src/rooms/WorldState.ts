@@ -42,6 +42,10 @@ export class PlayerState extends Schema {
   /** Public Fame and Infamy (task 3.3): everyone can see how known you are. */
   @type("uint16") fame = 0;
   @type("uint16") infamy = 0;
+  /** Wanted stars (task 3.4): public, so guards and bounty hunters can see a criminal. */
+  @type("uint8") wanted = 0;
+  /** Arrested or in jail. */
+  @type("boolean") jailed = false;
   // ---- survival (task 2.8) ----
   /** How they feel, e.g. "cold,hungry" (others see them shiver or clutch their belly). */
   @type("string") needs = "";

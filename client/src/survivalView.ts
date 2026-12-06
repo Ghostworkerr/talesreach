@@ -377,6 +377,16 @@ export class SurvivalView {
         },
       });
       if (mine) audio.play("splash" as SfxName, { volume: 0.3, detune: -400 });
+    } else if (action === "pickpocket") {
+      // A sly crouch and a quick reach.
+      view.crouch(800);
+      this.scene.time.delayedCall(250, () => view.lunge(3, 0, 120));
+      if (mine) audio.play("cloth", { volume: 0.25, detune: 400 });
+    } else if (action === "rocks") {
+      // Breaking rocks in the cell: a big swing and flying chips.
+      view.swingWeapon("bash", 300);
+      this.scene.time.delayedCall(200, () => this.chipsAt(view.feet.x + 9, view.feet.y - 2, 0x8a8478));
+      if (mine) audio.play("hit", { volume: 0.35, detune: -200 });
     } else if (action === "camping") {
       // Hammering in the tent pegs.
       view.crouch(2300);

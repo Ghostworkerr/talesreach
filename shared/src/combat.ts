@@ -153,9 +153,19 @@ export function dangerAt(map: GameMap, x: number, y: number): DangerLevel {
   return "dangerous";
 }
 
-/** Player versus player: only where both stand in lawless land (wars, duels and criminals come later). */
-export function canHurtPlayer(attackerZone: DangerLevel, targetZone: DangerLevel): boolean {
-  return attackerZone === "lawless" && targetZone === "lawless";
+/**
+ * Player versus player (task 3.4): anywhere both stand in lawless land; and a Wanted criminal
+ * may be attacked by anyone anywhere outside safe ground. Never when either player is still
+ * under the new-player shield.
+ */
+export function canHurtPlayer(
+  attackerZone: DangerLevel,
+  targetZone: DangerLevel,
+  opts: { targetWanted?: boolean; shielded?: boolean } = {},
+): boolean {
+  if (opts.shielded) return false;
+  if (attackerZone === "lawless" && targetZone === "lawless") return true;
+  return !!opts.targetWanted && attackerZone !== "safe" && targetZone !== "safe";
 }
 
 /**

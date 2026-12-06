@@ -8,7 +8,7 @@ export interface Routine {
   /** World hours [from, to); `to` may be smaller than `from` to wrap past midnight. */
   from: number;
   to: number;
-  activity: "working" | "serving" | "resting" | "performing" | "wandering" | "sleeping";
+  activity: "working" | "serving" | "resting" | "performing" | "wandering" | "sleeping" | "patrolling" | "chasing" | "lurking";
   spots: string[];
   /** Seconds to linger at each spot (min, max). */
   pause: [number, number];
@@ -74,7 +74,39 @@ export const NPC_DEFS: NpcDef[] = [
       { from: 21, to: 6, activity: "resting", spots: ["trader_rest"], pause: [60, 120] },
     ],
   },
+  // Task 3.4: the Watch. Two guards walk the town day and night; they chase Wanted players.
+  {
+    id: "guard_1",
+    name: "Hale",
+    title: "Watch",
+    frame: 595,
+    map: "crossroads",
+    start: "guard_post_1",
+    routines: [{ from: 0, to: 24, activity: "patrolling", spots: ["guard_post_1", "guard_post_2", "guard_post_6", "guard_post_3"], pause: [4, 10] }],
+  },
+  {
+    id: "guard_2",
+    name: "Brienne",
+    title: "Watch",
+    frame: 594,
+    map: "crossroads",
+    start: "guard_post_5",
+    routines: [{ from: 0, to: 24, activity: "patrolling", spots: ["guard_post_5", "guard_post_4", "guard_post_6", "guard_post_2"], pause: [4, 10] }],
+  },
+  // The fence of the Thieves' Den, by the bandit fire. Deals only with the infamous.
+  {
+    id: "fence",
+    name: "Sly Wren",
+    title: "Fence",
+    frame: 487,
+    map: "crossroads",
+    start: "fence",
+    routines: [{ from: 0, to: 24, activity: "lurking", spots: ["fence", "fence_rest"], pause: [20, 40] }],
+  },
 ];
+
+/** Guards of the Watch (they chase criminals). */
+export const GUARD_IDS = NPC_DEFS.filter((d) => d.title === "Watch").map((d) => d.id);
 
 /** NPCs stroll a little slower than players. */
 export const NPC_SPEED = 38;
@@ -93,6 +125,10 @@ export class NpcBrain {
   private spotIndex = 0;
   private path: { x: number; y: number }[] = [];
   private pauseLeft = 0;
+  /** Chasing someone (guards, task 3.4): where to, and how fast. */
+  private chaseTarget: { x: number; y: number } | null = null;
+  private chaseSpeed = NPC_SPEED;
+  private replanIn = 0;
 
   constructor(
     readonly def: NpcDef,
@@ -109,8 +145,35 @@ export class NpcBrain {
     return this.map.points.find((p) => p.name === name);
   }
 
+  /** Run after someone (null: give up and go back to the routine). */
+  chase(target: { x: number; y: number } | null, speed = NPC_SPEED) {
+    if (!target && this.chaseTarget) {
+      // Back to the day's routine from wherever the chase ended.
+      this.routine = null;
+      this.path = [];
+    }
+    this.chaseTarget = target;
+    this.chaseSpeed = speed;
+  }
+
+  get chasing(): boolean {
+    return this.chaseTarget !== null;
+  }
+
   /** Advance by dt seconds at the given server time. */
   update(dt: number, nowMs: number) {
+    if (this.chaseTarget) {
+      this.activity = "chasing";
+      this.replanIn -= dt;
+      if (this.replanIn <= 0 || this.path.length === 0) {
+        this.replanIn = 0.4;
+        const route = findPath(this.map.grid, this, this.chaseTarget);
+        if (route.length) route[route.length - 1] = { x: this.chaseTarget.x, y: this.chaseTarget.y };
+        this.path = route;
+      }
+      this.walk(this.chaseSpeed * dt, null);
+      return;
+    }
     const routine = routineAt(this.def, worldTime(nowMs).hour);
     if (routine !== this.routine) {
       // New part of the day: head for the first spot of the new routine straight away.
@@ -128,7 +191,10 @@ export class NpcBrain {
       if (this.path.length === 0) this.linger(routine); // already there
       return;
     }
-    let budget = NPC_SPEED * dt;
+    this.walk(NPC_SPEED * dt, routine);
+  }
+
+  private walk(budget: number, routine: Routine | null) {
     while (budget > 0 && this.path.length) {
       const wp = this.path[0]!;
       const dx = wp.x - this.x;
@@ -139,7 +205,7 @@ export class NpcBrain {
         this.y = wp.y;
         budget -= d;
         this.path.shift();
-        if (this.path.length === 0) this.linger(routine);
+        if (this.path.length === 0 && routine) this.linger(routine);
       } else {
         this.x += (dx / d) * budget;
         this.y += (dy / d) * budget;

@@ -344,3 +344,22 @@ export function drawBrewery(scene: Phaser.Scene, x: number, y: number) {
   g.fillStyle(0xffd84a, 1).fillRect(10, -3, 3, 3);
   return g.setPosition(x, y).setDepth(y);
 }
+
+/** The Watch's jail cell (task 3.4): an iron cage on a stone floor, with a pile of rocks to break. */
+export function drawJail(scene: Phaser.Scene, x: number, y: number) {
+  const back = scene.add.graphics();
+  back.fillStyle(0x000000, 0.25).fillEllipse(0, 2, 30, 6);
+  back.fillStyle(0x7a766e, 1).fillRect(-14, -3, 28, 6); // stone floor
+  back.fillStyle(0x5d5a54, 1).fillRect(-14, -3, 28, 1);
+  back.fillStyle(0x8a8478, 1).fillCircle(10, -1, 2.2).fillCircle(12.5, 0, 1.6).fillCircle(8.5, 0.5, 1.4); // rocks
+  back.fillStyle(0x3a3e46, 1).fillRect(-14, -26, 28, 2); // roof bar
+  back.setPosition(x, y).setDepth(y - 8);
+  const bars = scene.add.graphics();
+  bars.fillStyle(0x3a3e46, 1);
+  for (let i = -14; i <= 13; i += 4) bars.fillRect(i, -26, 1.4, 27);
+  bars.fillRect(-14, -14, 28, 1.2);
+  bars.fillStyle(0xc99a1e, 1).fillRect(5, -15, 2.5, 3); // lock
+  bars.setPosition(x, y).setDepth(y + 6);
+  // Two layers (floor behind the prisoner, bars in front); destroy both together.
+  return { destroy: () => (back.destroy(), bars.destroy()) };
+}

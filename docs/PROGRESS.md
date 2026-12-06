@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.3** is finished, tested (312 tests) and on `main`.
-**Next task: 3.4 (crime, Wanted levels, guards, fines/jail/pardon; PvP lawless zones; bounties; bandit life + Thieves' Den)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
+Everything up to and including **task 3.4** is finished, tested (329 tests) and on `main`.
+**Next task: 3.5 (guilds + guild chat)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -270,6 +270,18 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   titles + `extraTitles` (reputation). Client: "🏅 Standing" tab in the Skills panel, "+8 🏘️" floats and
   standing-rise toasts in WorldScene (`repGain`), Fame/Infamy in the player menu, shop mood note.
   Tests: `tests/reputation.test.ts` (rules, store both engines, prices, live server on port 2612).
+- Crime and the law (from 3.4): rules in `shared/src/crime.ts` (stars, fines, jail time, pardons,
+  pickpocket chance, bounty limits; messages pickpocket/arrestChoice/breakRock/bountyPost/mostWanted/
+  pardon) and `canHurtPlayer(a, b, {targetWanted, shielded})` in `shared/src/combat.ts`. Server:
+  `server/src/rooms/law.ts` (class `Law`: pickpocketing, Wanted stars that fade, the Watch guards
+  `guard_1`/`guard_2` chasing and arresting, fine-or-jail, the jail cell with rock breaking, bounty claims
+  when a Wanted player is downed, lawless-land Infamy for PvP kills, pardons at the quest board, 2-hour
+  new-player shield). Saved in `accounts.law` (JSON); player bounties in the `bounties` table
+  (`postBounty`/`claimBounties`, both logged). The fence "Sly Wren" (Thieves' Den, west of town) only
+  serves Infamy ≥ 50 (vendor `allowed` hook). Held/jailed players can't move, fight, rent beds or use
+  chests. `PlayerState.wanted/jailed` are public. Client: `client/src/ui/lawPanel.ts` (Wanted banner,
+  arrest choice, jail panel, Most Wanted tab on the quest board), ★ stars by names, pickpocket option in
+  NPC talk. Tests: `tests/law.test.ts` (live server on port 2613).
 
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
@@ -317,6 +329,7 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
 | 3.2 Professions, quality, NPC jobs | done | workbench, loom, alchemy table, brewing barrel; Crude→Masterwork gear with maker's name; shifts for Tobin, Marta and Bram with wages and promotions |
 | 3.3 Reputation, Fame/Infamy, titles | done | standing with the Crossroads and five factions, public Fame/Infamy, titles for Honoured/famous, prices follow standing |
+| 3.4 Crime, the Watch, jail, bounties | done | pickpocketing, Wanted stars, guards who chase and arrest, fine or jail (break rocks), bounties, pardons, lawless-land PvP Infamy, Thieves' Den fence |
 | 3.2 | not started | next: professions, crafting chains, quality tiers, NPC jobs |
 
 ## Waiting for the owner
@@ -362,3 +375,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 3.1 done — trading. Tap another player → Trade: both put up to six things and some coins on the table; any change un-ticks both sides; when both accept the swap happens all at once (coins hop between you). The Trading Post at the red stall on the market square: list your things for sale (small fee; the post keeps 8% when it sells, the rest reaches you even while you're away), buy what others listed, post "wanted" orders (your coins are held) that others fill from their bags, and collect parcels. Nothing can be copied: items keep their ids, everything happens in one locked transaction and is logged. 290 tests.
 - 2026-12-06: 3.2 done — professions. Four new workshops by the anvil (workbench, loom, alchemy table, brewing barrel) with recipes for flour, planks, a bow, linen clothes, healing and stamina potions and ale; new crops barley, hops and flax. Crafted gear now comes out Crude, Common, Fine or Masterwork depending on skill (Masterwork carries your name and is tougher). Work shifts: Tobin (serving tables), Marta (stables) and Bram (copying notices) pay wages for a quick tapping game, with promotions and a daily cap; the NPC waits for you while you work. 301 tests.
 - 2026-12-06: 3.3 done — reputation. Every character now has a standing with the Crossroads, the Adventurers' Guild, the Merchants' League, the Farmers' Commons and the Church (Hated → Honoured), plus public Fame and Infamy. Quests, shifts, trading, harvests, Masterworks and hunting monsters raise them (a little "+8 🏘️" floats over your head; a cheer when your standing rises). Being Honoured or famous earns titles to wear above your name. Shops charge friends less and refuse those they hate. See it under Skills → 🏅 Standing. 312 tests.
+- 2026-12-06: 3.4 done — crime and the law. Talk to townsfolk and you can try to pick their pocket: a clean lift pays a few coins and trains Stealth, but get caught (or seen by the Watch) and you're Wanted — red stars by your name. Two guards, Hale and Brienne, patrol town and chase Wanted players; when they catch you, pay the fine or go to jail, where breaking rocks shortens your time. Stars fade if you lie low. Criminals get no inn beds. At the quest board a new 🪧 Most Wanted tab lists outlaws: put coins on their heads, and whoever brings them down outside town collects. Downing innocent players in lawless land raises your Infamy; with enough, the hooded fence Sly Wren in the west will trade with you. Pay the Watch to pardon your Infamy. New characters are shielded from player fights for 2 hours. 329 tests.

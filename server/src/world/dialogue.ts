@@ -26,6 +26,9 @@ export interface TalkContext {
   talks: number;
   /** Is the player's inn room rented right now? */
   rented: boolean;
+  /** Infamy and Wanted stars (task 3.4): guards and the fence care. */
+  infamy?: number;
+  wanted?: number;
 }
 
 const pick = <T>(list: readonly T[], n: number): T => list[n % list.length]!;
@@ -124,6 +127,37 @@ export function traderDialog(name: string, ctx: TalkContext): Dialog {
     options: [
       { id: "trade:trader", label: "Let's trade" },
       { id: "bye", label: "Just looking" },
+    ],
+  };
+}
+
+/** A guard of the Watch (task 3.4). */
+export function guardDialog(name: string, ctx: TalkContext): Dialog {
+  const text = (ctx.wanted ?? 0) > 0
+    ? "You! You're wanted. Come quietly and we'll settle this — the fine, or a spell in the cells."
+    : (ctx.infamy ?? 0) >= 50
+      ? `I know your face, ${ctx.playerName || "stranger"}. Keep your hands where I can see them.`
+      : pick([
+          "Keep the peace and the peace keeps you. Crimes go on the Most Wanted list at the board.",
+          "Pickpockets get caught sooner or later — usually sooner, if I'm about.",
+          "Out in the marsh and the bandit hideout there's no law. In town, there's me.",
+          "A criminal can be brought down by anyone, anywhere outside town. Bounties on the board.",
+        ], ctx.talks + ctx.time.day);
+  return { speaker: `${name} of the Watch`, point: "", text, options: [{ id: "bye", label: "Yes, guard." }] };
+}
+
+/** The fence at the Thieves' Den: only the infamous get a word out of them. */
+export function fenceDialog(name: string, ctx: TalkContext): Dialog {
+  if ((ctx.infamy ?? 0) < 50) {
+    return { speaker: "A hooded figure", point: "", text: "Never seen you before. Never will again. Move along.", options: [{ id: "bye", label: "…" }] };
+  }
+  return {
+    speaker: `${name} the Fence`,
+    point: "",
+    text: ctx.talks === 0 ? `Word travels, ${ctx.playerName}. I buy what others won't ask about, and I sell what the honest folk can't get.` : "Back again? Quick, before the Watch wanders by.",
+    options: [
+      { id: "trade:fence", label: "Show me the goods" },
+      { id: "bye", label: "Another time" },
     ],
   };
 }

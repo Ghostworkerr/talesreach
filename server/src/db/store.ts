@@ -5,7 +5,7 @@ import {
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, bounties, economyLog, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
   type ListingRecord, type Offer, type OrderRecord, type TradePlan,
@@ -137,6 +137,15 @@ export interface AccountStore {
   /** Standing, Fame and Infamy as saved JSON ("" if none yet; task 3.3). */
   reputation(accountId: string): Promise<string>;
   saveReputation(accountId: string, json: string): Promise<void>;
+  /** Wanted stars, jail and recent kills as saved JSON (task 3.4). */
+  law(accountId: string): Promise<string>;
+  saveLaw(accountId: string, json: string): Promise<void>;
+  /** Put coins on someone's head (paid now, logged); held until someone claims them. */
+  postBounty(posterId: string, targetId: string, coins: number): Promise<"ok" | "poor" | "self" | "missing">;
+  /** Coins waiting on each of these heads. */
+  bountyTotals(targetIds: string[]): Promise<Record<string, number>>;
+  /** Someone downed the target: every bounty on them goes to the claimer (one transaction, logged). */
+  claimBounties(targetId: string, claimerId: string): Promise<number>;
   /** Take/give items and coins in one transaction (crafting, gathering, shops). Logged. */
   exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult>;
   /** Coins earned selling to NPC shops since then (the daily cap). */
@@ -713,6 +722,60 @@ export class SqlAccountStore implements AccountStore {
     await this.db.update(accounts).set({ reputation: json }).where(eq(accounts.id, accountId));
   }
 
+  async law(accountId: string): Promise<string> {
+    const [a] = await this.db.select({ law: accounts.law }).from(accounts).where(eq(accounts.id, accountId));
+    return a?.law ?? "";
+  }
+
+  async saveLaw(accountId: string, json: string) {
+    await this.db.update(accounts).set({ law: json }).where(eq(accounts.id, accountId));
+  }
+
+  async postBounty(posterId: string, targetId: string, coins: number) {
+    if (posterId === targetId) return "self" as const;
+    if (!Number.isInteger(coins) || coins <= 0) return "poor" as const;
+    return this.db.transaction(async (tx) => {
+      const locked = await this.lockAccounts(tx, [posterId, targetId]);
+      const poster = locked.get(posterId);
+      if (!poster || !locked.get(targetId)) return "missing" as const;
+      if (poster.coins < coins) return "poor" as const;
+      const left = poster.coins - coins;
+      await tx.update(accounts).set({ coins: left }).where(eq(accounts.id, posterId));
+      await tx.insert(economyLog).values({ accountId: posterId, coinsDelta: -coins, chestDelta: 0, coinsAfter: left, chestAfter: poster.chestCoins, reason: "bounty_post" });
+      await tx.insert(bounties).values({ targetId, posterId, coins });
+      return "ok" as const;
+    });
+  }
+
+  async bountyTotals(targetIds: string[]) {
+    const out: Record<string, number> = {};
+    if (!targetIds.length) return out;
+    const rows = await this.db
+      .select({ targetId: bounties.targetId, total: sql<number>`sum(${bounties.coins})::int` })
+      .from(bounties)
+      .where(or(...targetIds.map((id) => eq(bounties.targetId, id))))
+      .groupBy(bounties.targetId);
+    for (const r of rows) out[r.targetId] = Number(r.total);
+    return out;
+  }
+
+  async claimBounties(targetId: string, claimerId: string) {
+    if (targetId === claimerId) return 0;
+    return this.db.transaction(async (tx) => {
+      const locked = await this.lockAccounts(tx, [targetId, claimerId]);
+      const claimer = locked.get(claimerId);
+      if (!claimer) return 0;
+      const rows = await tx.select().from(bounties).where(eq(bounties.targetId, targetId)).for("update");
+      const total = rows.reduce((n, r) => n + r.coins, 0);
+      if (total <= 0) return 0;
+      await tx.delete(bounties).where(eq(bounties.targetId, targetId));
+      const coins = claimer.coins + total;
+      await tx.update(accounts).set({ coins }).where(eq(accounts.id, claimerId));
+      await tx.insert(economyLog).values({ accountId: claimerId, coinsDelta: total, chestDelta: 0, coinsAfter: coins, chestAfter: claimer.chestCoins, reason: "bounty_claim" });
+      return total;
+    });
+  }
+
   async plots(): Promise<PlotRecord[]> {
     const rows = await this.db.select().from(plots);
     return rows.map((r) => ({ id: r.id, accountId: r.accountId, ownerName: r.ownerName, until: r.rentUntil.getTime(), crops: r.crops }));
@@ -883,7 +946,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -1291,6 +1354,51 @@ export class MemoryAccountStore implements AccountStore {
   async saveReputation(accountId: string, json: string) {
     const a = this.accounts.get(accountId);
     if (a) a.reputation = json;
+  }
+
+  async law(accountId: string) {
+    return this.accounts.get(accountId)?.law ?? "";
+  }
+
+  async saveLaw(accountId: string, json: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.law = json;
+  }
+
+  private readonly bountyRows: { targetId: string; posterId: string; coins: number }[] = [];
+
+  async postBounty(posterId: string, targetId: string, coins: number) {
+    if (posterId === targetId) return "self" as const;
+    if (!Number.isInteger(coins) || coins <= 0) return "poor" as const;
+    const poster = this.accounts.get(posterId);
+    if (!poster || !this.accounts.get(targetId)) return "missing" as const;
+    if (poster.coins < coins) return "poor" as const;
+    poster.coins -= coins;
+    this.addLog(poster, -coins, 0, "bounty_post");
+    this.bountyRows.push({ targetId, posterId, coins });
+    return "ok" as const;
+  }
+
+  async bountyTotals(targetIds: string[]) {
+    const out: Record<string, number> = {};
+    for (const r of this.bountyRows) if (targetIds.includes(r.targetId)) out[r.targetId] = (out[r.targetId] ?? 0) + r.coins;
+    return out;
+  }
+
+  async claimBounties(targetId: string, claimerId: string) {
+    if (targetId === claimerId) return 0;
+    const claimer = this.accounts.get(claimerId);
+    if (!claimer) return 0;
+    let total = 0;
+    for (let i = this.bountyRows.length - 1; i >= 0; i--) {
+      if (this.bountyRows[i]!.targetId !== targetId) continue;
+      total += this.bountyRows[i]!.coins;
+      this.bountyRows.splice(i, 1);
+    }
+    if (total <= 0) return 0;
+    claimer.coins += total;
+    this.addLog(claimer, total, 0, "bounty_claim");
+    return total;
   }
 
   private readonly plotRows = new Map<string, PlotRecord>();

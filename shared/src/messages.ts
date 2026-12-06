@@ -11,6 +11,7 @@ import {
 } from "./market.js";
 import { JobAnswerMessage, JobQuitMessage, JobStartMessage } from "./jobs.js";
 import { ReputationRequestMessage } from "./reputation.js";
+import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
 import { HarvestMessage, PlantMessage, PlotRentMessage, WaterMessage } from "./farming.js";
 import { BoardOpenMessage, QuestAbandonMessage, QuestAcceptMessage, QuestLogMessage, QuestTurnInMessage } from "./quests.js";
 import { DiscardItemMessage, InventoryRequestMessage, MoveItemMessage, RepairItemMessage } from "./items.js";
@@ -68,6 +69,12 @@ export const ClientMessageSchemas = {
   skills: SkillsRequestMessage,
   setTitle: SetTitleMessage,
   reputation: ReputationRequestMessage,
+  pickpocket: PickpocketMessage,
+  arrestChoice: ArrestChoiceMessage,
+  breakRock: BreakRockMessage,
+  bountyPost: BountyPostMessage,
+  mostWanted: MostWantedMessage,
+  pardon: PardonMessage,
   lowerSkill: LowerSkillMessage,
   inventory: InventoryRequestMessage,
   moveItem: MoveItemMessage,

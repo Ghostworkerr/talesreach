@@ -25,6 +25,14 @@ export const VENDOR_DEFS: Record<VendorId, VendorDef> = {
     },
     buyShare: 0.4,
   },
+  // Task 3.4: the fence at the Thieves' Den. Pays less than Bram and asks no questions; sells
+  // what an outlaw needs. Deals only with the infamous.
+  fence: {
+    npc: "fence",
+    name: "Sly Wren's stash",
+    stock: { healing_draught: 14, stamina_tonic: 12, camp_kit: 24, rusty_sword: 22 },
+    buyShare: 0.3,
+  },
 };
 
 /** Each unit sold to a vendor lowers what they pay for that kind; it recovers over time. */

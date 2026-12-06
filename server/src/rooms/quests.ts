@@ -207,7 +207,7 @@ export class Quests {
     return this.jobs;
   }
 
-  private nearBoard(sid: string): boolean {
+  nearBoard(sid: string): boolean {
     const p = this.h.state.players.get(sid);
     if (!p) return false;
     return (this.h.maps[p.map]?.points ?? []).some((pt) => pt.type === "quest_board" && Math.hypot(pt.x - p.x, pt.y - p.y) <= BOARD_RANGE);
