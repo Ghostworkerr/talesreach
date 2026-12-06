@@ -90,11 +90,11 @@ describe.each(engines)("item store: %s", (_name, open) => {
     expect(await s.starterKit(account.id)).toBe(true);
     expect(await s.starterKit(account.id)).toBe(false);
     const inv = await s.inventory(account.id);
-    expect(inv.map((i) => i.def).sort()).toEqual(["bread", "traveller_coat", "worn_boots"]);
+    expect(inv.map((i) => i.def).sort()).toEqual(["apple", "bread", "camp_kit", "traveller_coat", "worn_boots"]);
     expect(new Set(inv.map((i) => i.id)).size).toBe(inv.length);
     expect(inv.find((i) => i.def === "worn_boots")).toMatchObject({ place: "feet", dur: ITEMS.worn_boots!.durability });
     const log = await s.itemLog(account.id);
-    expect(log.map((l) => l.reason)).toEqual(["starter_kit", "starter_kit", "starter_kit"]);
+    expect(log.map((l) => l.reason)).toEqual(inv.map(() => "starter_kit"));
   });
 
   it("loot, moves, merges and discards change only your own items, and are logged", async () => {

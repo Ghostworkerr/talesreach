@@ -235,6 +235,11 @@ export class CombatUi {
     }, 2600);
   }
 
+  /** The box with the health bars (survival needs go in it too). */
+  get vitalsBox(): HTMLElement {
+    return this.vitals;
+  }
+
   /** Show or hide the attack buttons (hidden inside the inn, where nobody fights). */
   setPadVisible(on: boolean) {
     this.pad.hidden = !on;

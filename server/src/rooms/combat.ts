@@ -109,6 +109,8 @@ interface PlayerFighter extends Fighter {
   /** The player who last hurt you in lawless land (they take the share if you fall). */
   lastAttacker: { sid: string; accountId: string; at: number } | null;
   revive: { target: string; start: number; from: Vec } | null;
+  /** Hunger, thirst and cold (task 2.8): how fast stamina and health come back. */
+  needs: { stamina: number; health: number };
 }
 
 type MobKind = "dummy" | "scarecrow" | MonsterKind;
@@ -168,6 +170,8 @@ const CORPSE_MS = 1600;
 const MONSTER_FREE_ZONES = new Set(["town"]);
 /** Fire (and burning) stops a troll healing for this long. */
 const FIRE_STOPS_REGEN_MS = 6000;
+/** Everyday actions (and equipping) that end by themselves when their time is up. */
+const CHORES = new Set(["equip", "eating", "drinking", "cooking", "camping"]);
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */
 const SCARECROW = {
@@ -292,6 +296,7 @@ export class Combat {
       stamina: MAX_STAMINA, lastSpend: 0, combo: 0, comboUntil: 0, busyUntil: 0, pending: null,
       dodge: null, dodgeReadyAt: 0, guardOn: false, guardSince: 0, downedUntil: 0, downedAt: 0, downedDanger: "safe",
       lastAttacker: null, revive: null, weapon: "unarmed", skills: {}, cooldowns: {}, titleId: "", gear: {}, worn: new Set(),
+      needs: { stamina: 1, health: 1 },
     });
     p.weapon = "unarmed";
     Object.assign(p, { hp: MAX_HP, maxHp: MAX_HP, stamina: MAX_STAMINA, action: "", statuses: "", downedUntil: 0 });
@@ -317,6 +322,58 @@ export class Combat {
     f.dodge = null;
     f.revive = null;
     f.guardOn = false;
+  }
+
+  /** Hunger, thirst and cold slow (or, well fed, speed up) stamina and health coming back. */
+  setNeedEffects(sessionId: string, e: { stamina: number; health: number }) {
+    const f = this.players.get(sessionId);
+    if (f) f.needs = { stamina: e.stamina, health: e.health };
+  }
+
+  /**
+   * Start an everyday action (eating, drinking, cooking, pitching camp): you stand still for
+   * `ms` and everyone sees the animation. Refused (false) while downed, stunned or busy.
+   */
+  perform(sessionId: string, action: string, ms: number, now = Date.now()): boolean {
+    const f = this.players.get(sessionId);
+    const p = this.player(sessionId);
+    if (!f || !p || f.downedUntil > 0 || this.has(f, "stun", now) || f.dodge || f.pending || f.revive || now < f.busyUntil) return false;
+    f.guardOn = false;
+    f.busyUntil = now + ms;
+    this.act(p, action);
+    return true;
+  }
+
+  /** Everyday skills (cooking, camping) get practice from the survival code. */
+  practiseSkill(sessionId: string, skill: SkillId, amount: number) {
+    const f = this.players.get(sessionId);
+    if (f) this.practise(sessionId, f, skill, amount, false);
+  }
+
+  skillLevel(sessionId: string, skill: SkillId): number {
+    const f = this.players.get(sessionId);
+    return f ? this.level(f, skill) : 1;
+  }
+
+  /** How warm a player's clothes keep them (unbroken pieces only). */
+  clothingWarmth(sessionId: string): number {
+    const f = this.players.get(sessionId);
+    if (!f) return 0;
+    let w = 0;
+    for (const g of Object.values(f.gear)) if (g && g.dur > 0) w += ITEMS[g.def]?.warmth ?? 0;
+    return w;
+  }
+
+  /** When this player was last hurt (a hit spoils cooking). */
+  lastHitAt(sessionId: string): number {
+    return this.players.get(sessionId)?.lastHitAt ?? 0;
+  }
+
+  /** Is this player still doing that everyday action? */
+  isBusyWith(sessionId: string, action: string, now = Date.now()): boolean {
+    const f = this.players.get(sessionId);
+    const p = this.player(sessionId);
+    return !!f && !!p && p.action === action && now < f.busyUntil;
   }
 
   isDowned(sessionId: string): boolean {
@@ -629,8 +686,8 @@ export class Combat {
       this.sync(p, f, now);
       return;
     }
-    if (!f.guardOn && now - f.lastSpend >= STAMINA_REGEN_DELAY_MS) f.stamina = Math.min(MAX_STAMINA, f.stamina + STAMINA_REGEN * dt);
-    if (now - f.lastHitAt >= OUT_OF_COMBAT_MS && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + HP_REGEN * dt);
+    if (!f.guardOn && now - f.lastSpend >= STAMINA_REGEN_DELAY_MS) f.stamina = Math.min(MAX_STAMINA, f.stamina + STAMINA_REGEN * f.needs.stamina * dt);
+    if (now - f.lastHitAt >= OUT_OF_COMBAT_MS && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + HP_REGEN * f.needs.health * dt);
 
     if (f.dodge) {
       const speed = DODGE.distance / (DODGE.durationMs / 1000);
@@ -649,7 +706,7 @@ export class Combat {
       this.resolveMove(sid, f, p, hit, now);
     }
     if (f.revive) this.updateRevive(sid, f, p, now);
-    if ((p.action.startsWith("attack") || p.action.startsWith("special") || p.action === "equip") && now >= f.busyUntil && !f.pending) this.act(p, f.guardOn ? "guard" : "");
+    if ((p.action.startsWith("attack") || p.action.startsWith("special") || CHORES.has(p.action)) && now >= f.busyUntil && !f.pending) this.act(p, f.guardOn ? "guard" : "");
     if (p.action === "stunned" && !this.has(f, "stun", now)) this.act(p, "");
     this.sync(p, f, now);
   }

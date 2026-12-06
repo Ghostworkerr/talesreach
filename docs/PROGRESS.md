@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.7** is finished, tested (209 tests) and on `main`.
-**Next task: 2.8 (survival: hunger, thirst, warmth, campfire cooking, camping)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.8** is finished, tested (229 tests) and on `main`.
+**Next task: 2.9 (gathering + basic crafting: cooking, smithing; one vendor NPC)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -118,7 +118,31 @@ the owner asked for work to continue past gates.
   with skills every 20 s, on leave, and **before any inventory reload** (so moving items can't undo
   wear; `wearItems` only lowers). Client: 🎒 button / I key → `client/src/ui/inventoryPanel.ts` (tap
   to select, tap a space to move, Wield/Wear/Take off/Mend/Throw away, durability bars, flying loot
-  icons, badge). Food is in the catalogue but eating comes with 2.8; vendors (selling) with 2.9.
+  icons, badge). Vendors (selling) come with 2.9. Note: use `isBagPlace(place)` (not
+  `startsWith("b")` — "body" starts with b too!).
+- Survival (from 2.8): rules in `shared/src/survival.ts` (`Needs` hunger/thirst/warmth 0–100,
+  `tickNeeds`, `warmthTarget` from season/darkness/wet/snow/fire/indoors/clothes, `needStates`
+  fed/hungry/starving/thirsty/parched/cold/freezing, `needEffects` → stamina/health regen and walk
+  speed multipliers — never kills, speed ≥ 0.6; `RECIPES_COOK` raw→cooked; `CAMP_MS` 30 min).
+  Items got `food` (nourishment), `warmth` (clothes) and `use: "camp"` (camping kit). Server
+  `server/src/rooms/survival.ts` (`Survival`): ticks needs once a second per player, sends the owner
+  `needs` every 2 s, sets `PlayerState.needs` (others see shivers) and `PlayerState.speed` (percent;
+  WorldRoom scales each input by it, the client `Predictor.speed` predicts the same). Messages
+  `useItem` {id} (eat food / pitch camp), `drink` {} (map points `well` on the market square and
+  `water` along every pond bank), `cook` {id} (near a `campfire` point, the inn `fireplace` or a camp;
+  takes 2 s, a hit spoils it, gives Cooking XP). All item use goes through `store.consumeItem` (one
+  transaction, logged, optional `into` item for cooking). Camps are `CampState` in `state.camps`
+  (@view, interest-managed), one per account, not in town/indoors/near another camp; they warm,
+  cook, and are where you wake after falling (`WorldRoom.wakeUp` → `survival.campSpot`). Needs are
+  saved in `accounts.needs` (JSON) every 60 s and on leave; they pause while logged out. The starting
+  kit is versioned (`KIT_VERSION`, `planKit`): old characters get just the new camping kit + apples.
+  Combat: `perform(sid, action, ms)` runs everyday actions (eating/drinking/cooking/camping) that
+  block walking and attacking; `setNeedEffects`, `clothingWarmth`, `practiseSkill`, `lastHitAt`.
+  Client: `client/src/survivalView.ts` (need bars + feeling chips under health, the Drink / Cook
+  button (F key), camps with tent + fire + light, eating/drinking/cooking/pitching animations, frosty
+  breath and shivers, smoke, crumbs); bag panel got Eat / Pitch camp / Cook buttons; well drawn in
+  code; `Lighting.setExtra` for camp fires. Eat/drink/sizzle sounds reuse existing effects pitched
+  (polish pass: real sounds).
 - Testing tip: when the app window isn't on screen the browser pane pauses the game loop; call
   `game.loop.sleep()` and step frames yourself with `game.step(now, delta)` from a timer — never both
   at once, or the doubled inputs trip the 30-messages-per-second kick (close code 4002).
@@ -177,7 +201,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.5 Skill system | done | 31 skills saved per account, use-based levels, total cap, training cap, milestones + titles, skills panel, lowering |
 | 2.6 Monsters | done | 10 monsters with behaviours, spawn areas, drops (coins now, items in 2.7), Hollow Stag boss with 2 phases, graveyard/goblin camp/bandit hideout |
 | 2.7 Inventory + equipment | done | bags (24) + 4 gear slots, unique item ids, item log, armour, durability + anvil repairs, loot into bags, starter kit |
-| 2.8–2.12 | not started | next: 2.8 survival |
+| 2.8 Survival | done | hunger/thirst/warmth with gentle effects, eating, well + ponds, cooking at fires, camping kit (tent + fire + wake point), needs saved |
+| 2.9–2.12 | not started | next: 2.9 gathering + crafting + vendor |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -214,3 +239,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.5 done — the skill system. All 31 skills from the spec (combat, magic, survival, craft, land, social) go from 1 to 100 by use, each level needing a bit more practice; a total cap of 1,200 makes you specialise, and you can let a skill drop a level to make room. Skills are saved with your account. Milestones at 25/50/75/100 give titles like "Journeyman Archer" that you can show above your name (with a golden burst and fanfare when you earn one). Higher weapon skill hits harder (skill beats gear); blocking with a shield trains Shields and makes it block better. New 📜 Skills panel (L key) shows levels, progress bars, which special moves each skill unlocks, the total, and title choice. 178 tests.
 - 2026-12-06: 2.6 done — monsters. Ten kinds live around the Crossroads: field rats in the farms at night, wild boars on the forest edge (they only fight back when hurt, and charge), grey wolf packs, goblin scouts that hide by the forest road and jump out, a goblin camp with shamans who heal their friends (hit them to interrupt), bog lurkers hiding in the marsh, a troll in the deep forest that heals itself unless burned, ghouls rising from a new graveyard at night, bandits at a new hideout, and the Hollow Stag in the Ancient Grove at night — a boss with a health bar across the screen and a second, angrier phase. Every attack shows a red warning on the ground first. They walk around trees, give up and go home if you run far, and never enter town. Beating one gives the top fighter coins (logged) and Hunting practice. All drawn in code with walk, attack, charge, ambush and death animations. 194 tests.
 - 2026-12-06: 2.7 done — bags and equipment. Every item now exists once with its own id and every change is logged. New 🎒 Bags screen (I key): 24 spaces plus Weapon/Head/Body/Feet slots; tap to look, move, wear, take off or throw away. New characters get a traveller's coat, worn boots and three loaves of bread. Armour makes hits hurt less; weapons and armour wear out in real fights and break at zero, and the new anvil by the inn mends them for coins. Monster drops (pelts, tusks, fangs, the Stag's antler...) now fly into your bags. 209 tests.
+- 2026-12-06: 2.8 done — survival. Three small bars under your health: hunger, thirst and warmth. They run down slowly while you play (and pause while you're away); going without makes you slower and stops you healing, but never kills you, and being well fed makes you heal faster. Eat from your bag (new Eat button), drink at the new well on the market square or at any pond (a Drink button appears — F on PC), and keep warm by fires, indoors or in your coat; night, rain and snow make you cold (you shiver and your breath steams). Everyone now carries a camping kit: pitch a tent with a fire out in the wilds to warm up, cook raw meat into roast meat, and wake there if you fall. 229 tests.

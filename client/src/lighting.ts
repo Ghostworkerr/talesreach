@@ -85,12 +85,18 @@ export class Lighting {
       this.stamp.setAlpha(Math.min(1, strength));
       this.rt.erase(this.stamp, x - ox, y - oy);
     };
-    for (const l of this.lights) {
+    for (const l of [...this.lights, ...this.extra]) {
       const f = l.flicker ? 1 + l.flicker * (Math.sin(this.time * 9 + l.seed) * 0.6 + Math.sin(this.time * 23 + l.seed * 3) * 0.4) : 1;
       draw(l.x, l.y, l.radius * f, l.strength);
     }
     if (player) draw(player.x, player.y - 4, 34, 0.55 * darkness);
     this.rt.render();
+  }
+
+  /** Lights that come and go on this map (camp fires). */
+  private extra: LightSource[] = [];
+  setExtra(lights: LightSource[]) {
+    this.extra = lights;
   }
 
   /** A new map: its own list of lights (kept up to date as chunks stream in). */

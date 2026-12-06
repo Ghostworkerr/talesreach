@@ -31,6 +31,8 @@ export class Predictor {
   private pending: PendingInput[] = [];
   private nextSeq = 1;
   position: Vec2;
+  /** Walking speed multiplier the server told us (hungry, parched or freezing: slower). */
+  speed = 1;
 
   constructor(
     start: Vec2,
@@ -42,10 +44,12 @@ export class Predictor {
   /** Record a new input, move locally, and return the message to send. */
   push(dir: Vec2): PendingInput {
     const input = { seq: this.nextSeq++, x: dir.x, y: dir.y };
-    this.pending.push(input);
+    // Remember the step as the server will take it (scaled by our speed); send the plain intention.
+    const step = { seq: input.seq, x: dir.x * this.speed, y: dir.y * this.speed };
+    this.pending.push(step);
     // Never keep more than a few seconds of unacknowledged inputs.
     if (this.pending.length > TICK_RATE * 5) this.pending.shift();
-    this.position = applyInput(this.position, input, this.grid);
+    this.position = applyInput(this.position, step, this.grid);
     return input;
   }
 

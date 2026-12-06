@@ -5,6 +5,7 @@ import {
   EQUIP_SLOT_NAMES,
   INTERACT_RANGE,
   ITEMS,
+  RECIPES_COOK,
   armourFactor,
   repairCost,
   type EquipSlot,
@@ -17,6 +18,8 @@ import { audio } from "../audio";
 interface Host {
   myPosition(): Vec2 | null;
   map(): GameMap;
+  /** Standing at a fire (you can cook). */
+  nearFire?(): boolean;
 }
 
 /**
@@ -29,6 +32,10 @@ export class InventoryPanel {
   private readonly badge: HTMLElement;
   private readonly panel: HTMLElement;
   private items: ItemView[] = [];
+  /** What's in your bags right now (the Drink / Cook button looks for raw food). */
+  get contents(): ItemView[] {
+    return this.items;
+  }
   private selected: string | null = null;
   private open = false;
   /** Items that just arrived (they pop in). */
@@ -150,13 +157,20 @@ export class InventoryPanel {
     const max = def.durability ?? 0;
     const equipped = (EQUIP_SLOTS as readonly string[]).includes(it.place);
     const cost = repairCost(def, it.dur);
+    const f = def.food;
     const stats = [
+      f ? `Eat: ${[f.hunger ? `🍗 +${f.hunger}` : "", f.thirst ? `💧 +${f.thirst}` : "", f.warmth ? `🔥 +${f.warmth}` : ""].filter(Boolean).join(" ")}` : "",
+      def.warmth ? `Warmth +${def.warmth}` : "",
       def.weapon ? `Weapon: fights like the ${def.weapon === "sword" ? "sword & shield" : def.weapon === "bow" ? "bow" : "fire staff"}` : "",
       def.armour ? `Armour ${def.armour}` : "",
       max ? `Condition ${it.dur}/${max}${it.dur <= 0 ? " — broken" : ""}` : "",
       `Worth about ${def.value} coins${it.qty > 1 ? " each" : ""}`,
     ].filter(Boolean);
+    const atFire = this.host.nearFire?.() ?? false;
     const buttons = [
+      f ? `<button type="button" class="btn small" data-act="use">Eat</button>` : "",
+      def.use === "camp" ? `<button type="button" class="btn small" data-act="use">Pitch camp</button>` : "",
+      RECIPES_COOK[it.def] ? `<button type="button" class="btn small" data-act="cook" ${atFire ? "" : "disabled"} title="${atFire ? "" : "Stand by a fire"}">Cook</button>` : "",
       def.slot && !equipped ? `<button type="button" class="btn small" data-act="equip">${def.kind === "weapon" ? "Wield" : "Wear"}</button>` : "",
       equipped ? `<button type="button" class="btn small" data-act="unequip">Take off</button>` : "",
       cost > 0 ? `<button type="button" class="btn small" data-act="repair" ${this.nearAnvil() ? "" : "disabled"} title="${this.nearAnvil() ? "" : "Stand at the anvil by the inn"}">Mend (${cost} 🪙)</button>` : "",
@@ -191,6 +205,11 @@ export class InventoryPanel {
       if (free === undefined) return this.flash("Your bags are full.");
       this.room.send("moveItem", { id: it.id, to: free });
     } else if (action === "repair") this.room.send("repairItem", { id: it.id });
+    else if (action === "use") {
+      this.room.send("useItem", { id: it.id });
+      // Pitching a camp: close the bag so you can watch.
+      if (def?.use === "camp") this.toggle();
+    } else if (action === "cook") this.room.send("cook", { id: it.id });
     else if (action === "discard") {
       if (!confirm(`Throw away ${def?.name ?? "this"}${it.qty > 1 ? ` ×${it.qty}` : ""}? It's gone for good.`)) return;
       this.room.send("discardItem", { id: it.id, qty: it.qty });

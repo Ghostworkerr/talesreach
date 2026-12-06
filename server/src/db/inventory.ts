@@ -3,7 +3,7 @@
  * out what changes for a move, a gift of new items, or a discard. Pure functions, so the
  * same rules run inside a Postgres transaction and in the in-memory store.
  */
-import { BAG_SIZE, EQUIP_SLOTS, ITEMS, type EquipSlot, type ItemView } from "@talesreach/shared";
+import { BAG_SIZE, EQUIP_SLOTS, ITEMS, isBagPlace, type EquipSlot, type ItemView } from "@talesreach/shared";
 
 export const bagPlace = (i: number) => `b${i}`;
 export const isEquipSlot = (place: string): place is EquipSlot => (EQUIP_SLOTS as readonly string[]).includes(place);
@@ -32,7 +32,7 @@ export interface GrantPlan {
 /** Where new items go: onto matching stacks first, then into empty spaces. Unknown kinds are refused. */
 export function planGrant(items: ItemView[], grants: Grant[]): GrantPlan {
   const plan: GrantPlan = { grow: [], create: [], lost: [] };
-  const stacks = items.filter((i) => i.place.startsWith("b")).map((i) => ({ ...i }));
+  const stacks = items.filter((i) => isBagPlace(i.place)).map((i) => ({ ...i }));
   const taken = new Set<string>();
   for (const g of grants) {
     const def = ITEMS[g.def];
@@ -116,9 +116,33 @@ export function planMove(items: ItemView[], id: string, to: number | EquipSlot):
   return { result: "ok", changes: [{ id, place: dest }, { id: other.id, place: item.place }] };
 }
 
-/** Starting kit for a new adventurer: something to wear and a bite to eat. */
-export const STARTER_KIT: { def: string; qty: number; place: string }[] = [
-  { def: "traveller_coat", qty: 1, place: "body" },
-  { def: "worn_boots", qty: 1, place: "feet" },
-  { def: "bread", qty: 3, place: "b0" },
+/**
+ * Starting kit for a new adventurer: something to wear, a bite to eat and (from 2.8) a camping
+ * kit. `v` is the kit version: accounts that got an older kit get just the newer pieces.
+ */
+export const STARTER_KIT: { def: string; qty: number; place?: EquipSlot; v: number }[] = [
+  { def: "traveller_coat", qty: 1, place: "body", v: 1 },
+  { def: "worn_boots", qty: 1, place: "feet", v: 1 },
+  { def: "bread", qty: 3, v: 1 },
+  { def: "camp_kit", qty: 1, v: 2 },
+  { def: "apple", qty: 2, v: 2 },
 ];
+export const KIT_VERSION = Math.max(...STARTER_KIT.map((k) => k.v));
+
+/** Where each piece of the kit goes: its slot if free, else the bags (pieces that don't fit are skipped). */
+export function planKit(items: ItemView[], given: number): { def: string; qty: number; dur: number; place: string }[] {
+  const out: { def: string; qty: number; dur: number; place: string }[] = [];
+  const taken = new Set(items.map((i) => i.place));
+  for (const k of STARTER_KIT) {
+    if (k.v <= given) continue;
+    let place: string | null = k.place && !taken.has(k.place) ? k.place : null;
+    if (!place) {
+      const free = freeBagSpace(items, taken);
+      if (free < 0) continue;
+      place = bagPlace(free);
+    }
+    taken.add(place);
+    out.push({ def: k.def, qty: k.qty, dur: ITEMS[k.def]?.durability ?? 0, place });
+  }
+  return out;
+}

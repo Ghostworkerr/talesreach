@@ -3,6 +3,7 @@ import { ChestMessage, InteractMessage, RestMessage, SongRequestMessage } from "
 import { AttackMessage, DodgeMessage, GuardMessage, ReviveMessage } from "./combat.js";
 import { EquipMessage, SpecialMessage } from "./weapons.js";
 import { LowerSkillMessage, SetTitleMessage, SkillsRequestMessage } from "./skills.js";
+import { CookMessage, DrinkMessage, UseItemMessage } from "./survival.js";
 import { DiscardItemMessage, InventoryRequestMessage, MoveItemMessage, RepairItemMessage } from "./items.js";
 import { BlockMessage, ChatMessage, EmptyMessage, PartyInviteMessage, PartyRespondMessage, ReportMessage } from "./chat.js";
 
@@ -62,6 +63,9 @@ export const ClientMessageSchemas = {
   moveItem: MoveItemMessage,
   discardItem: DiscardItemMessage,
   repairItem: RepairItemMessage,
+  useItem: UseItemMessage,
+  drink: DrinkMessage,
+  cook: CookMessage,
 } as const;
 
 export type ClientMessageType = keyof typeof ClientMessageSchemas;

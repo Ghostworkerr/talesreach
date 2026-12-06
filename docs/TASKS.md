@@ -52,7 +52,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 2.5 Skill system (use-based, cap, milestones, titles) for combat + survival skills.
 - [x] 2.6 Monsters from GAME_SPEC §5 with behaviours, spawns, drops; the Hollow Stag mini-boss.
 - [x] 2.7 Inventory, equipment, durability, repairs; items with unique IDs; economy log.
-- [ ] 2.8 Survival: hunger, thirst, warmth, campfire cooking, camping.
+- [x] 2.8 Survival: hunger, thirst, warmth, campfire cooking, camping.
 - [ ] 2.9 Gathering + basic crafting (cooking, smithing) and one vendor NPC.
 - [ ] 2.10 Quest board with generated jobs + 5 hand-written quests; NPC memory v1;
       NPC bounty board.

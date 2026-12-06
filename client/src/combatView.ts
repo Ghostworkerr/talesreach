@@ -17,7 +17,7 @@ import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
 import { audio, type SfxName } from "./audio";
 import type { CombatUi } from "./ui/combatUi";
-import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawTent, drawTotem, monsterLook, type MonsterLook } from "./monsterArt";
+import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
 export interface FighterView {
@@ -601,6 +601,7 @@ export class CombatView {
       else if (pt.type === "campfire") this.racks.push(drawCampfire(this.scene, pt.x, pt.y + 4));
       else if (pt.type === "totem") this.racks.push(drawTotem(this.scene, pt.x, pt.y + 6));
       if (pt.type === "anvil") this.racks.push(drawAnvil(this.scene, pt.x, pt.y + 5));
+      if (pt.type === "well") this.racks.push(drawWell(this.scene, pt.x, pt.y + 6));
       if (pt.type !== "weapon_rack") continue;
       const g = this.scene.add.graphics().setDepth(pt.y + 4);
       const x = pt.x;

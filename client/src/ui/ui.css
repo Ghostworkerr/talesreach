@@ -476,3 +476,33 @@
 .bag-panel .btn.danger { color: #fff; text-shadow: 0 1px 1px #000; }
 .btn.small[disabled] { opacity: 0.5; }
 .fly-item { position: absolute; z-index: 50; pointer-events: none; font-size: 26px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
+
+/* Survival (task 2.8): hunger, thirst and warmth under the health bars; the Drink / Cook button */
+.needs { display: grid; gap: 2px; margin-top: 2px; width: 80%; }
+.needs .need { display: grid; grid-template-columns: 14px 1fr 12px; align-items: center; gap: 3px; }
+.needs .ic { font-size: 10px; line-height: 1; filter: drop-shadow(0 1px 1px #000); }
+.needs .track { height: 5px; background: rgba(27, 22, 17, 0.75); border: 1px solid #3b2a1a; border-radius: 3px; overflow: hidden; }
+.needs .track i { display: block; height: 100%; width: 100%; transition: width 600ms ease-out; }
+.needs .hunger i { background: linear-gradient(#e8b86a, #b07a32); }
+.needs .thirst i { background: linear-gradient(#7fc8ff, #3a86c8); }
+.needs .warmth i { background: linear-gradient(#ffb070, #d0602a); }
+.needs .need.low .track { border-color: #a8392a; animation: need-low 1.2s ease-in-out infinite; }
+.needs .trend { font: 700 8px/1 system-ui, sans-serif; color: #ffcf8a; text-shadow: 0 1px 1px #000; }
+.needs .trend.down { color: #9fd8ff; }
+.needs .feelings { display: flex; flex-wrap: wrap; gap: 3px; }
+.needs .feeling {
+  font: 700 9px/1 system-ui, sans-serif; color: #fff; padding: 2px 5px; border-radius: 8px; background: #5a4a3a;
+  text-shadow: 0 1px 1px #000;
+}
+.needs .feeling.fed { background: #4f7a2e; }
+.needs .feeling.cold, .needs .feeling.freezing { background: #3f6f98; }
+.needs .feeling.thirsty, .needs .feeling.parched { background: #2f6a8a; }
+.needs .feeling.hungry, .needs .feeling.starving { background: #8a5a2a; }
+@keyframes need-low { 50% { border-color: #ff7a5a; } }
+.chore-btn {
+  position: absolute; left: 50%; bottom: calc(14px + var(--safe-bottom)); transform: translateX(-50%);
+  min-height: 48px; padding: 0 18px; font-size: 16px; pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .needs .need.low .track { animation: none; }
+}

@@ -27,6 +27,8 @@ export const accounts = pgTable("accounts", {
   title: text("title").notNull().default(""),
   /** 1 once the starting kit (coat, boots, bread) has been handed out. */
   kit: integer("kit").notNull().default(0),
+  /** Hunger, thirst and warmth as JSON (task 2.8); "" = full. They pause while logged out. */
+  needs: text("needs").notNull().default(""),
 });
 
 /**
@@ -159,6 +161,7 @@ export const CREATE_TABLES = [
   )`,
   sql`CREATE INDEX IF NOT EXISTS economy_log_account_idx ON economy_log(account_id, id)`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS kit integer NOT NULL DEFAULT 0`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS needs text NOT NULL DEFAULT ''`,
   sql`CREATE TABLE IF NOT EXISTS items (
     id text PRIMARY KEY,
     account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

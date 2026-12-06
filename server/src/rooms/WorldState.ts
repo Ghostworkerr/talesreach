@@ -39,6 +39,22 @@ export class PlayerState extends Schema {
   @type("string") weapon = "unarmed";
   /** Title earned from a skill milestone, shown above the name (e.g. "Journeyman Archer"). */
   @type("string") title = "";
+  // ---- survival (task 2.8) ----
+  /** How they feel, e.g. "cold,hungry" (others see them shiver or clutch their belly). */
+  @type("string") needs = "";
+  /** Walking speed in percent (hunger, thirst and cold slow you); the owner's client predicts with it. */
+  @type("uint8") speed = 100;
+}
+
+/** A camp a player pitched in the wild: a tent and a fire (warmth, cooking, a place to wake). */
+export class CampState extends Schema {
+  /** Who pitched it (their name, for "Ada's camp"). */
+  @type("string") owner = "";
+  @type("string") map = "";
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  /** When the fire burns out and the camp is packed away (epoch ms). */
+  @type("float64") until = 0;
 }
 
 /** Something to fight (training dummies, the sparring scarecrow; monsters in task 2.6). */
@@ -87,6 +103,7 @@ export class WorldState extends Schema {
   @view() @type({ map: PlayerState }) players = new MapSchema<PlayerState>();
   @view() @type({ map: NpcState }) npcs = new MapSchema<NpcState>();
   @view() @type({ map: MobState }) mobs = new MapSchema<MobState>();
+  @view() @type({ map: CampState }) camps = new MapSchema<CampState>();
   /** The bard's current song (index into BARD_SONGS) and a counter that changes on each request. */
   /** The region's weather (rolled by the server): now, before, and when it changed (epoch ms). */
   @type("string") weather = "clear";

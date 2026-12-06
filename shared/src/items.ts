@@ -5,14 +5,17 @@
  */
 import { z } from "zod";
 import type { WeaponId } from "./weapons.js";
+import type { Nourishment } from "./survival.js";
 
 export const EQUIP_SLOTS = ["weapon", "head", "body", "feet"] as const;
 export type EquipSlot = (typeof EQUIP_SLOTS)[number];
 export const EQUIP_SLOT_NAMES: Record<EquipSlot, string> = { weapon: "Weapon", head: "Head", body: "Body", feet: "Feet" };
 /** Bag spaces. */
 export const BAG_SIZE = 24;
+/** Is this place a bag space ("b0".."b23"), not an equip slot (careful: "body" starts with b too)? */
+export const isBagPlace = (place: string) => /^b\d{1,2}$/.test(place);
 
-export type ItemKind = "weapon" | "armour" | "material" | "food" | "trophy";
+export type ItemKind = "weapon" | "armour" | "material" | "food" | "trophy" | "tool";
 
 export interface ItemDef {
   id: string;
@@ -30,6 +33,12 @@ export interface ItemDef {
   armour?: number;
   /** Gear wears out: hits taken (armour) or landed (weapons) until it breaks. */
   durability?: number;
+  /** Clothes: how much warmer you stay outdoors. */
+  warmth?: number;
+  /** Food and drink: what it does for you when you eat it. */
+  food?: Nourishment;
+  /** Something you can use from your bags (task 2.8). */
+  use?: "camp";
   blurb: string;
 }
 
@@ -43,14 +52,18 @@ export const ITEMS: Record<string, ItemDef> = {
   hunting_bow: gear({ id: "hunting_bow", name: "Hunting bow", icon: "🏹", kind: "weapon", slot: "weapon", weapon: "bow", durability: 100, value: 35, blurb: "Yew and gut-string. Comes with a quiver of arrows that never quite runs out." }),
   ember_staff: gear({ id: "ember_staff", name: "Ember staff", icon: "🔥", kind: "weapon", slot: "weapon", weapon: "staff", durability: 90, value: 45, blurb: "A charred staff that remembers fire." }),
   // ---- armour ----
-  leather_cap: gear({ id: "leather_cap", name: "Leather cap", icon: "🧢", kind: "armour", slot: "head", armour: 2, durability: 60, value: 12, blurb: "Better than nothing between you and a club." }),
-  iron_helm: gear({ id: "iron_helm", name: "Iron helm", icon: "⛑️", kind: "armour", slot: "head", armour: 4, durability: 120, value: 40, blurb: "Heavy, but your head will thank you." }),
-  leather_jerkin: gear({ id: "leather_jerkin", name: "Leather jerkin", icon: "🦺", kind: "armour", slot: "body", armour: 4, durability: 80, value: 30, blurb: "Boiled leather, laced tight." }),
-  traveller_coat: gear({ id: "traveller_coat", name: "Traveller's coat", icon: "🧥", kind: "armour", slot: "body", armour: 1, durability: 60, value: 10, blurb: "Keeps the rain off. Mostly." }),
-  worn_boots: gear({ id: "worn_boots", name: "Worn boots", icon: "🥾", kind: "armour", slot: "feet", armour: 1, durability: 50, value: 6, blurb: "They've walked a long way already." }),
+  leather_cap: gear({ id: "leather_cap", name: "Leather cap", icon: "🧢", kind: "armour", slot: "head", armour: 2, durability: 60, warmth: 4, value: 12, blurb: "Better than nothing between you and a club." }),
+  iron_helm: gear({ id: "iron_helm", name: "Iron helm", icon: "⛑️", kind: "armour", slot: "head", armour: 4, durability: 120, warmth: 2, value: 40, blurb: "Heavy, but your head will thank you." }),
+  leather_jerkin: gear({ id: "leather_jerkin", name: "Leather jerkin", icon: "🦺", kind: "armour", slot: "body", armour: 4, durability: 80, warmth: 8, value: 30, blurb: "Boiled leather, laced tight." }),
+  traveller_coat: gear({ id: "traveller_coat", name: "Traveller's coat", icon: "🧥", kind: "armour", slot: "body", armour: 1, durability: 60, warmth: 14, value: 10, blurb: "Keeps the rain off. Mostly." }),
+  worn_boots: gear({ id: "worn_boots", name: "Worn boots", icon: "🥾", kind: "armour", slot: "feet", armour: 1, durability: 50, warmth: 4, value: 6, blurb: "They've walked a long way already." }),
   // ---- food ----
-  bread: stuff("bread", "Bread", "🍞", "food", 2, "A round loaf from the inn's oven."),
-  raw_meat: stuff("raw_meat", "Raw meat", "🥩", "food", 3, "Cook it first (camping and cooking come soon)."),
+  bread: { ...stuff("bread", "Bread", "🍞", "food", 2, "A round loaf from the inn's oven."), food: { hunger: 25 } },
+  raw_meat: { ...stuff("raw_meat", "Raw meat", "🥩", "food", 3, "Better cooked: take it to a campfire."), food: { hunger: 8 } },
+  cooked_meat: { ...stuff("cooked_meat", "Roast meat", "🍖", "food", 8, "Hot from the fire. Fills you up and warms you through."), food: { hunger: 40, warmth: 15 } },
+  apple: { ...stuff("apple", "Apple", "🍎", "food", 1, "Crisp and a little sour."), food: { hunger: 10, thirst: 8 } },
+  // ---- tools ----
+  camp_kit: { ...stuff("camp_kit", "Camping kit", "⛺", "tool", 15, "A small tent, a bedroll and flint. Pitch camp in the wild: a fire to cook at and warm up by, and a place to wake if you fall.", 1), use: "camp" },
   // ---- materials (crafting in 2.9) ----
   hide_scraps: stuff("hide_scraps", "Hide scraps", "🟫", "material", 1, "Bits of rat hide. A tanner might want them."),
   leather: stuff("leather", "Leather", "🟤", "material", 5, "Tough boar leather."),

@@ -191,6 +191,33 @@ export function drawTent(scene: Phaser.Scene, x: number, y: number, goblin: bool
   return g.setPosition(x, y).setDepth(y);
 }
 
+/** A traveller's camp tent (task 2.8): green canvas, an open flap and a bedroll. */
+export function drawCampTent(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 26, 5);
+  g.fillStyle(0x5f7a3e, 1).fillTriangle(-12, 0, 12, 0, 0, -16);
+  g.fillStyle(0x4a6030, 1).fillTriangle(0, -16, 12, 0, 4, 0); // shaded side
+  g.fillStyle(0x2e3a1e, 1).fillTriangle(-4, 0, 4, 0, 0, -9); // open flap
+  g.fillStyle(0xb04a3a, 1).fillRoundedRect(-3, -3, 6, 3, 1); // bedroll peeking out
+  g.lineStyle(0.8, 0x8a6a42, 1).lineBetween(-12, 0, -15, 2).lineBetween(12, 0, 15, 2); // guy ropes
+  g.lineStyle(1, 0x5a3b22, 1).lineBetween(0, -16, 0, -19);
+  return scene.add.container(x, y, [g]).setDepth(y);
+}
+
+/** The village well: a stone ring, a little roof and a bucket. */
+export function drawWell(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 18, 5);
+  g.fillStyle(0x7d8088, 1).fillRect(-7, -7, 14, 7);
+  g.fillStyle(0x5d6068, 1).fillRect(-7, -7, 14, 1.2).fillRect(-3, -4, 1, 1).fillRect(3, -2, 1, 1);
+  g.fillStyle(0x24364a, 1).fillEllipse(0, -7, 12, 3); // the water down below
+  g.fillStyle(0x5a3b22, 1).fillRect(-6, -18, 1.4, 11).fillRect(4.6, -18, 1.4, 11); // posts
+  g.fillStyle(0x8a3b2a, 1).fillTriangle(-9, -17, 9, -17, 0, -23); // roof
+  g.lineStyle(0.6, 0xc8b89a, 1).lineBetween(0, -17, 0, -11); // rope
+  g.fillStyle(0x8a6a42, 1).fillRect(-1.5, -11, 3, 2.5); // bucket
+  return g.setPosition(x, y).setDepth(y);
+}
+
 /** A goblin totem: a stack of carved, painted heads with feathers. */
 export function drawTotem(scene: Phaser.Scene, x: number, y: number) {
   const g = scene.add.graphics();

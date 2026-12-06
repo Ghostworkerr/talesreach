@@ -1,9 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import { ITEMS, SAVE_CODE_ALPHABET, STARTING_COINS, WORLD_DAY_MS, repairCost, type EquipSlot, type ItemView, type Wallet } from "@talesreach/shared";
+import { ITEMS, SAVE_CODE_ALPHABET, isBagPlace, STARTING_COINS, WORLD_DAY_MS, repairCost, type EquipSlot, type ItemView, type Needs, type Wallet } from "@talesreach/shared";
 import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, reports, sessions } from "./schema.js";
-import { STARTER_KIT, planGrant, planMove, type Grant, type MoveResult } from "./inventory.js";
+import { KIT_VERSION, planGrant, planKit, planMove, type Grant, type MoveResult } from "./inventory.js";
 
 export type Account = typeof accounts.$inferSelect;
 export type Report = typeof reports.$inferSelect;
@@ -12,6 +12,8 @@ export type CoinResult = "ok" | "poor" | "empty";
 export type ItemLogEntry = typeof itemLog.$inferSelect;
 export type RepairResult = { result: "ok" | "poor" | "missing" | "fine"; cost: number };
 export type DiscardResult = "ok" | "missing" | "too many";
+/** Using up one of something (eating, cooking, pitching a camp). */
+export type ConsumeResult = { result: "ok" | "missing" | "wrong" | "full"; def: string };
 
 /** Public player id (shown to other players for mute/block/report/invite); never the account id. */
 export const publicId = (accountId: string) => createHash("sha256").update(`pid:${accountId}`).digest("hex").slice(0, 12);
@@ -89,6 +91,14 @@ export interface AccountStore {
   /** Save wear from fighting: durability only ever goes down here. */
   wearItems(accountId: string, wear: Record<string, number>): Promise<void>;
   itemLog(accountId: string): Promise<ItemLogEntry[]>;
+  /**
+   * Use up one of an item the player owns (in their bags) if `allowed(def)` says it's the right
+   * kind; optionally one `into` takes its place (cooking). One transaction, logged.
+   */
+  consumeItem(accountId: string, itemId: string, allowed: (def: string) => boolean, reason: string, into?: string): Promise<ConsumeResult>;
+  /** Saved hunger/thirst/warmth (or null for a fresh, full character). */
+  needs(accountId: string): Promise<Needs | null>;
+  saveNeeds(accountId: string, needs: Needs): Promise<void>;
 }
 
 const toView = (r: { id: string; def: string; qty: number; dur: number; place: string }): ItemView => ({ id: r.id, def: r.def, qty: r.qty, dur: r.dur, place: r.place });
@@ -219,13 +229,14 @@ export class SqlAccountStore implements AccountStore {
   async starterKit(accountId: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
-      if (!a || a.kit) return false;
-      for (const k of STARTER_KIT) {
+      if (!a || a.kit >= KIT_VERSION) return false;
+      const have = (await tx.select().from(items).where(eq(items.accountId, accountId))).map(toView);
+      for (const k of planKit(have, a.kit)) {
         const id = randomUUID();
-        await tx.insert(items).values({ id, accountId, def: k.def, qty: k.qty, dur: ITEMS[k.def]?.durability ?? 0, place: k.place });
+        await tx.insert(items).values({ id, accountId, ...k });
         await tx.insert(itemLog).values({ accountId, itemId: id, def: k.def, qtyDelta: k.qty, reason: "starter_kit" });
       }
-      await tx.update(accounts).set({ kit: 1 }).where(eq(accounts.id, accountId));
+      await tx.update(accounts).set({ kit: KIT_VERSION }).where(eq(accounts.id, accountId));
       return true;
     });
   }
@@ -316,6 +327,41 @@ export class SqlAccountStore implements AccountStore {
 
   async itemLog(accountId: string): Promise<ItemLogEntry[]> {
     return this.db.select().from(itemLog).where(eq(itemLog.accountId, accountId)).orderBy(itemLog.id);
+  }
+
+  async consumeItem(accountId: string, itemId: string, allowed: (def: string) => boolean, reason: string, into?: string): Promise<ConsumeResult> {
+    return this.db.transaction(async (tx) => {
+      await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const have = (await tx.select().from(items).where(eq(items.accountId, accountId))).map(toView);
+      const row = have.find((i) => i.id === itemId);
+      if (!row || !isBagPlace(row.place)) return { result: "missing" as const, def: "" };
+      if (!allowed(row.def)) return { result: "wrong" as const, def: row.def };
+      const after = row.qty > 1 ? have.map((i) => (i.id === itemId ? { ...i, qty: i.qty - 1 } : i)) : have.filter((i) => i.id !== itemId);
+      const plan = into ? planGrant(after, [{ def: into, qty: 1 }]) : null;
+      if (plan && plan.lost.length) return { result: "full" as const, def: row.def };
+      if (row.qty > 1) await tx.update(items).set({ qty: row.qty - 1 }).where(eq(items.id, itemId));
+      else await tx.delete(items).where(eq(items.id, itemId));
+      await tx.insert(itemLog).values({ accountId, itemId, def: row.def, qtyDelta: -1, reason });
+      for (const g of plan?.grow ?? []) {
+        await tx.update(items).set({ qty: g.qty }).where(and(eq(items.id, g.id), eq(items.accountId, accountId)));
+        await tx.insert(itemLog).values({ accountId, itemId: g.id, def: g.def, qtyDelta: g.add, reason });
+      }
+      for (const c of plan?.create ?? []) {
+        const id = randomUUID();
+        await tx.insert(items).values({ id, accountId, ...c });
+        await tx.insert(itemLog).values({ accountId, itemId: id, def: c.def, qtyDelta: c.qty, reason });
+      }
+      return { result: "ok" as const, def: row.def };
+    });
+  }
+
+  async needs(accountId: string): Promise<Needs | null> {
+    const [a] = await this.db.select({ needs: accounts.needs }).from(accounts).where(eq(accounts.id, accountId));
+    return parseNeeds(a?.needs);
+  }
+
+  async saveNeeds(accountId: string, needs: Needs) {
+    await this.db.update(accounts).set({ needs: JSON.stringify(needs) }).where(eq(accounts.id, accountId));
   }
 
   async deathLoss(victimId: string, share: number, killerId: string | null): Promise<number> {
@@ -456,7 +502,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0,
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -555,13 +601,13 @@ export class MemoryAccountStore implements AccountStore {
 
   async starterKit(accountId: string) {
     const a = this.accounts.get(accountId);
-    if (!a || a.kit) return false;
-    a.kit = 1;
-    for (const k of STARTER_KIT) {
+    if (!a || a.kit >= KIT_VERSION) return false;
+    for (const k of planKit(this.owned(accountId), a.kit)) {
       const id = randomUUID();
-      this.items.set(id, { id, accountId, def: k.def, qty: k.qty, dur: ITEMS[k.def]?.durability ?? 0, place: k.place });
+      this.items.set(id, { id, accountId, ...k });
       this.logItem(accountId, id, k.def, k.qty, "starter_kit");
     }
+    a.kit = KIT_VERSION;
     return true;
   }
 
@@ -636,6 +682,38 @@ export class MemoryAccountStore implements AccountStore {
 
   async itemLog(accountId: string) {
     return this.ilog.filter((e) => e.accountId === accountId).map((e) => ({ ...e }));
+  }
+
+  async consumeItem(accountId: string, itemId: string, allowed: (def: string) => boolean, reason: string, into?: string): Promise<ConsumeResult> {
+    const have = this.owned(accountId);
+    const row = this.items.get(itemId);
+    if (!row || row.accountId !== accountId || !isBagPlace(row.place)) return { result: "missing", def: "" };
+    if (!allowed(row.def)) return { result: "wrong", def: row.def };
+    const after = row.qty > 1 ? have.map((i) => (i.id === itemId ? { ...i, qty: i.qty - 1 } : i)) : have.filter((i) => i.id !== itemId);
+    const plan = into ? planGrant(after, [{ def: into, qty: 1 }]) : null;
+    if (plan && plan.lost.length) return { result: "full", def: row.def };
+    if (row.qty > 1) row.qty -= 1;
+    else this.items.delete(itemId);
+    this.logItem(accountId, itemId, row.def, -1, reason);
+    for (const g of plan?.grow ?? []) {
+      this.items.get(g.id)!.qty = g.qty;
+      this.logItem(accountId, g.id, g.def, g.add, reason);
+    }
+    for (const c of plan?.create ?? []) {
+      const id = randomUUID();
+      this.items.set(id, { id, accountId, ...c });
+      this.logItem(accountId, id, c.def, c.qty, reason);
+    }
+    return { result: "ok", def: row.def };
+  }
+
+  async needs(accountId: string) {
+    return parseNeeds(this.accounts.get(accountId)?.needs);
+  }
+
+  async saveNeeds(accountId: string, needs: Needs) {
+    const a = this.accounts.get(accountId);
+    if (a) a.needs = JSON.stringify(needs);
   }
 
   async deathLoss(victimId: string, share: number, killerId: string | null) {
@@ -765,6 +843,18 @@ export async function openStore(
 }
 
 /** Saved skills JSON → {skill: xp}, dropping anything that isn't a finite non-negative number. */
+/** Saved needs, each clamped to 0..100 (null if never saved or unreadable). */
+export function parseNeeds(json: string | undefined): Needs | null {
+  if (!json) return null;
+  try {
+    const n = JSON.parse(json) as Record<string, unknown>;
+    const v = (k: string) => (typeof n[k] === "number" && Number.isFinite(n[k]) ? Math.max(0, Math.min(100, n[k] as number)) : 100);
+    return { hunger: v("hunger"), thirst: v("thirst"), warmth: v("warmth") };
+  } catch {
+    return null;
+  }
+}
+
 function parseSkills(json: string | undefined): Record<string, number> {
   try {
     const raw = JSON.parse(json ?? "{}") as unknown;

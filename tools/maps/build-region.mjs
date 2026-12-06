@@ -247,5 +247,19 @@ prop("bandit_tent_1", "tent_bandit", 15, 63);
 prop("bandit_fire", "campfire", 18, 66);
 for (const [x, y] of [[21, 63], [21, 64], [14, 68]]) m.put("furniture", x, y, rpg(pick([T.barrel, T.crate, T.crate2])), true);
 
+// Water to drink (task 2.8): a well on the market square (drawn by the game; solid) and the
+// banks of every pond (a "water" point on each pond tile next to dry land, every other one).
+for (const layer of ["decor", "furniture", "above"]) m.put(layer, 61, 80, 0);
+m.point("well_1", "well", 61, 80);
+m.solid(61, 80);
+let w = 0;
+for (let y = 1; y < H - 1; y++) {
+  for (let x = 1; x < W - 1; x++) {
+    if (!isWater(x, y) || (x + y) % 2) continue;
+    const shore = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !isWater(x + dx, y + dy) && !m.isSolid(x + dx, y + dy));
+    if (shore) m.point(`water_${++w}`, "water", x, y);
+  }
+}
+
 writeMap(m, OUT, "The Crossroads");
 console.log(`wrote ${OUT} (${W}x${H}, ${m.objects.length} objects)`);

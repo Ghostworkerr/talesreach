@@ -197,6 +197,19 @@ export class CharacterView {
     this.scene.tweens.add({ targets: this.actionOffset, x: dx, y: dy, duration: ms, ease: "Quad.easeOut", yoyo: true, hold: 30 });
   }
 
+  /** Little up-down bobs (eating: nibble, nibble). */
+  bob(times: number, dy: number, ms: number) {
+    this.scene.tweens.killTweensOf(this.actionOffset);
+    this.actionOffset.y = 0;
+    this.scene.tweens.add({ targets: this.actionOffset, y: dy, duration: ms / 2, ease: "Sine.easeInOut", yoyo: true, repeat: times - 1 });
+  }
+
+  /** Kneel down for a while (drinking, cooking, pitching a tent), then stand up. */
+  crouch(ms: number) {
+    this.scene.tweens.killTweensOf(this.flipper);
+    this.scene.tweens.add({ targets: this.flipper, scaleY: 0.86, y: 2, duration: 160, ease: "Quad.easeOut", yoyo: true, hold: Math.max(0, ms - 320) });
+  }
+
   /** A forward roll (dodge): one full turn of the body. */
   roll(dx: number, ms: number) {
     this.face(dx, ms);

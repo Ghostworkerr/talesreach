@@ -19,7 +19,7 @@ import {
   type ClientMessageType,
   type PendingInput,
 } from "@talesreach/shared";
-import { MobState, NpcState, PlayerState, WorldState } from "./WorldState.js";
+import { CampState, MobState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
 import { getAccountStore } from "../services.js";
@@ -30,9 +30,12 @@ import { Inn } from "./inn.js";
 import { Npcs } from "./npcRoom.js";
 import { Combat } from "./combat.js";
 import { Inventory } from "./inventory.js";
+import { Survival } from "./survival.js";
 
 /** How often changed skills are written to the database. */
 const SKILL_SAVE_MS = 20_000;
+/** How often everyone's hunger, thirst and warmth are written (and always when they leave). */
+const NEEDS_SAVE_MS = 60_000;
 
 /** How long a dropped player's character waits for them to reconnect. */
 const RECONNECT_SECONDS = 30;
@@ -106,8 +109,22 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     sendWallet: (client) => this.inn.sendWallet(client),
   });
 
+  /** Hunger, thirst, warmth, cooking and camps (task 2.8). */
+  survival!: Survival;
+
   override onCreate() {
     this.state = new WorldState();
+    this.survival = new Survival({
+      state: this.state,
+      maps: this.maps,
+      account: (sid) => this.accountBySession.get(sid),
+      client: (sid) => this.clients.find((c) => c.sessionId === sid),
+      reject: (client, reason) => this.reject(client, reason),
+      combat: () => this.combat,
+      weather: () => this.weather.kind,
+      refreshInventory: (sid) => this.inventory.refresh(sid),
+      notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
+    });
     this.publishWeather();
     this.npcs = new Npcs({
       map: this.map,
@@ -140,6 +157,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
     // Skill practice is saved every little while (and when you leave), not on every hit.
     this.clock.setInterval(() => void this.saveSkills(), SKILL_SAVE_MS);
+    this.clock.setInterval(() => void this.saveNeeds(), NEEDS_SAVE_MS);
 
     this.handle("attack", (client, msg) => this.combat?.attack(client, msg));
     this.handle("dodge", (client, msg) => this.combat?.dodge(client, msg));
@@ -155,6 +173,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("moveItem", (client, msg) => void this.inventory.move(client, msg).catch(() => undefined));
     this.handle("discardItem", (client, msg) => void this.inventory.discard(client, msg).catch(() => undefined));
     this.handle("repairItem", (client, msg) => void this.inventory.repair(client, msg).catch(() => undefined));
+    this.handle("useItem", (client, msg) => void this.survival.useItem(client, msg).catch(() => undefined));
+    this.handle("drink", (client) => this.survival.drink(client));
+    this.handle("cook", (client, msg) => void this.survival.cook(client, msg).catch(() => undefined));
 
     this.handle("ping", (client, msg) => {
       client.send("pong", { n: msg.n });
@@ -238,6 +259,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
     await this.inventory.join(client.sessionId);
+    await this.survival.join(client.sessionId);
     // The client sets up its combat handlers right after joining: tell it about its weapon then.
     this.clock.setTimeout(() => this.combat?.sendWeapon(client.sessionId), 1000);
     this.queues.set(client.sessionId, []);
@@ -274,6 +296,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.social.remove(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
+    const needs = this.survival.leave(client.sessionId);
+    if (account && needs) void getAccountStore().saveNeeds(account.id, needs).catch(() => undefined);
     this.combat?.removePlayer(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.queues.delete(client.sessionId);
@@ -286,6 +310,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     const now = Date.now();
     this.npcs?.update(1 / TICK_RATE);
     this.combat?.update(now, 1 / TICK_RATE);
+    this.survival.update(now);
     this.state.players.forEach((player, sessionId) => {
       const input = this.queues.get(sessionId)?.shift();
       if (!input) return;
@@ -295,7 +320,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         return;
       }
       const map = this.maps[player.map] ?? this.map;
-      const next = applyInput(player, input, map.grid);
+      // Hungry, parched or freezing: shorter steps (the owner's client predicts the same).
+      const speed = this.survival.speed(sessionId);
+      const next = applyInput(player, { x: input.x * speed, y: input.y * speed }, map.grid);
       player.x = next.x;
       player.y = next.y;
       player.ack = input.seq;
@@ -315,11 +342,13 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     }
   }
 
-  /** After falling: wake in your rented bed, or else in the inn's hall. */
+  /** After falling: wake at your camp (if its fire still burns), your rented bed, or the inn's hall. */
   private async wakeUp(sessionId: string) {
     const player = this.state.players.get(sessionId);
     const account = this.accountBySession.get(sessionId);
     if (!player) return;
+    const camp = account ? this.survival.campSpot(account.id) : null;
+    if (camp) return this.place(sessionId, player, camp.map, camp.x, camp.y, null);
     const bed = account ? await this.inn.wakePoint(account) : undefined;
     const spawns = this.map.points.filter((p) => p.type === "spawn");
     const spot = bed ?? spawns[Math.floor(Math.random() * spawns.length)];
@@ -338,6 +367,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     const target = this.maps[mapName];
     const spot = target?.points.find((p) => p.name === spotName);
     if (!target || !spot) return; // a broken door goes nowhere
+    this.place(sessionId, player, mapName, spot.x, spot.y, sound);
+  }
+
+  /** Put a player at (x, y) on a map (doors, waking up). */
+  private place(sessionId: string, player: PlayerState, mapName: string, x: number, y: number, sound: string | null) {
+    const spot = { x, y };
     player.map = mapName;
     player.x = spot.x;
     player.y = spot.y;
@@ -368,18 +403,28 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const d = Math.hypot(o.x - me.x, o.y - me.y);
       return view.has(o as never) ? d <= VIEW_RANGE_LEAVE * sight : d <= VIEW_RANGE * sight;
     };
-    const apply = (o: PlayerState | NpcState | MobState, visible: boolean) => {
+    const apply = (o: PlayerState | NpcState | MobState | CampState, visible: boolean) => {
       if (visible && !view.has(o)) view.add(o);
       else if (!visible && view.has(o)) view.remove(o);
     };
     this.state.players.forEach((p) => apply(p, p === me || sees(p)));
     this.state.npcs.forEach((n) => apply(n, sees(n)));
     this.state.mobs.forEach((m) => apply(m, sees(m) && (this.combat?.mobVisible(m) ?? true)));
+    this.state.camps.forEach((c) => apply(c, sees(c)));
   }
 
   /** The room is closing (server restart): save what changed. */
   override async onDispose() {
     await this.saveSkills();
+    await this.saveNeeds();
+  }
+
+  /** Save everyone's hunger, thirst and warmth. */
+  async saveNeeds() {
+    for (const [sid, n] of this.survival.all()) {
+      const account = this.accountBySession.get(sid);
+      if (account) await getAccountStore().saveNeeds(account.id, n).catch(() => undefined);
+    }
   }
 
   /** Save skill practice (and gear wear) for everyone whose skills changed since the last save. */

@@ -43,6 +43,7 @@ import { CombatView, type FighterView, type MobView } from "../combatView";
 import { CombatUi } from "../ui/combatUi";
 import { SkillsPanel } from "../ui/skillsPanel";
 import { InventoryPanel } from "../ui/inventoryPanel";
+import { SurvivalView } from "../survivalView";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -150,6 +151,7 @@ export class WorldScene extends Phaser.Scene {
   /** Fighting: mobs, danger markers, swings and hits (the server decides; we show). */
   private combat: CombatView | null = null;
   private combatUi: CombatUi | null = null;
+  private survival: SurvivalView | null = null;
 
   constructor() {
     super("world");
@@ -200,6 +202,7 @@ export class WorldScene extends Phaser.Scene {
     this.zone = undefined; // pick music for the new place
     this.path = [];
     this.combat?.clearMobs();
+    this.survival?.clear();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -391,7 +394,25 @@ export class WorldScene extends Phaser.Scene {
         });
         this.combatUi = combatUi;
         new SkillsPanel(uiRoot, room);
-        new InventoryPanel(uiRoot, room, { myPosition: () => this.predictor?.position ?? null, map: () => this.map });
+        const bag = new InventoryPanel(uiRoot, room, {
+          myPosition: () => this.predictor?.position ?? null,
+          map: () => this.map,
+          nearFire: () => {
+            const me = this.predictor?.position;
+            return !!me && !!this.survival?.fireNear(me);
+          },
+        });
+        this.survival = new SurvivalView(this, {
+          room,
+          map: () => this.map,
+          mapName: () => this.world?.name ?? "",
+          myPosition: () => this.predictor?.position ?? null,
+          avatar: (id) => this.avatars.get(id)?.view,
+          items: () => bag.contents,
+          vitals: () => combatUi.vitalsBox,
+          setExtraLights: (lights) => this.lighting?.setExtra(lights),
+          toast: (text) => combatUi.toast(text),
+        }, uiRoot);
         this.combat = new CombatView(this, {
           room,
           map: () => this.map,
@@ -510,6 +531,10 @@ export class WorldScene extends Phaser.Scene {
 
     this.syncNpcs(state, now);
     this.combat?.sync(state);
+    this.survival?.sync(state as never);
+    // Hungry, parched or freezing: you walk slower (the server says how much).
+    const mine = state.players.get(room.sessionId) as { speed?: number } | undefined;
+    if (this.predictor && mine?.speed) this.predictor.speed = mine.speed / 100;
     // Someone tipped the bard: everyone in the inn hears the requested song.
     if (state.bardSongSeq !== this.bardSongSeq) {
       const first = this.bardSongSeq === -1;
@@ -538,6 +563,7 @@ export class WorldScene extends Phaser.Scene {
     this.stepInput(room, deltaMs);
     this.draw(room, deltaMs);
     this.combat?.update(deltaMs);
+    this.survival?.update(deltaMs);
     this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
     this.updateZone();
     this.updateWorld(deltaMs);

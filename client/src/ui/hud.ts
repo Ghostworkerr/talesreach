@@ -2,6 +2,13 @@ import type { Room } from "@colyseus/sdk";
 import type { WorldTime, Wallet } from "@talesreach/shared";
 import { audio, type SfxName } from "../audio";
 
+/** Sounds the server asks for that are made from other effects. */
+const SOUND_ALIAS: Record<string, { name: SfxName; volume: number; detune: number }> = {
+  eat: { name: "cloth", volume: 0.5, detune: 900 },
+  drink: { name: "dodge", volume: 0.45, detune: -700 },
+  sizzle: { name: "hitStraw", volume: 0.4, detune: 1200 },
+};
+
 interface DialogMsg {
   speaker: string;
   point: string;
@@ -53,7 +60,12 @@ export class Hud {
       if (gained !== 0) this.coins.animate([{ transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 300, easing: "ease-out" });
     });
     room.onMessage("dialog", (d: DialogMsg) => this.showDialog(d));
-    room.onMessage("sound", (m: { name: string }) => audio.play(m.name as SfxName, { volume: 0.7 }));
+    room.onMessage("sound", (m: { name: string }) => {
+      // Everyday sounds made from the effects we have (pitched up or down).
+      const alias = SOUND_ALIAS[m.name];
+      if (alias) audio.play(alias.name, { volume: alias.volume, detune: alias.detune });
+      else audio.play(m.name as SfxName, { volume: 0.7 });
+    });
   }
 
   /** Weather icon and name shown next to the clock. */
