@@ -261,9 +261,9 @@
   font: 600 13px/1.2 system-ui, sans-serif; color: var(--ink); white-space: nowrap;
 }
 .hud-coins { display: inline-block; font-variant-numeric: tabular-nums; }
-.party-box { top: calc(58px + var(--safe-top)); }
+.party-box { top: calc(96px + var(--safe-top)); }
 .action-btn {
-  position: absolute; right: calc(10px + var(--safe-right)); bottom: calc(68px + var(--safe-bottom));
+  position: absolute; right: calc(10px + var(--safe-right)); bottom: calc(176px + var(--safe-bottom));
   min-height: 52px; font-size: 15px; padding: 0 16px; max-width: 46vw;
 }
 .dialog {
@@ -287,3 +287,86 @@
 .howto h3 { margin: 0 0 6px; font: 700 18px Georgia, serif; color: var(--wood); }
 .howto ul { margin: 0 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.5; }
 .howto .btn { width: 100%; }
+
+/* Combat (task 2.3): health/stamina, buttons for thumbs, knocked down, danger banner */
+.vitals {
+  position: absolute; top: calc(56px + var(--safe-top)); left: calc(12px + var(--safe-left));
+  display: grid; gap: 3px; width: 150px; pointer-events: none;
+}
+.vitals .bar { position: relative; height: 12px; background: rgba(27, 22, 17, 0.75); border: 2px solid #3b2a1a; border-radius: 6px; overflow: hidden; }
+.vitals .bar.st { height: 7px; width: 80%; }
+.vitals .fill { height: 100%; width: 100%; transition: width 220ms ease-out; }
+.vitals .hp .fill { background: linear-gradient(#e0705a, #a8392a); }
+.vitals .hp .fill.low { animation: low-hp 900ms ease-in-out infinite; }
+.vitals .st .fill { background: linear-gradient(#f0d070, #c8962e); transition-duration: 120ms; }
+.vitals .hp span {
+  position: absolute; inset: 0; font: 700 9px/12px system-ui, sans-serif; color: #fff; text-align: center;
+  text-shadow: 0 1px 1px #000; font-variant-numeric: tabular-nums;
+}
+.vitals[data-danger="lawless"] .hp { border-color: #7a1a12; }
+.vitals .statuses { display: flex; flex-wrap: wrap; gap: 3px; }
+.vitals .status {
+  font: 700 10px/1 system-ui, sans-serif; color: #fff; padding: 2px 5px; border-radius: 8px;
+  background: #5a4a7a; text-shadow: 0 1px 1px #000;
+}
+.vitals .status.bleeding { background: #8b2b1a; }
+.vitals .status.burning { background: #c8641e; }
+.vitals .status.chilled { background: #3f7fa8; }
+.vitals .status.stunned { background: #a88a1e; }
+.vitals .status.poisoned { background: #4f8a2e; }
+@keyframes low-hp { 50% { filter: brightness(1.5); } }
+
+.combat-pad { position: absolute; right: calc(68px + var(--safe-right)); bottom: calc(10px + var(--safe-bottom)); width: 170px; height: 160px; pointer-events: none; }
+.cbtn {
+  position: absolute; pointer-events: auto; border-radius: 50%; border: 3px solid #3b2a1a; cursor: pointer;
+  background: radial-gradient(circle at 40% 35%, #8a6542, #5a3b22); color: #fff; font-size: 24px; line-height: 1;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.2);
+  touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+}
+.cbtn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.cbtn.attack { right: 0; bottom: 0; width: 76px; height: 76px; font-size: 32px; background: radial-gradient(circle at 40% 35%, #b0503a, #7a2a1a); }
+.cbtn.dodge { right: 88px; bottom: 0; width: 56px; height: 56px; }
+.cbtn.guard { right: 8px; bottom: 88px; width: 56px; height: 56px; }
+.cbtn.guard.held { background: radial-gradient(circle at 40% 35%, #6a8aa8, #34506a); transform: scale(0.94); }
+@media (pointer: fine) {
+  .combat-pad { transform: scale(0.75); transform-origin: bottom right; opacity: 0.85; }
+}
+.revive-btn {
+  position: absolute; right: calc(10px + var(--safe-right)); bottom: calc(176px + var(--safe-bottom));
+  min-height: 52px; font-size: 15px; padding: 0 16px; overflow: hidden;
+}
+.revive-btn.busy::after {
+  content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: #9fe3c8;
+  transform-origin: left; animation: revive-fill var(--revive-ms, 3000ms) linear forwards;
+}
+@keyframes revive-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.hurt-flash {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(180, 20, 10, 0.75));
+}
+.downed {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: auto;
+  background: radial-gradient(ellipse at center, rgba(40, 0, 0, 0.25), rgba(20, 0, 0, 0.7)); animation: fade-in 400ms ease-out;
+}
+.downed.leaving { opacity: 0; transition: opacity 240ms ease-in; }
+.downed .panel { width: min(360px, calc(100vw - 32px)); text-align: center; border-width: 16px; }
+.downed h2 { margin: 0 0 4px; font: 700 18px Georgia, serif; color: #7a1a12; }
+.downed p { margin: 4px 0; font-size: 14px; }
+.downed .small { color: var(--ink-soft); font-size: 12px; }
+.downed .btn { margin-top: 8px; width: 100%; }
+.danger-banner {
+  position: absolute; left: 50%; top: calc(64px + var(--safe-top)); transform: translateX(-50%);
+  display: grid; gap: 2px; text-align: center; padding: 8px 18px; border-radius: 10px; pointer-events: none;
+  background: rgba(27, 22, 17, 0.85); color: var(--light); border: 2px solid #8a6542; animation: banner-in 320ms ease-out;
+  font-size: 13px; max-width: calc(100vw - 40px);
+}
+.danger-banner b { font: 700 17px Georgia, serif; }
+.danger-banner.lawless { border-color: #b0301e; }
+.danger-banner.lawless b { color: #ff9a8a; }
+.danger-banner.safe b { color: #bfe8a8; }
+.danger-banner.leaving { opacity: 0; transition: opacity 400ms ease-in; }
+@keyframes banner-in { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .vitals .hp .fill.low { animation: none; }
+  .danger-banner { animation: none; }
+}

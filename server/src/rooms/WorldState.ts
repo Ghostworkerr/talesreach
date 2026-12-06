@@ -20,6 +20,43 @@ export class PlayerState extends Schema {
   @type("float32") y = 0;
   /** Last input sequence number the server applied (lets the owner's client reconcile). */
   @type("uint32") ack = 0;
+  // ---- combat (task 2.3); all decided by the server ----
+  @type("uint8") hp = 100;
+  @type("uint8") maxHp = 100;
+  @type("uint8") stamina = 100;
+  /** What they're doing: "", attack1..3, dodge, guard, stunned, downed, reviving. */
+  @type("string") action = "";
+  /** Counts up with every new action so every client replays its animation. */
+  @type("uint16") actionSeq = 0;
+  /** Facing / aim, in hundredths (-100..100). */
+  @type("int8") faceX = 0;
+  @type("int8") faceY = 100;
+  /** Active status effects, e.g. "stun,weakened". */
+  @type("string") statuses = "";
+  /** When a downed player wakes at their bed (epoch ms), 0 when up. */
+  @type("float64") downedUntil = 0;
+}
+
+/** Something to fight (training dummies, the sparring scarecrow; monsters in task 2.6). */
+export class MobState extends Schema {
+  @type("string") kind = "";
+  @type("string") name = "";
+  @type("string") map = "";
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  @type("uint16") hp = 0;
+  @type("uint16") maxHp = 0;
+  @type("string") action = "";
+  @type("uint16") actionSeq = 0;
+  @type("int8") faceX = 0;
+  @type("int8") faceY = 100;
+  @type("string") statuses = "";
+  /** A strong attack winding up: "" or "circle"/"cone", its size, and when it lands (epoch ms). */
+  @type("string") telegraph = "";
+  @type("uint8") teleReach = 0;
+  @type("uint8") teleArc = 0;
+  @type("float64") teleStart = 0;
+  @type("float64") teleAt = 0;
 }
 
 /** An NPC as every client sees it (behaviour and schedules stay on the server). */
@@ -45,6 +82,7 @@ export class WorldState extends Schema {
    */
   @view() @type({ map: PlayerState }) players = new MapSchema<PlayerState>();
   @view() @type({ map: NpcState }) npcs = new MapSchema<NpcState>();
+  @view() @type({ map: MobState }) mobs = new MapSchema<MobState>();
   /** The bard's current song (index into BARD_SONGS) and a counter that changes on each request. */
   /** The region's weather (rolled by the server): now, before, and when it changed (epoch ms). */
   @type("string") weather = "clear";

@@ -11,3 +11,4 @@ export * from "./chat.js";
 export * from "./clock.js";
 export * from "./economy.js";
 export * from "./weather.js";
+export * from "./combat.js";

@@ -19,7 +19,7 @@ import {
   type ClientMessageType,
   type PendingInput,
 } from "@talesreach/shared";
-import { NpcState, PlayerState, WorldState } from "./WorldState.js";
+import { MobState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
 import { getAccountStore } from "../services.js";
@@ -28,6 +28,7 @@ import { storedAppearance } from "../http/accounts.js";
 import { Social } from "./social.js";
 import { Inn } from "./inn.js";
 import { Npcs } from "./npcRoom.js";
+import { Combat } from "./combat.js";
 
 /** How long a dropped player's character waits for them to reconnect. */
 const RECONNECT_SECONDS = 30;
@@ -84,6 +85,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   });
   /** Inn staff with daily routines and dialogue (created once the state exists). */
   private npcs: Npcs | null = null;
+  /** Fighting: attacks, dodges, guard/parry, statuses, downed/revive (created once the state exists). */
+  combat: Combat | null = null;
 
   override onCreate() {
     this.state = new WorldState();
@@ -98,6 +101,24 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       reject: (client, reason) => this.reject(client, reason),
       broadcast: (type, msg) => this.broadcast(type, msg),
     });
+
+    this.combat = new Combat({
+      state: this.state,
+      maps: this.maps,
+      account: (sid) => this.accountBySession.get(sid),
+      client: (sid) => this.clients.find((c) => c.sessionId === sid),
+      reject: (client, reason) => this.reject(client, reason),
+      weatherFire: (map) => (INDOOR_MAPS.includes(map) ? 1 : this.weather.effects.fire),
+      notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
+      wake: (sid) => this.wakeUp(sid),
+      sendWallet: (client) => this.inn.sendWallet(client),
+    });
+
+    this.handle("attack", (client, msg) => this.combat?.attack(client, msg));
+    this.handle("dodge", (client, msg) => this.combat?.dodge(client, msg));
+    this.handle("guard", (client, msg) => this.combat?.guard(client, msg));
+    this.handle("revive", (client, msg) => this.combat?.revive(client, msg));
+    this.handle("respawn", (client) => void this.combat?.respawn(client));
 
     this.handle("ping", (client, msg) => {
       client.send("pong", { n: msg.n });
@@ -174,6 +195,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     player.y = spot?.y ?? this.map.pixelHeight / 2;
     player.pid = await this.social.add(client, account, player.name);
     this.state.players.set(client.sessionId, player);
+    this.combat?.addPlayer(client.sessionId, player);
     this.queues.set(client.sessionId, []);
     this.lastSeq.set(client.sessionId, 0);
     this.state.playerCount = this.state.players.size;
@@ -206,6 +228,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.accountBySession.delete(client.sessionId);
     if (account && this.sessionsByAccount.get(account.id) === client.sessionId) this.sessionsByAccount.delete(account.id);
     this.social.remove(client.sessionId);
+    this.combat?.removePlayer(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.queues.delete(client.sessionId);
     this.lastSeq.delete(client.sessionId);
@@ -214,10 +237,17 @@ export class WorldRoom extends Room<{ state: WorldState }> {
 
   /** Advance the world one tick: apply at most one queued input per player; NPCs go about their day. */
   tick() {
+    const now = Date.now();
     this.npcs?.update(1 / TICK_RATE);
+    this.combat?.update(now, 1 / TICK_RATE);
     this.state.players.forEach((player, sessionId) => {
       const input = this.queues.get(sessionId)?.shift();
       if (!input) return;
+      // Downed, stunned, rolling or mid-swing: the step is used up but you don't walk.
+      if (this.combat && !this.combat.canMove(sessionId, now)) {
+        player.ack = input.seq;
+        return;
+      }
       const map = this.maps[player.map] ?? this.map;
       const next = applyInput(player, input, map.grid);
       player.x = next.x;
@@ -231,6 +261,25 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (this.tickCount % VIEW_EVERY_TICKS === 0) for (const client of this.clients) this.refreshView(client);
   }
 
+  /** Send an event to every client that can see (x, y) on that map. */
+  private notifyNear(map: string, x: number, y: number, type: string, msg: unknown) {
+    for (const c of this.clients) {
+      const p = this.state.players.get(c.sessionId);
+      if (p && p.map === map && Math.hypot(p.x - x, p.y - y) <= VIEW_RANGE_LEAVE) c.send(type, msg);
+    }
+  }
+
+  /** After falling: wake in your rented bed, or else in the inn's hall. */
+  private async wakeUp(sessionId: string) {
+    const player = this.state.players.get(sessionId);
+    const account = this.accountBySession.get(sessionId);
+    if (!player) return;
+    const bed = account ? await this.inn.wakePoint(account) : undefined;
+    const spawns = this.map.points.filter((p) => p.type === "spawn");
+    const spot = bed ?? spawns[Math.floor(Math.random() * spawns.length)];
+    if (spot) this.travel(sessionId, player, START_MAP, spot.name, null);
+  }
+
   /** Copy the weather into the shared state (everyone sees the same sky). */
   publishWeather() {
     this.state.weather = this.weather.kind;
@@ -239,7 +288,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   }
 
   /** Move a player to an arrival point on another map (through a door). */
-  private travel(sessionId: string, player: PlayerState, mapName: string, spotName: string) {
+  private travel(sessionId: string, player: PlayerState, mapName: string, spotName: string, sound: string | null = "doorOpen") {
     const target = this.maps[mapName];
     const spot = target?.points.find((p) => p.name === spotName);
     if (!target || !spot) return; // a broken door goes nowhere
@@ -247,10 +296,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     player.x = spot.x;
     player.y = spot.y;
     this.queues.set(sessionId, []); // inputs typed on the old map are dropped
+    this.combat?.onTravel(sessionId);
     const client = this.clients.find((c) => c.sessionId === sessionId);
     if (client) {
       client.send("travel", { map: mapName, x: spot.x, y: spot.y, ack: player.ack });
-      client.send("sound", { name: "doorOpen" });
+      if (sound) client.send("sound", { name: sound });
       // Same view object: the people left behind are removed from this client (a new view wouldn't).
       this.refreshView(client);
     }
@@ -272,12 +322,13 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const d = Math.hypot(o.x - me.x, o.y - me.y);
       return view.has(o as never) ? d <= VIEW_RANGE_LEAVE * sight : d <= VIEW_RANGE * sight;
     };
-    const apply = (o: PlayerState | NpcState, visible: boolean) => {
+    const apply = (o: PlayerState | NpcState | MobState, visible: boolean) => {
       if (visible && !view.has(o)) view.add(o);
       else if (!visible && view.has(o)) view.remove(o);
     };
     this.state.players.forEach((p) => apply(p, p === me || sees(p)));
     this.state.npcs.forEach((n) => apply(n, sees(n)));
+    this.state.mobs.forEach((m) => apply(m, sees(m)));
   }
 
   /** Register a handler that only ever sees messages that passed the shared Zod schema. */

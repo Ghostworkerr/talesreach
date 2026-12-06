@@ -167,7 +167,7 @@ const zone = (name, tx, ty, tw, th, props, type = "zone") =>
     id: nextId++, name, type, x: tx * 16, y: ty * 16, width: tw * 16, height: th * 16, rotation: 0, visible: true,
     properties: Object.entries(props).map(([k, v]) => ({ name: k, type: "string", value: v })),
   });
-zone("inn", X0, Y0, X1 - X0 + 1, YB - Y0 + 3, { mood: "tavern", ambience: "fire", surface: "wood" });
+zone("inn", X0, Y0, X1 - X0 + 1, YB - Y0 + 3, { mood: "tavern", ambience: "fire", surface: "wood", danger: "safe" });
 // The way out: stepping into the doorway takes you outside to the Crossroads region.
 for (const x of [19, 20]) put("ground", x, 19, rpg(T.woodFloor));
 zone("inn_exit", 19, 18, 2, 2, { to: "crossroads", spot: "inn_front" }, "door");

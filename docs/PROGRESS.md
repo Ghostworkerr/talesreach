@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.2** is finished, tested (124 tests) and on `main`.
-**Next task: 2.3 (combat core)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.3** is finished, tested (150 tests) and on `main`.
+**Next task: 2.4 (weapons)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -48,6 +48,23 @@ the owner asked for work to continue past gates.
   Client `client/src/weather.ts` draws rain+splashes, snow, fog layers + vignette, storm gloom,
   lightning (same flashes for everyone, from the server clock) + thunder; rain/wind ambience
   (muffled indoors); wet footsteps splash. Dev only: `/play/?weather=storm` (also rain/fog/snow/cloudy).
+- Combat (from 2.3): rules + numbers in `shared/src/combat.ts` (stamina, unarmed 3-hit combo, dodge
+  i-frames, guard + parry window, 8 damage types, 6 statuses with stacks, downed/revive, zone danger
+  `safe/dangerous/lawless` read from the map zone prop `danger`, coin loss on falling). Server
+  `server/src/rooms/combat.ts` (`Combat` class, called by WorldRoom: `attack/dodge/guard/revive/respawn`
+  messages, `update` each tick, `canMove` blocks walking mid-swing/roll/stun/downed). Mobs are
+  `MobState` in `state.mobs` (`@view`, same interest management) spawned from map points of type
+  `dummy`/`sparring` (training yard east of the inn, tiles ~66–74 × 63–71). Scarecrow telegraphs
+  attacks (`telegraph/teleStart/teleAt` fields). Events go to nearby clients: `swing/hit/dodged/parry/
+  downed/revived`. Coin loss runs in `store.deathLoss` (one transaction, economy log).
+  Client: `client/src/combatView.ts` (mobs drawn in code, red telegraph markers, swing arcs, rolls,
+  shields, damage numbers, straw/sparks, stun stars, lying down) + `client/src/ui/combatUi.ts` (HP/
+  stamina bars, status chips, ⚔️💨🛡️ buttons, keys J/Space/Shift/right mouse, knocked-down screen,
+  "Help X up", danger banner). `CharacterView` got `face/lunge/roll/setLying/hurt`. Weapons (2.4)
+  should add movesets next to `UNARMED_COMBO` and pick by equipped weapon.
+- Testing tip: when the app window isn't on screen the browser pane pauses the game loop; call
+  `game.loop.sleep()` and step frames yourself with `game.step(now, delta)` from a timer — never both
+  at once, or the doubled inputs trip the 30-messages-per-second kick (close code 4002).
 - Known small polish items: market stall art reads like little flags; the region has big empty
   grass areas (add more detail in a later polish pass); dirt inner-corner tiles look OK but were
   never checked closely.
@@ -98,7 +115,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | Phase 1 gate | waiting for owner | 10 friends, 30 min, phones + PCs |
 | 2.1 Open world in chunks + interiors | done | 128×128 region + inn interior, doors, chunk streaming, interest management |
 | 2.2 Weather | done | server-rolled weather, rain/fog/storm/snow visuals and sounds, fog shortens sight |
-| 2.3–2.12 | not started | next: 2.3 combat core |
+| 2.3 Combat core | done | stamina, combo, dodge, guard/parry, telegraphs, damage types, statuses, downed/revive, zone death rules, training yard |
+| 2.4–2.12 | not started | next: 2.4 weapons |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -130,3 +148,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-11-23: 2.1 started — region map (128×128: town, forest + grove, farms, marsh) and inn-interior map generators on branch `wip/task-2.1-region`. Homepage now wakes the sleeping server early. Handoff notes added at the top of this file.
 - 2026-11-23: 2.1 done — the Crossroads region (128×128 tiles: town with the inn, cottages and market; Whisperwood forest with the Ancient Grove; Brightfield Farms; Fenmarsh marsh edge; roads) streamed to phones in 32×32-tile chunks; the inn is now an interior behind its door (short fade). The server decides door travel; each player only receives people near them on the same map. Opening scene starts outside. 114 tests.
 - 2026-11-23: 2.2 done — server-owned weather for the region (clear, cloudy, rain, storm, fog; snow ready for mountains), rolled every 15–30 minutes with season odds and blended in over 20 s. Rain with splashes, drifting fog that closes in, storm gloom with lightning + delayed thunder (same flashes for everyone), rain and wind sounds (muffled indoors), splashing footsteps on wet ground, weather icon by the clock. Fog and storms really shorten sight: the server stops sending people beyond the shorter range. Thunder and wind sounds made in code (CC0). 124 tests.
+- 2026-12-06: 2.3 done — combat. Stamina bar (attacks, rolls and blocking spend it), a 3-punch combo (jab, cross, haymaker that stuns), roll with a moment of invulnerability, guard (hold) that softens frontal hits and a parry if you guard right before a hit lands. Enemies show red danger markers before they strike. 8 damage types and 6 status effects (bleed, burn, chill, stun, poison, weakened); fire is weaker in the rain. At 0 health you're knocked down for 30 s: a friend can help you up, or you wake at the inn (or your rented bed). Land is safe (town, farms: nothing lost), dangerous (wilds: drop 10% of carried coins) or lawless (Fenmarsh: players can fight, the winner takes 15%). Training yard east of the inn with 3 straw dummies and a sparring scarecrow. Phone buttons ⚔️💨🛡️, PC keys J/Space/Shift or click an enemy. Animations for everything: swings, lunges, rolls, shields, hit flashes, damage numbers, straw bursts, parry sparks, toppling dummies, stun stars, lying down. 150 tests (including abuse tests for every combat message).

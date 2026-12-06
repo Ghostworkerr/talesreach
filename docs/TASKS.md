@@ -46,7 +46,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 2.1 Chunk-streamed open world: town + forest + farmland + marsh edge; interiors as
       instances with short fade.
 - [x] 2.2 Weather system (server-owned) with rain/fog/storm visuals, sounds and gameplay effects.
-- [ ] 2.3 Combat core: stamina, attack combos, dodge, block/parry, telegraphs, damage types,
+- [x] 2.3 Combat core: stamina, attack combos, dodge, block/parry, telegraphs, damage types,
       status effects, downed/revive, death rules by zone. Abuse tests for every combat message.
 - [ ] 2.4 Weapons: sword+shield, bow, staff with skills unlocked by use.
 - [ ] 2.5 Skill system (use-based, cap, milestones, titles) for combat + survival skills.

@@ -1,0 +1,167 @@
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client, type Room } from "@colyseus/sdk";
+import { WORLD_ROOM, dangerAt, feetBlocked, parseTiledMap } from "@talesreach/shared";
+import { matchMaker, type Server } from "@colyseus/core";
+import { createGameServer } from "../server/src/app.js";
+import { openStore } from "../server/src/db/store.js";
+import type { WorldRoom } from "../server/src/rooms/WorldRoom.js";
+
+// Task 2.3 against the real server: every combat message is checked by its schema,
+// and cheating or spamming clients get nothing.
+const PORT = 2603;
+let server: Server;
+const crossroads = parseTiledMap(JSON.parse(readFileSync(new URL("../assets/maps/crossroads.tmj", import.meta.url), "utf8")));
+
+beforeAll(async () => {
+  const { store } = await openStore("");
+  server = createGameServer({ store, rateLimits: { general: 10_000, login: 10_000 } });
+  await server.listen(PORT, "127.0.0.1");
+});
+afterAll(async () => {
+  await server.gracefullyShutdown(false);
+});
+
+interface P {
+  room: Room;
+  rejected: string[];
+  hits: { id: string; amount: number; mob: boolean }[];
+}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function newPlayer(): Promise<P> {
+  const res = await fetch(`http://127.0.0.1:${PORT}/api/guest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dob: "1990-05-17" }),
+  });
+  const { token } = (await res.json()) as { token: string };
+  const room = await new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(WORLD_ROOM, { token });
+  const p: P = { room, rejected: [], hits: [] };
+  room.onMessage("rejected", (m: { reason: string }) => p.rejected.push(m.reason));
+  room.onMessage("hit", (m: P["hits"][number]) => p.hits.push(m));
+  for (const t of ["wallet", "sound", "notice", "dialog", "chat", "travel", "swing", "dodged", "parry", "downed", "revived"]) room.onMessage(t, () => undefined);
+  await wait(150);
+  return p;
+}
+
+const serverRoom = (p: P) => matchMaker.getLocalRoomById(p.room.roomId) as unknown as WorldRoom;
+const serverPlayer = (p: P) => serverRoom(p).state.players.get(p.room.sessionId)!;
+
+/** Put a player somewhere outdoors (tests only: the real game moves you through doors). */
+function placeOutside(p: P, x: number, y: number) {
+  const sp = serverPlayer(p);
+  sp.map = "crossroads";
+  sp.x = x;
+  sp.y = y;
+  serverRoom(p).combat?.onTravel(p.room.sessionId);
+}
+
+describe("combat messages (task 2.3)", () => {
+  it("abuse: malformed or cheating combat messages are refused and change nothing", async () => {
+    const p = await newPlayer();
+    const before = { hp: serverPlayer(p).hp, stamina: serverPlayer(p).stamina };
+    const bad: [string, unknown][] = [
+      ["attack", { aim: { x: 1, y: 0 }, damage: 999 }], // the client never names damage
+      ["attack", { aim: { x: 1, y: 0 }, target: "dummy_1" }], // nor a target
+      ["attack", { aim: { x: 50, y: 0 } }], // aim is a direction, not a position
+      ["attack", { aim: "left" }],
+      ["attack", {}],
+      ["dodge", { dir: { x: 1, y: 0 }, distance: 500 }],
+      ["dodge", { dir: { x: Number.NaN, y: 0 } }],
+      ["guard", { on: "yes" }],
+      ["guard", { on: true, perfect: true }],
+      ["revive", { pid: "../../etc" }],
+      ["revive", { pid: "abc", hp: 100 }],
+      ["respawn", { at: "castle" }],
+    ];
+    for (const [type, msg] of bad) p.room.send(type, msg);
+    await wait(300);
+    expect(p.rejected.filter((r) => r === "invalid payload").length).toBe(bad.length);
+    expect(serverPlayer(p).hp).toBe(before.hp);
+    expect(serverPlayer(p).stamina).toBe(before.stamina);
+    expect(serverPlayer(p).action).toBe("");
+    await p.room.leave();
+  });
+
+  it("abuse: a client cannot set its own health, stamina or kill anyone by message", async () => {
+    const p = await newPlayer();
+    for (const type of ["damage", "setHp", "kill", "heal", "down"]) p.room.send(type, { amount: 100 });
+    await wait(250);
+    expect(p.rejected.filter((r) => r.startsWith("unknown message type")).length).toBe(5);
+    expect(serverPlayer(p).hp).toBe(100);
+    await p.room.leave();
+  });
+
+  it("abuse: spamming attack is refused while you're mid-swing (no faster hits, no free stamina)", async () => {
+    const p = await newPlayer();
+    for (let i = 0; i < 15; i++) p.room.send("attack", { aim: { x: 1, y: 0 } });
+    await wait(300);
+    expect(p.rejected.filter((r) => r === "busy").length).toBeGreaterThanOrEqual(13);
+    // One swing's worth of stamina at most (the first jab).
+    expect(serverPlayer(p).stamina).toBeGreaterThanOrEqual(85);
+    await p.room.leave();
+  });
+
+  it("abuse: respawning or reviving when nobody is down is refused", async () => {
+    const p = await newPlayer();
+    const q = await newPlayer();
+    p.room.send("respawn", {});
+    p.room.send("revive", { pid: "0123456789ab" }); // no such player
+    p.room.send("revive", { pid: serverPlayer(q).pid }); // exists, but isn't down
+    await wait(300);
+    expect(p.rejected).toEqual(expect.arrayContaining(["not downed", "no one to revive"]));
+    expect(p.rejected.filter((r) => r === "not downed").length).toBe(2);
+    expect(serverPlayer(p).map).toBe("inn");
+    await p.room.leave();
+    await q.room.leave();
+  });
+
+  it("you can punch the training dummy outside, and you see its health drop", async () => {
+    const p = await newPlayer();
+    const dummy = serverRoom(p).state.mobs.get("dummy_1")!;
+    expect(dummy).toBeTruthy();
+    placeOutside(p, dummy.x - 14, dummy.y);
+    await wait(500); // the interest-management view picks the dummy up
+    const mobs = (p.room.state as { mobs: { get(id: string): { hp: number } | undefined } }).mobs;
+    expect(mobs.get("dummy_1")).toBeTruthy();
+    const hpBefore = dummy.hp;
+    p.room.send("attack", { aim: { x: 1, y: 0 } });
+    await wait(500);
+    expect(dummy.hp).toBeLessThan(hpBefore);
+    expect(mobs.get("dummy_1")!.hp).toBe(dummy.hp);
+    expect(p.hits.some((h) => h.id === "dummy_1" && h.mob && h.amount > 0)).toBe(true);
+    await p.room.leave();
+  });
+
+  it("abuse: players can't hurt each other on safe or ordinary ground, however they aim", async () => {
+    const a = await newPlayer();
+    const b = await newPlayer();
+    // Find an open spot in a safe zone (the farms/town) of the region.
+    const safe = crossroads.zones.find((z) => z.props.danger === "safe")!;
+    let spot = { x: 0, y: 0 };
+    for (let ty = Math.floor(safe.y / 16); ty < (safe.y + safe.height) / 16 && !spot.x; ty++) {
+      for (let tx = Math.floor(safe.x / 16); tx < (safe.x + safe.width) / 16 - 2; tx++) {
+        const open = [0, 1].every((d) => !feetBlocked(crossroads.grid, (tx + d) * 16 + 8, ty * 16 + 8));
+        const x = tx * 16 + 8;
+        const y = ty * 16 + 8;
+        if (open && dangerAt(crossroads, x, y) === "safe" && dangerAt(crossroads, x + 16, y) === "safe") {
+          spot = { x, y };
+          break;
+        }
+      }
+    }
+    expect(spot.x).toBeGreaterThan(0);
+    placeOutside(a, spot.x, spot.y);
+    placeOutside(b, spot.x + 12, spot.y);
+    await wait(300);
+    for (let i = 0; i < 3; i++) {
+      a.room.send("attack", { aim: { x: 1, y: 0 } });
+      await wait(450);
+    }
+    expect(serverPlayer(b).hp).toBe(100);
+    expect(a.hits.filter((h) => h.id === b.room.sessionId)).toHaveLength(0);
+    await a.room.leave();
+    await b.room.leave();
+  }, 20_000);
+});

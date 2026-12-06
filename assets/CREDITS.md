@@ -29,19 +29,20 @@ the in-game Credits screen.
 | Fireplace Sound loop | PagDev | https://opengameart.org/content/fireplace-sound-loop | CC0 1.0 | `audio/ambience/fire.mp3` |
 | Wind loop (made in code from filtered noise) | Talesreach | this repository | CC0 1.0 | `audio/ambience/wind.mp3` |
 
-## Weather sounds made for Talesreach (CC0)
+## Sounds made for Talesreach (CC0)
 Synthesised from filtered noise with ffmpeg (no outside recordings), released as CC0.
 | Sound | File |
 |---|---|
 | Thunder (close crack + rumble) | `audio/sfx/thunder.mp3` |
 | Thunder (distant rumble) | `audio/sfx/thunder-far.mp3` |
+| Fist swing whoosh | `audio/sfx/swing.mp3` |
 
 ## Sound effects (all CC0, Kenney)
 | Pack | Author | Source | Licence | Files |
 |---|---|---|---|---|
 | Interface Sounds | Kenney | https://kenney.nl/assets/interface-sounds | CC0 1.0 | `audio/sfx/ui-*.mp3` |
-| RPG Audio | Kenney | https://kenney.nl/assets/rpg-audio | CC0 1.0 | `audio/sfx/coins*.mp3`, `door-*.mp3`, `cloth.mp3`, `page.mp3` |
-| Impact Sounds | Kenney | https://kenney.nl/assets/impact-sounds | CC0 1.0 | `audio/sfx/step-grass-*.mp3`, `step-wood-*.mp3` |
+| RPG Audio | Kenney | https://kenney.nl/assets/rpg-audio | CC0 1.0 | `audio/sfx/coins*.mp3`, `door-*.mp3`, `cloth.mp3`, `page.mp3`, `dodge.mp3` (cloth2) |
+| Impact Sounds | Kenney | https://kenney.nl/assets/impact-sounds | CC0 1.0 | `audio/sfx/step-grass-*.mp3`, `step-wood-*.mp3`, combat: `hit.mp3` (impactPunch_medium), `hit-heavy.mp3`, `hit-straw.mp3` (impactSoft_medium), `downed.mp3` (impactSoft_heavy), `block.mp3` (impactMetal_light), `parry.mp3` (impactMetal_heavy), `thud.mp3` (impactWood_medium) |
 | Music Jingles | Kenney | https://kenney.nl/assets/music-jingles | CC0 1.0 | `audio/sfx/jingle-*.mp3` |
 
 Each pack's original licence file is kept next to its files (`License.txt` /

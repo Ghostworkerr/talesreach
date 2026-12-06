@@ -39,6 +39,8 @@ import { dollKey, dollTexture } from "../doll";
 import type { UIScene } from "./UIScene";
 import { CharacterView, snap } from "../character";
 import { audio, type AmbienceLayer, type Mood, type Surface } from "../audio";
+import { CombatView, type FighterView, type MobView } from "../combatView";
+import { CombatUi } from "../ui/combatUi";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -57,9 +59,10 @@ interface WorldView {
   weatherPrev: string;
   weatherSince: number;
   npcs: { forEach(cb: (n: NpcView, id: string) => void): void };
+  mobs?: { forEach(cb: (m: MobView, id: string) => void): void };
   players: {
-    forEach(cb: (p: PlayerView, id: string) => void): void;
-    get(id: string): PlayerView | undefined;
+    forEach(cb: (p: PlayerView & FighterView, id: string) => void): void;
+    get(id: string): (PlayerView & FighterView) | undefined;
   };
 }
 
@@ -139,6 +142,9 @@ export class WorldScene extends Phaser.Scene {
   /** NPCs (inn staff) as the server reports them. */
   private readonly npcs = new Map<string, NpcAvatar>();
   private bardSongSeq = -1;
+  /** Fighting: mobs, danger markers, swings and hits (the server decides; we show). */
+  private combat: CombatView | null = null;
+  private combatUi: CombatUi | null = null;
 
   constructor() {
     super("world");
@@ -188,6 +194,7 @@ export class WorldScene extends Phaser.Scene {
     else this.lighting = new Lighting(this, next.lights, DEPTH.lighting);
     this.zone = undefined; // pick music for the new place
     this.path = [];
+    this.combat?.clearMobs();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -220,6 +227,7 @@ export class WorldScene extends Phaser.Scene {
     ui.moveInput.onTap((sx, sy) => {
       const p = this.cameras.main.getWorldPoint(sx, sy);
       // Tapped another player: open their menu instead of walking there.
+      if (this.combat?.tapAttack(p)) return;
       const other = this.playerAt(p.x, p.y);
       if (other && this.social) this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR);
       else this.walkTo(p);
@@ -366,6 +374,26 @@ export class WorldScene extends Phaser.Scene {
       }
       room.onStateChange(() => this.onServerUpdate(room));
       if (uiRoot) this.hud = new Hud(uiRoot, room);
+      if (uiRoot) {
+        const ui = this.scene.get("ui") as UIScene;
+        const combatUi = new CombatUi(uiRoot, {
+          attack: () => this.combat?.attack(),
+          dodge: () => this.combat?.dodge(),
+          guard: (on) => this.combat?.guard(on),
+          revive: () => this.combat?.revive(),
+          respawn: () => this.combat?.respawn(),
+        });
+        this.combatUi = combatUi;
+        this.combat = new CombatView(this, {
+          room,
+          map: () => this.map,
+          mapName: () => this.world?.name ?? "",
+          myPosition: () => this.predictor?.position ?? null,
+          moveDirection: () => ui.moveInput?.direction() ?? { x: 0, y: 0 },
+          avatar: (id) => this.avatars.get(id)?.view,
+          serverNow: () => Date.now() + this.serverOffset,
+        }, combatUi);
+      }
       // Phone locked or signal lost: the game reconnects by itself (the server keeps your place).
       room.onDrop(() => say("Connection lost — reconnecting…"));
       room.onReconnect(() => say("Reconnected!", 3000));
@@ -469,6 +497,7 @@ export class WorldScene extends Phaser.Scene {
     });
 
     this.syncNpcs(state, now);
+    this.combat?.sync(state);
     // Someone tipped the bard: everyone in the inn hears the requested song.
     if (state.bardSongSeq !== this.bardSongSeq) {
       const first = this.bardSongSeq === -1;
@@ -496,6 +525,8 @@ export class WorldScene extends Phaser.Scene {
     if (this.travelling) return;
     this.stepInput(room, deltaMs);
     this.draw(room, deltaMs);
+    this.combat?.update(deltaMs);
+    this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
     this.updateZone();
     this.updateWorld(deltaMs);
     // Last: keep names from covering each other, then put speech bubbles above the names.
@@ -546,7 +577,8 @@ export class WorldScene extends Phaser.Scene {
   private stepInput(room: Room, deltaMs: number) {
     const predictor = this.predictor;
     if (!predictor) return;
-    const dir = this.wantedDirection(deltaMs);
+    // Mid-swing, rolling, stunned or knocked down: no walking (the server wouldn't move you anyway).
+    const dir = this.combat?.locked() ? { x: 0, y: 0 } : this.wantedDirection(deltaMs);
     if (dir.x === 0 && dir.y === 0) {
       // Let go: finish a step that was mostly done, so you don't slide back.
       const wasMoving = this.stepDir.x !== 0 || this.stepDir.y !== 0;
@@ -782,6 +814,7 @@ function showHowToPlay(root: HTMLElement) {
     <ul>
       <li>${touch ? "<b>Walk:</b> drag your thumb on the left side, or tap where you want to go." : "<b>Walk:</b> WASD or arrow keys, or click where you want to go."}</li>
       <li><b>Talk:</b> walk up to someone and press the button that appears${touch ? "" : " (or E)"}.</li>
+      <li>${touch ? "<b>Fight:</b> ⚔️ attacks the nearest foe, 💨 rolls away, hold 🛡️ to guard. Guard just before a hit lands to parry!" : "<b>Fight:</b> J or click a foe to attack, Space to roll, hold Shift or the right mouse button to guard. Guard just before a hit lands to parry!"}</li>
       <li><b>Chat:</b> 💬 ${touch ? "button" : "button or Enter"}. Tap a player to invite, mute, block or report.</li>
       <li><b>Rest:</b> rent a room from Marta the innkeeper to wake up in your own bed.</li>
     </ul>

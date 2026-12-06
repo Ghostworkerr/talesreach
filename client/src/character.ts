@@ -94,6 +94,12 @@ export class CharacterView {
   private lastHalf = 0;
   /** True when moving mostly left/right (feet scissor); false when moving up/down (feet lift in place). */
   private sideways = true;
+  /** Extra offset from actions (lunges, knockback); tweened back to zero. */
+  private readonly actionOffset = { x: 0, y: 0 };
+  /** Lying on the ground (downed). */
+  private lying = false;
+  /** A roll or lunge sets the facing for a moment, whatever the movement says. */
+  private faceLockUntil = 0;
 
   /**
    * @param texture a 16x16 character image (see doll.ts), or a sheet key + frame.
@@ -138,7 +144,7 @@ export class CharacterView {
     this.lastX = x;
     this.lastY = y;
 
-    if (Math.abs(dx) > 0.01) this.flipper.setScale(dx < 0 ? -1 : 1, 1);
+    if (Math.abs(dx) > 0.01 && performance.now() > this.faceLockUntil && !this.lying) this.flipper.setScale(dx < 0 ? -1 : 1, 1);
 
     if (dist > 0.01) {
       this.stillFor = 0;
@@ -148,7 +154,9 @@ export class CharacterView {
       this.stillFor += dtMs;
     }
 
-    if (this.stillFor < STOP_AFTER_MS) {
+    if (this.lying) {
+      this.applyPose(idlePose(false));
+    } else if (this.stillFor < STOP_AFTER_MS) {
       const half = this.phase < 0.5 ? 0 : 1;
       // A foot just came down: kick up a little dust under it.
       if (half !== this.lastHalf) {
@@ -165,7 +173,61 @@ export class CharacterView {
       this.applyPose(idlePose(this.idleClock < BREATH_DIP_MS));
     }
 
-    this.root.setPosition(snap(x), snap(y)).setDepth(y);
+    this.root.setPosition(snap(x + this.actionOffset.x), snap(y + this.actionOffset.y)).setDepth(y);
+  }
+
+  /** Turn to face left or right for a moment (attacks face the target, not the walking direction). */
+  face(dx: number, holdMs = 350) {
+    if (Math.abs(dx) < 0.05 || this.lying) return;
+    this.flipper.setScale(dx < 0 ? -1 : 1, 1);
+    this.faceLockUntil = performance.now() + holdMs;
+  }
+
+  /** A quick step into a swing (or a shove back from a hit), then back. */
+  lunge(dx: number, dy: number, ms = 90) {
+    this.scene.tweens.killTweensOf(this.actionOffset);
+    this.scene.tweens.add({ targets: this.actionOffset, x: dx, y: dy, duration: ms, ease: "Quad.easeOut", yoyo: true, hold: 30 });
+  }
+
+  /** A forward roll (dodge): one full turn of the body. */
+  roll(dx: number, ms: number) {
+    this.face(dx, ms);
+    const dir = dx < 0 ? -1 : 1;
+    this.scene.tweens.killTweensOf(this.flipper);
+    this.flipper.setAngle(0);
+    this.scene.tweens.add({ targets: this.flipper, angle: 360 * dir, duration: ms, ease: "Sine.easeInOut", onComplete: () => this.flipper.setAngle(0) });
+  }
+
+  /** Fall over (downed) or get back up. */
+  setLying(on: boolean) {
+    if (on === this.lying) return;
+    this.lying = on;
+    this.scene.tweens.killTweensOf(this.flipper);
+    this.scene.tweens.add({
+      targets: this.flipper,
+      angle: on ? 90 * this.flipper.scaleX : 0,
+      y: on ? 4 : 0,
+      duration: on ? 380 : 300,
+      ease: on ? "Bounce.easeOut" : "Back.easeOut",
+    });
+    this.shadow.setScale(on ? 1.5 : 1, 1);
+  }
+
+  /** Flash red and shake when hurt; `fromX/fromY` knocks you back a little. */
+  hurt(fromX?: number, fromY?: number) {
+    for (const p of Object.values(this.pieces)) p.setTint(0xff7a6a);
+    this.scene.time.delayedCall(120, () => {
+      for (const p of Object.values(this.pieces)) p.clearTint();
+    });
+    if (fromX !== undefined && fromY !== undefined) {
+      const d = Math.hypot(this.lastX - fromX, this.lastY - fromY) || 1;
+      this.lunge(((this.lastX - fromX) / d) * 3, ((this.lastY - fromY) / d) * 3, 70);
+    }
+  }
+
+  /** Where the character is drawn (feet), for effects. */
+  get feet(): { x: number; y: number } {
+    return { x: this.root.x, y: this.root.y };
   }
 
   private applyPose(pose: Pose) {

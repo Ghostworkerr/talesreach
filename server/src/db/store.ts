@@ -59,6 +59,11 @@ export interface AccountStore {
   economyLog(accountId: string): Promise<EconomyEntry[]>;
   /** Pay coins for something (a song, a drink...). Never goes below zero. */
   spend(accountId: string, amount: number, reason: string): Promise<CoinResult>;
+  /**
+   * Falling in a dangerous place: lose `share` (0..1) of carried coins (never the chest).
+   * If `killerId` is given (lawless PvP) they receive it. Returns the amount lost.
+   */
+  deathLoss(victimId: string, share: number, killerId: string | null): Promise<number>;
 }
 
 const toWallet = (a: Account): Wallet => ({
@@ -147,6 +152,31 @@ export class SqlAccountStore implements AccountStore {
       await tx.update(accounts).set({ coins }).where(eq(accounts.id, accountId));
       await tx.insert(economyLog).values({ accountId, coinsDelta: -amount, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason });
       return "ok";
+    });
+  }
+
+  async deathLoss(victimId: string, share: number, killerId: string | null): Promise<number> {
+    if (!(share > 0) || share > 1 || killerId === victimId) return 0;
+    return this.db.transaction(async (tx) => {
+      // Lock both rows in a fixed order (no deadlocks when two players fall at once).
+      const ids = killerId ? [victimId, killerId].sort() : [victimId];
+      const rows = new Map<string, typeof accounts.$inferSelect>();
+      for (const id of ids) {
+        const [row] = await tx.select().from(accounts).where(eq(accounts.id, id)).for("update");
+        if (row) rows.set(id, row);
+      }
+      const victim = rows.get(victimId);
+      if (!victim) return 0;
+      const lost = Math.floor(victim.coins * share);
+      if (lost <= 0) return 0;
+      await tx.update(accounts).set({ coins: victim.coins - lost }).where(eq(accounts.id, victimId));
+      await tx.insert(economyLog).values({ accountId: victimId, coinsDelta: -lost, chestDelta: 0, coinsAfter: victim.coins - lost, chestAfter: victim.chestCoins, reason: killerId ? "death_robbed" : "death_loss" });
+      const killer = killerId ? rows.get(killerId) : undefined;
+      if (killer) {
+        await tx.update(accounts).set({ coins: killer.coins + lost }).where(eq(accounts.id, killer.id));
+        await tx.insert(economyLog).values({ accountId: killer.id, coinsDelta: lost, chestDelta: 0, coinsAfter: killer.coins + lost, chestAfter: killer.chestCoins, reason: "pvp_loot" });
+      }
+      return lost;
     });
   }
 
@@ -317,6 +347,22 @@ export class MemoryAccountStore implements AccountStore {
     a.coins -= amount;
     this.addLog(a, -amount, 0, reason);
     return "ok";
+  }
+
+  async deathLoss(victimId: string, share: number, killerId: string | null) {
+    if (!(share > 0) || share > 1 || killerId === victimId) return 0;
+    const victim = this.accounts.get(victimId);
+    if (!victim) return 0;
+    const lost = Math.floor(victim.coins * share);
+    if (lost <= 0) return 0;
+    victim.coins -= lost;
+    const killer = killerId ? this.accounts.get(killerId) : undefined;
+    this.addLog(victim, -lost, 0, killer ? "death_robbed" : "death_loss");
+    if (killer) {
+      killer.coins += lost;
+      this.addLog(killer, lost, 0, "pvp_loot");
+    }
+    return lost;
   }
 
   async economyLog(accountId: string) {

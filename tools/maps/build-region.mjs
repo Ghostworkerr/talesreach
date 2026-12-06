@@ -178,22 +178,34 @@ for (let i = 0; i < 40; i++) {
   }
 }
 
+// Keep the training yard clear of bushes and trees.
+for (let y = 63; y <= 71; y++) {
+  for (let x = 66; x <= 74; x++) {
+    if (m.get("walls", x, y)) continue;
+    for (const layer of ["decor", "furniture", "above"]) m.put(layer, x, y, 0);
+    m.clear(x, y);
+  }
+}
+
 // ---- objects ----
 // The inn door: step into it to go inside.
 m.zone("inn_door", "door", inn.x, inn.y, 2, 1, { to: "inn", spot: "inn_entry" });
 // Where you appear when you walk out of the inn.
 m.point("inn_front", "arrival", inn.x, inn.y + 2);
 // Areas: music, ambience and footsteps.
-m.zone("grove", "zone", GROVE.x - GROVE.r, GROVE.y - GROVE.r, GROVE.r * 2 + 1, GROVE.r * 2 + 1, { mood: "forest", ambience: "forest", surface: "grass", name: "Ancient Grove" });
-m.zone("forest", "zone", 0, 0, W, 40, { mood: "forest", ambience: "forest", surface: "grass", name: "Whisperwood" });
-m.zone("marsh", "zone", 0, 83, 44, H - 83, { mood: "night", ambience: "forest", surface: "grass", name: "Fenmarsh Edge" });
-m.zone("farms", "zone", 86, 46, W - 86, 50, { mood: "day", ambience: "forest", surface: "grass", name: "Brightfield Farms" });
-m.zone("town", "zone", TOWN.x0, TOWN.y0, TOWN.x1 - TOWN.x0 + 1, TOWN.y1 - TOWN.y0 + 1, { mood: "day", ambience: "forest", surface: "grass", name: "Crossroads" });
-m.zone("wilds", "zone", 0, 0, W, H, { mood: "day", ambience: "forest", surface: "grass", name: "The Crossroads" });
+m.zone("grove", "zone", GROVE.x - GROVE.r, GROVE.y - GROVE.r, GROVE.r * 2 + 1, GROVE.r * 2 + 1, { mood: "forest", ambience: "forest", surface: "grass", name: "Ancient Grove", danger: "dangerous" });
+m.zone("forest", "zone", 0, 0, W, 40, { mood: "forest", ambience: "forest", surface: "grass", name: "Whisperwood", danger: "dangerous" });
+m.zone("marsh", "zone", 0, 83, 44, H - 83, { mood: "night", ambience: "forest", surface: "grass", name: "Fenmarsh Edge", danger: "lawless" });
+m.zone("farms", "zone", 86, 46, W - 86, 50, { mood: "day", ambience: "forest", surface: "grass", name: "Brightfield Farms", danger: "safe" });
+m.zone("town", "zone", TOWN.x0, TOWN.y0, TOWN.x1 - TOWN.x0 + 1, TOWN.y1 - TOWN.y0 + 1, { mood: "day", ambience: "forest", surface: "grass", name: "Crossroads", danger: "safe" });
+m.zone("wilds", "zone", 0, 0, W, H, { mood: "day", ambience: "forest", surface: "grass", name: "The Crossroads", danger: "dangerous" });
 // Named places for later tasks (monster spawns, farm plots, quests).
 m.point("grove_heart", "place", GROVE.x, GROVE.y);
 m.point("well_square", "place", 64, 80);
 m.point("farm_gate", "place", 94, 73);
+// The training yard (task 2.3): straw dummies to practise on and a sparring scarecrow that swings back.
+for (const [i, x] of [[1, 68], [2, 70], [3, 72]]) m.point(`dummy_${i}`, "dummy", x, 66);
+m.point("sparring_1", "sparring", 70, 69);
 
 writeMap(m, OUT, "The Crossroads");
 console.log(`wrote ${OUT} (${W}x${H}, ${m.objects.length} objects)`);

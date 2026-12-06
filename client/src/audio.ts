@@ -46,6 +46,15 @@ export const SFX = {
   page: "audio/sfx/page.mp3",
   jingleQuest: "audio/sfx/jingle-quest.mp3",
   jingleWelcome: "audio/sfx/jingle-welcome.mp3",
+  swing: "audio/sfx/swing.mp3",
+  hit: "audio/sfx/hit.mp3",
+  hitHeavy: "audio/sfx/hit-heavy.mp3",
+  hitStraw: "audio/sfx/hit-straw.mp3",
+  downed: "audio/sfx/downed.mp3",
+  block: "audio/sfx/block.mp3",
+  parry: "audio/sfx/parry.mp3",
+  thud: "audio/sfx/thud.mp3",
+  dodge: "audio/sfx/dodge.mp3",
   ...Object.fromEntries(
     [0, 1, 2, 3, 4].flatMap((i) => [
       [`stepGrass${i}`, `audio/sfx/step-grass-${i}.mp3`],

@@ -77,6 +77,8 @@ export class MoveInput {
   }
 
   private onDown(p: Phaser.Input.Pointer) {
+    // Right/middle mouse buttons are for combat (guard), never "walk there".
+    if (!p.wasTouch && p.button !== 0) return;
     this.presses.set(p.id, { x: p.x, y: p.y, t: performance.now() });
     // Mice never get a joystick (clicks are tap-to-move); thumbs on the left half do.
     if (!p.wasTouch || this.pointerId !== null || p.x > this.scene.scale.width / 2) return;
