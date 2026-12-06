@@ -26,6 +26,13 @@ import {
   FACTIONS,
   type FactionId,
   type JobId,
+  GUILD_BANNER_COLOURS,
+  GUILD_CHEST_RANGE,
+  GUILD_HALL_MAP,
+  GUILD_UPGRADES,
+  GUILD_UPGRADE_IDS,
+  STATION_RANGE,
+  hallStations,
 } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
@@ -158,6 +165,8 @@ const WORKSHOP_LABELS: Record<string, string> = {
   alchemy: "⚗️ Alchemy table",
   brewery: "🍺 Brewing barrel",
 };
+/** What a built guild hall station looks like (task 3.6d). */
+const STATION_ICONS: Record<string, string> = { anvil: "⚒️", workbench: "🪚", loom: "🧵", alchemy: "⚗️", brewery: "🍺" };
 const STEP_MS = MOVE_STEP_SECONDS * 1000;
 const STEP_PX = PLAYER_SPEED * MOVE_STEP_SECONDS;
 /** After a hiccup, catch up at most this many steps in one frame (keeps us under the server's rate limit). */
@@ -184,6 +193,9 @@ export class WorldScene extends Phaser.Scene {
   private homeUi: HomeUi | null = null;
   private waystonePanel: WaystonePanel | null = null;
   private waystoneArt: Phaser.GameObjects.GameObject[] = [];
+  /** The guild hall I'm in (task 3.6d): its tag, banner colour and upgrades, and what's drawn for it. */
+  private hallLook: { tag: string; banner: number; upgrades: string[] } | null = null;
+  private hallArt: Phaser.GameObjects.GameObject[] = [];
   /** Tapped a waystone that's a walk away: open it once we arrive. */
   private pendingStone: { id: string; x: number; y: number } | null = null;
   /** Who owns which cottage on the ward street (task 3.6b), and the labels drawn for them. */
@@ -297,6 +309,7 @@ export class WorldScene extends Phaser.Scene {
     this.furnitureView?.clear();
     this.drawHouseLabels();
     this.drawWaystones();
+    this.drawGuildHall();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -347,6 +360,7 @@ export class WorldScene extends Phaser.Scene {
       }
       else if (this.dishes?.tapAt(p)) return;
       else if (this.tapWaystone(p)) return;
+      else if (this.tapGuildHall(p)) return;
       else if (!this.trySit(p)) {
         this.pendingSit = null;
         this.walkTo(p);
@@ -642,7 +656,19 @@ export class WorldScene extends Phaser.Scene {
           toast: (text) => combatUi.toast(text),
           coins: () => this.hud?.wallet.coins ?? 0,
           isMe: (pid) => this.room?.state.players?.get(this.room.sessionId)?.pid === pid,
+          bag: () => bag.contents,
         });
+        room.onMessage("guildHallHere", (m: { tag: string; banner: number; upgrades: string[] }) => {
+          const fresh = !this.hallLook;
+          const banner = this.hallLook && this.hallLook.banner !== m.banner;
+          this.hallLook = m;
+          this.drawGuildHall(fresh || banner ? "banner" : undefined);
+        });
+        room.onMessage("hallUpgraded", (m: { id: string }) => {
+          if (this.hallLook && !this.hallLook.upgrades.includes(m.id)) this.hallLook.upgrades.push(m.id);
+          this.drawGuildHall(m.id);
+        });
+        room.onMessage("hallChest", (m: { id: string }) => this.avatars.get(m.id)?.view.bob(1, -2, 120));
         room.onMessage("guildCheer", (m: { id: string }) => this.guildCheer(m.id));
         // Houses (task 3.6b).
         this.housePanel = new HousePanel(uiRoot, room, {
@@ -1292,6 +1318,107 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * The guild hall (task 3.6d): the guild's banner (its colour and tag) over the hearth, the shared
+   * chest, and each workshop the guild has built — or a dusty outline where one could go. Outside, two
+   * pennants mark the Guild Hall door. `pop` makes the newly built thing (or the banner) arrive with a flourish.
+   */
+  private drawGuildHall(pop?: string) {
+    for (const o of this.hallArt) o.destroy();
+    this.hallArt = [];
+    const name = this.world?.name;
+    if (!this.map || (name !== GUILD_HALL_MAP && name !== "ward")) return;
+    const look = this.hallLook;
+    const colour = Phaser.Display.Color.HexStringToColor(GUILD_BANNER_COLOURS[look?.banner ?? 0] ?? "#b33a3a").color;
+    const t = this.time.now / 1000;
+    for (const pt of this.map.points) {
+      if (pt.type === "guild_flag") {
+        // A pennant on a pole that flutters in the wind.
+        const g = this.add.graphics().setDepth(pt.y + 4);
+        g.fillStyle(0x5a3b22, 1).fillRect(pt.x - 0.5, pt.y - 26, 1.5, 28);
+        g.fillStyle(0xc9a227, 1).fillCircle(pt.x + 0.25, pt.y - 27, 1.4);
+        const flag = this.add.triangle(pt.x + 1, pt.y - 24, 0, 0, 0, 8, 12, 4, 0xb33a3a).setOrigin(0, 0).setDepth(pt.y + 4);
+        this.tweens.add({ targets: flag, scaleX: { from: 1, to: 0.78 }, duration: 700 + (pt.x % 5) * 60, yoyo: true, repeat: -1, ease: "Sine.easeInOut", delay: (t * 1000) % 400 });
+        this.hallArt.push(g, flag);
+        continue;
+      }
+      if (name !== GUILD_HALL_MAP || !look) continue;
+      if (pt.type === "guild_banner") {
+        const g = this.add.graphics().setDepth(pt.y + 2);
+        g.fillStyle(0x3b2616, 1).fillRect(pt.x - 12, pt.y - 30, 24, 2);
+        g.fillStyle(0xc9a227, 1).fillCircle(pt.x - 12, pt.y - 29, 1.5).fillCircle(pt.x + 12, pt.y - 29, 1.5);
+        g.fillStyle(colour, 1).fillRect(pt.x - 9, pt.y - 28, 18, 22);
+        g.fillTriangle(pt.x - 9, pt.y - 6, pt.x + 9, pt.y - 6, pt.x, pt.y);
+        g.fillStyle(0x000000, 0.18).fillRect(pt.x + 5, pt.y - 28, 4, 22);
+        g.lineStyle(1, 0xc9a227, 0.9).strokeRect(pt.x - 8, pt.y - 27, 16, 20);
+        const tag = this.add
+          .text(pt.x, pt.y - 17, look.tag, { fontFamily: "Georgia, serif", fontStyle: "bold", fontSize: "7px", color: look.banner === 7 ? "#3b2616" : "#fff4d6", resolution: 4 })
+          .setOrigin(0.5)
+          .setDepth(pt.y + 3);
+        const crest = this.add.text(pt.x, pt.y - 9, "🛡️", { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(pt.y + 3);
+        this.hallArt.push(g, tag, crest);
+        if (pop === "banner") {
+          // The banner unrolls down from its rod.
+          for (const o of [g, tag, crest]) {
+            const y = o.y;
+            o.setAlpha(0).setY(y - 8);
+            this.tweens.add({ targets: o, y, alpha: 1, duration: 550, ease: "Back.easeOut" });
+          }
+        }
+        continue;
+      }
+      if (pt.type === "guild_chest") {
+        const chest = this.add.text(pt.x, pt.y - 3, "🗃️", { fontSize: "13px", resolution: 4 }).setOrigin(0.5).setDepth(pt.y + 8);
+        this.hallArt.push(chest);
+        continue;
+      }
+      if (!pt.type.startsWith("gh_")) continue;
+      const station = pt.type.slice(3);
+      const built = hallStations(look.upgrades).includes(station);
+      if (built) {
+        const icon = this.add.text(pt.x, pt.y - 4, STATION_ICONS[station] ?? "🛠️", { fontSize: "14px", resolution: 4 }).setOrigin(0.5).setDepth(pt.y + 8);
+        this.hallArt.push(icon);
+        const upgrade = GUILD_UPGRADE_IDS.find((u) => (GUILD_UPGRADES[u].stations as readonly string[]).includes(station));
+        if (pop && pop === upgrade) {
+          icon.setScale(0.2).setAlpha(0);
+          this.tweens.add({ targets: icon, scale: 1, alpha: 1, duration: 500, ease: "Back.easeOut" });
+          const ring = this.add.circle(pt.x, pt.y - 4, 4, 0xffd34d, 0.5).setDepth(pt.y + 9).setBlendMode(Phaser.BlendModes.ADD);
+          this.tweens.add({ targets: ring, scale: 5, alpha: 0, duration: 700, onComplete: () => ring.destroy() });
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            const s = this.add.text(pt.x, pt.y - 4, "✨", { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(pt.y + 9);
+            this.tweens.add({ targets: s, x: pt.x + Math.cos(a) * 16, y: pt.y - 4 + Math.sin(a) * 10, alpha: 0, duration: 800, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+          }
+          audio.play("jingleQuest", { volume: 0.35 });
+        }
+      } else {
+        // Not built yet: a dusty outline on the floor.
+        const g = this.add.graphics().setDepth(pt.y - 4);
+        g.lineStyle(1, 0xd9c39a, 0.35).strokeRect(pt.x - 7, pt.y - 7, 14, 12);
+        const q = this.add.text(pt.x, pt.y - 1, "🔒", { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(pt.y - 3).setAlpha(0.5);
+        this.hallArt.push(g, q);
+      }
+    }
+  }
+
+  /** Tapped the hall banner (opens the Hall tab) or the hall chest (open it, or walk over). */
+  private tapGuildHall(at: Vec2): boolean {
+    if (this.world?.name !== GUILD_HALL_MAP || !this.map) return false;
+    const banner = this.map.points.find((p) => p.type === "guild_banner" && Math.abs(at.x - p.x) <= 11 && at.y >= p.y - 30 && at.y <= p.y + 2);
+    if (banner) {
+      this.guildPanel?.openHall();
+      return true;
+    }
+    const chest = this.map.points.find((p) => p.type === "guild_chest" && Math.abs(at.x - p.x) <= 10 && Math.abs(at.y - p.y) <= 10);
+    const me = this.predictor?.position;
+    if (!chest || !me) return false;
+    if (Math.hypot(me.x - chest.x, me.y - chest.y) <= GUILD_CHEST_RANGE - 6) {
+      this.path = [];
+      this.room?.send("guildChestOpen", {});
+    } else this.walkTo({ x: chest.x, y: chest.y + 18 });
+    return true;
+  }
+
   /** The waystones on this map: a grey standing stone with a rune that glows once you've found it. */
   private drawWaystones() {
     for (const o of this.waystoneArt) o.destroy();
@@ -1479,6 +1606,14 @@ export class WorldScene extends Phaser.Scene {
         if (p.type in WORKSHOP_LABELS) {
           const d = Math.hypot(p.x - me.x, p.y - me.y);
           if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: WORKSHOP_LABELS[p.type]!, d };
+          continue;
+        }
+        if (p.type === "guild_chest" || p.type.startsWith("gh_")) {
+          const station = p.type.slice(3);
+          if (p.type !== "guild_chest" && !hallStations(this.hallLook?.upgrades ?? []).includes(station)) continue;
+          const d = Math.hypot(p.x - me.x, p.y - me.y);
+          const label = p.type === "guild_chest" ? "🗃️ Guild chest" : station === "anvil" ? "⚒️ Anvil (smith & mend)" : WORKSHOP_LABELS[station] ?? station;
+          if (d <= (p.type === "guild_chest" ? GUILD_CHEST_RANGE - 4 : STATION_RANGE - 2) && (!best || d < best.d)) best = { name: p.name, label, d };
           continue;
         }
         if (p.type === "market") {

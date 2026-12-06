@@ -20,7 +20,7 @@ const REFUSALS: Record<string, string> = {
   "home full": `Your home is full (${MAX_PLACED} pieces). Pick something up first.`,
   "not furniture": "That can't be placed.",
   "bags full": "Your bags are full.",
-  "chest full": "The barrel is full.",
+  "chest full": "That chest is full.",
   "chest not empty": "Empty the storage barrel before you pick it up.",
   "no chest here": "Stand by your storage barrel.",
   "no house": "You don't have a home yet — buy a cottage in the Hearthside Ward.",

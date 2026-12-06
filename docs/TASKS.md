@@ -78,7 +78,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 3.6c Build mode + furniture: craft furniture and garden pieces, place them on a grid in
       what you own (server-checked, unique ids, logged); house chest, bed, stations, farm beds,
       trophy wall; Rested bonus; Homeward charm.
-- [ ] 3.6d Guild treasury (logged deposits/withdrawals by rank) and guild halls with a shared
+- [x] 3.6d Guild treasury (logged deposits/withdrawals by rank) and guild halls with a shared
       chest, stations, banner and upgrades; upkeep from the treasury.
 - [ ] 3.7 Friendship + NPC courtship + weddings + NPC spouse; player marriage (18+ only);
       adoption; family name and crest. Safety tests for every age rule.

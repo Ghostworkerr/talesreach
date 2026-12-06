@@ -112,6 +112,23 @@ export const guilds = pgTable("guilds", {
   tagKey: text("tag_key").notNull().unique(),
   motd: text("motd").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Task 3.6d: the shared treasury; the hall (paid until; null = no hall), closed for unpaid upkeep, upgrades and banner colour. */
+  treasury: integer("treasury").notNull().default(0),
+  hallUntil: timestamp("hall_until", { withTimezone: true }),
+  hallDormant: boolean("hall_dormant").notNull().default(false),
+  upgrades: text("upgrades").notNull().default(""),
+  banner: integer("banner").notNull().default(0),
+});
+
+/** Append-only record of every coin into or out of a guild treasury (task 3.6d), with who did it. */
+export const guildLog = pgTable("guild_log", {
+  id: serial("id").primaryKey(),
+  guildId: integer("guild_id").notNull(),
+  accountId: text("account_id").notNull(),
+  delta: integer("delta").notNull(),
+  treasuryAfter: integer("treasury_after").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** One row per guild member; an account is in at most one guild (primary key). */
@@ -338,6 +355,21 @@ export const CREATE_TABLES = [
     joined_at timestamptz NOT NULL DEFAULT now()
   )`,
   sql`CREATE INDEX IF NOT EXISTS guild_members_guild_idx ON guild_members(guild_id)`,
+  sql`ALTER TABLE guilds ADD COLUMN IF NOT EXISTS treasury integer NOT NULL DEFAULT 0`,
+  sql`ALTER TABLE guilds ADD COLUMN IF NOT EXISTS hall_until timestamptz`,
+  sql`ALTER TABLE guilds ADD COLUMN IF NOT EXISTS hall_dormant boolean NOT NULL DEFAULT false`,
+  sql`ALTER TABLE guilds ADD COLUMN IF NOT EXISTS upgrades text NOT NULL DEFAULT ''`,
+  sql`ALTER TABLE guilds ADD COLUMN IF NOT EXISTS banner integer NOT NULL DEFAULT 0`,
+  sql`CREATE TABLE IF NOT EXISTS guild_log (
+    id serial PRIMARY KEY,
+    guild_id integer NOT NULL,
+    account_id text NOT NULL,
+    delta integer NOT NULL,
+    treasury_after integer NOT NULL,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  sql`CREATE INDEX IF NOT EXISTS guild_log_guild_idx ON guild_log(guild_id, id)`,
   sql`CREATE TABLE IF NOT EXISTS houses (
     plot integer PRIMARY KEY,
     owner_id text NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,

@@ -739,6 +739,30 @@
 .guild-panel .acts { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
 .guild-panel .leave { margin-top: 8px; width: 100%; }
 .guild-invite { border-color: #d9b45a; }
+/* Guild hall & treasury tab, hall chest (task 3.6d). */
+.guild-panel .tabs { display: flex; gap: 4px; margin: 2px 0 6px; }
+.guild-panel .tab { flex: 1; min-height: 36px; border: 2px solid #b08b5e; border-radius: 6px; background: #fbf3e2; color: var(--wood); font: 600 13px system-ui, sans-serif; cursor: pointer; }
+.guild-panel .tab.on { background: #c58f5c; color: #fff; }
+.guild-panel .purse { display: flex; align-items: baseline; gap: 8px; }
+.guild-panel .purse .big { font: 700 22px Georgia, serif; color: #8a6a2a; }
+.guild-panel .coins-form { display: flex; gap: 6px; margin: 4px 0; }
+.guild-panel .coins-form input { max-width: 120px; }
+.guild-panel .dormant { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: rgba(120, 120, 140, 0.18); }
+.guild-panel .upgrades { list-style: none; margin: 4px 0; padding: 0; }
+.guild-panel .upgrades li { display: flex; align-items: center; gap: 8px; padding: 5px 2px; border-bottom: 1px solid #d9c7a0; }
+.guild-panel .upgrades .uicon { font-size: 22px; width: 28px; text-align: center; }
+.guild-panel .upgrades .utext { flex: 1; }
+.guild-panel .upgrades .owned { color: #3a7a3a; font-weight: 700; }
+.guild-panel .upgrades li.owned-row { background: rgba(127, 196, 122, 0.12); }
+.guild-panel .banner-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 6px 0; }
+.guild-panel .swatch { width: 30px; height: 30px; border-radius: 6px; border: 2px solid #6b4a2a; cursor: pointer; }
+.guild-panel .swatch.on { box-shadow: 0 0 0 3px #f2cf7a; transform: scale(1.08); }
+.guild-panel .swatch:disabled { cursor: default; opacity: 0.8; }
+.guild-panel .ledger { list-style: none; margin: 4px 0; padding: 0; font-size: 12px; }
+.guild-panel .ledger li { padding: 3px 0; border-bottom: 1px dotted #d9c7a0; }
+.guild-panel .ledger .plus { color: #2f7a35; }
+.guild-panel .ledger .minus { color: #a3352b; }
+.guild-chest { border-color: #d9b45a; }
 .guild-banner {
   position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); pointer-events: none; text-align: center;
   padding: 14px 26px; border-radius: 14px; background: rgba(40, 28, 12, 0.88); color: #f8e6b8; box-shadow: 0 0 24px rgba(242, 207, 122, 0.6);

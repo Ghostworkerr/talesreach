@@ -2,14 +2,17 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import {
+  GUILD_HALL_PRICE, GUILD_HALL_WEEK_MS, GUILD_TREASURY_MAX, GUILD_UPGRADES, GUILD_UPGRADE_IDS, chestSizeFor, guildVaultId, isGuildChestPlace, weeklyUpkeep, withdrawLimit,
+  type GuildLogLine, type GuildUpgradeId,
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type GuildRank, type HouseAccess, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, bounties, economyLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, bounties, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
   type ListingRecord, type Offer, type OrderRecord, type PlanResult, type TradePlan,
 } from "./market.js";
+import { planGuildPut, planGuildTake } from "./guildChest.js";
 import { KIT_VERSION, planExchange, planGrant, planKit, planMove, type ExchangeRequest, type ExchangeResult, type Grant, type MoveResult } from "./inventory.js";
 
 export type Account = typeof accounts.$inferSelect;
@@ -18,6 +21,9 @@ export type EconomyEntry = typeof economyLog.$inferSelect;
 export type CoinResult = "ok" | "poor" | "empty";
 export type ItemLogEntry = typeof itemLog.$inferSelect;
 export interface GuildRecord { id: number; name: string; tag: string; motd: string }
+export interface GuildHallRecord { guildId: number; treasury: number; hallUntil: number; dormant: boolean; upgrades: GuildUpgradeId[]; banner: number }
+export type TreasuryResult = "ok" | "poor" | "empty" | "full" | "limit" | "missing";
+const upgradesOf = (s: string) => s.split(",").filter((u): u is GuildUpgradeId => (GUILD_UPGRADE_IDS as string[]).includes(u));
 export interface GuildMemberRecord { accountId: string; name: string; rank: GuildRank; joinedAt: number }
 export type GuildCreateResult = { ok: true; guild: GuildRecord } | { ok: false; why: "poor" | "name taken" | "tag taken" | "in a guild" | "missing" };
 export interface HouseRecord { plot: number; ownerId: string; ownerName: string; access: HouseAccess; strongbox: number; paidUntil: number; dormant: boolean }
@@ -184,6 +190,20 @@ export interface AccountStore {
   createGuild(founderId: string, name: string, tag: string, cost: number): Promise<GuildCreateResult>;
   guildOf(accountId: string): Promise<{ guild: GuildRecord; rank: GuildRank } | null>;
   guildMembers(guildId: number): Promise<GuildMemberRecord[]>;
+  // ---------- guild treasury and hall (task 3.6d) ----------
+  guildHall(guildId: number): Promise<GuildHallRecord | null>;
+  /** Every guild that owns a hall (for weekly upkeep). */
+  guildHalls(): Promise<GuildHallRecord[]>;
+  /** Coins into (delta > 0) or out of the treasury; withdrawals are checked against the rank's limit inside the transaction. */
+  guildTreasury(guildId: number, accountId: string, delta: number, rank: GuildRank, now: number): Promise<TreasuryResult>;
+  /** Pay from the treasury for the hall or an upgrade (Leader checked by the caller). */
+  buyGuildHall(guildId: number, accountId: string, vaultName: string, now: number): Promise<"ok" | "poor" | "has one" | "missing">;
+  buyGuildUpgrade(guildId: number, accountId: string, upgrade: GuildUpgradeId): Promise<"ok" | "poor" | "no hall" | "closed" | "has it" | "missing">;
+  setGuildBanner(guildId: number, colour: number): Promise<void>;
+  chargeGuildUpkeep(guildId: number, now: number): Promise<"not due" | "paid" | "dormant">;
+  guildLog(guildId: number, limit: number): Promise<GuildLogLine[]>;
+  guildChest(guildId: number): Promise<ItemView[]>;
+  guildChestMove(guildId: number, accountId: string, itemId: string, into: boolean): Promise<"ok" | "missing" | "chest full" | "bags full" | "no hall">;
   /** Join (the guild row is locked so it can never pass `max`). */
   joinGuild(guildId: number, accountId: string, max: number): Promise<GuildJoinResult>;
   /** Leave (or be removed). If the Leader goes, the longest-serving Officer (else Member) leads; the last one out closes the guild. */
@@ -1061,6 +1081,142 @@ export class SqlAccountStore implements AccountStore {
     });
   }
 
+  // ---------- guild treasury and hall (task 3.6d) ----------
+  private hallRecord(g: typeof guilds.$inferSelect): GuildHallRecord {
+    return { guildId: g.id, treasury: g.treasury, hallUntil: g.hallUntil?.getTime() ?? 0, dormant: g.hallDormant, upgrades: upgradesOf(g.upgrades), banner: g.banner };
+  }
+
+  async guildHall(guildId: number) {
+    const [g] = await this.db.select().from(guilds).where(eq(guilds.id, guildId));
+    return g ? this.hallRecord(g) : null;
+  }
+
+  async guildHalls() {
+    const gs = await this.db.select().from(guilds).where(sql`${guilds.hallUntil} IS NOT NULL`);
+    return gs.map((g) => this.hallRecord(g));
+  }
+
+  async guildTreasury(guildId: number, accountId: string, delta: number, rank: GuildRank, now: number): Promise<TreasuryResult> {
+    if (!Number.isInteger(delta) || delta === 0) return "empty";
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const [g] = await tx.select().from(guilds).where(eq(guilds.id, guildId)).for("update");
+      if (!a || !g) return "missing";
+      if (delta > 0) {
+        if (a.coins < delta) return "poor";
+        if (g.treasury + delta > GUILD_TREASURY_MAX) return "full";
+      } else {
+        if (g.treasury < -delta) return "empty";
+        const since = new Date(now - 24 * 3600_000);
+        const [t] = await tx
+          .select({ n: sql<number>`coalesce(sum(-${guildLog.delta}), 0)` })
+          .from(guildLog)
+          .where(and(eq(guildLog.guildId, guildId), eq(guildLog.accountId, accountId), eq(guildLog.reason, "withdraw"), sql`${guildLog.createdAt} >= ${since.toISOString()}`));
+        if (-delta > withdrawLimit(rank, Number(t?.n ?? 0))) return "limit";
+      }
+      const coins = a.coins - delta;
+      let treasury = g.treasury + delta;
+      await tx.update(accounts).set({ coins }).where(eq(accounts.id, accountId));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: -delta, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason: delta > 0 ? `guild_deposit:${guildId}` : `guild_withdraw:${guildId}` });
+      await tx.insert(guildLog).values({ guildId, accountId, delta, treasuryAfter: treasury, reason: delta > 0 ? "deposit" : "withdraw" });
+      // A closed hall opens again as soon as the treasury can pay the week.
+      const upkeep = weeklyUpkeep(upgradesOf(g.upgrades));
+      if (delta > 0 && g.hallUntil && g.hallDormant && treasury >= upkeep) {
+        treasury -= upkeep;
+        await tx.update(guilds).set({ treasury, hallDormant: false, hallUntil: new Date(now + GUILD_HALL_WEEK_MS) }).where(eq(guilds.id, guildId));
+        await tx.insert(guildLog).values({ guildId, accountId, delta: -upkeep, treasuryAfter: treasury, reason: "upkeep:reopened" });
+      } else await tx.update(guilds).set({ treasury }).where(eq(guilds.id, guildId));
+      return "ok";
+    });
+  }
+
+  async buyGuildHall(guildId: number, accountId: string, vaultName: string, now: number) {
+    return this.db.transaction(async (tx) => {
+      const [g] = await tx.select().from(guilds).where(eq(guilds.id, guildId)).for("update");
+      if (!g) return "missing" as const;
+      if (g.hallUntil) return "has one" as const;
+      if (g.treasury < GUILD_HALL_PRICE) return "poor" as const;
+      const treasury = g.treasury - GUILD_HALL_PRICE;
+      await tx.update(guilds).set({ treasury, hallUntil: new Date(now + GUILD_HALL_WEEK_MS), hallDormant: false }).where(eq(guilds.id, guildId));
+      await tx.insert(guildLog).values({ guildId, accountId, delta: -GUILD_HALL_PRICE, treasuryAfter: treasury, reason: "hall" });
+      // The hidden account that holds the chest (it has no session, so nobody can sign in as it).
+      await tx.insert(accounts).values({ id: guildVaultId(guildId), dob: "2000-01-01", name: vaultName.slice(0, 40) }).onConflictDoNothing();
+      return "ok" as const;
+    });
+  }
+
+  async buyGuildUpgrade(guildId: number, accountId: string, upgrade: GuildUpgradeId) {
+    return this.db.transaction(async (tx) => {
+      const [g] = await tx.select().from(guilds).where(eq(guilds.id, guildId)).for("update");
+      if (!g) return "missing" as const;
+      if (!g.hallUntil) return "no hall" as const;
+      if (g.hallDormant) return "closed" as const;
+      const have = upgradesOf(g.upgrades);
+      if (have.includes(upgrade)) return "has it" as const;
+      const price = GUILD_UPGRADES[upgrade].price;
+      if (g.treasury < price) return "poor" as const;
+      const treasury = g.treasury - price;
+      await tx.update(guilds).set({ treasury, upgrades: [...have, upgrade].join(",") }).where(eq(guilds.id, guildId));
+      await tx.insert(guildLog).values({ guildId, accountId, delta: -price, treasuryAfter: treasury, reason: `upgrade:${upgrade}` });
+      return "ok" as const;
+    });
+  }
+
+  async setGuildBanner(guildId: number, colour: number) {
+    await this.db.update(guilds).set({ banner: colour }).where(eq(guilds.id, guildId));
+  }
+
+  async chargeGuildUpkeep(guildId: number, now: number) {
+    return this.db.transaction(async (tx) => {
+      const [g] = await tx.select().from(guilds).where(eq(guilds.id, guildId)).for("update");
+      if (!g?.hallUntil || g.hallDormant || g.hallUntil.getTime() > now) return "not due" as const;
+      const upkeep = weeklyUpkeep(upgradesOf(g.upgrades));
+      if (g.treasury < upkeep) {
+        await tx.update(guilds).set({ hallDormant: true }).where(eq(guilds.id, guildId));
+        await tx.insert(guildLog).values({ guildId, accountId: "", delta: 0, treasuryAfter: g.treasury, reason: "closed" });
+        return "dormant" as const;
+      }
+      const treasury = g.treasury - upkeep;
+      await tx.update(guilds).set({ treasury, hallUntil: new Date(g.hallUntil.getTime() + GUILD_HALL_WEEK_MS) }).where(eq(guilds.id, guildId));
+      await tx.insert(guildLog).values({ guildId, accountId: "", delta: -upkeep, treasuryAfter: treasury, reason: "upkeep" });
+      return "paid" as const;
+    });
+  }
+
+  async guildLog(guildId: number, limit: number): Promise<GuildLogLine[]> {
+    const rows = await this.db
+      .select({ l: guildLog, name: accounts.name })
+      .from(guildLog)
+      .leftJoin(accounts, eq(accounts.id, guildLog.accountId))
+      .where(eq(guildLog.guildId, guildId))
+      .orderBy(desc(guildLog.id))
+      .limit(limit);
+    return rows.map((r) => ({ name: r.name ?? "", delta: r.l.delta, after: r.l.treasuryAfter, reason: r.l.reason, at: r.l.createdAt.getTime() }));
+  }
+
+  async guildChest(guildId: number) {
+    const rows = await this.db.select().from(items).where(eq(items.accountId, guildVaultId(guildId)));
+    return rows.map(toView).filter((i) => isGuildChestPlace(i.place));
+  }
+
+  async guildChestMove(guildId: number, accountId: string, itemId: string, into: boolean) {
+    const vaultId = guildVaultId(guildId);
+    return this.db.transaction(async (tx) => {
+      const [g] = await tx.select().from(guilds).where(eq(guilds.id, guildId)).for("update");
+      if (!g?.hallUntil) return "no hall" as const;
+      const accts = await this.lockAccounts(tx, [accountId, vaultId]);
+      if (!accts.has(accountId) || !accts.has(vaultId)) return "missing" as const;
+      const mine = await this.ownedLocked(tx, accountId);
+      const vault = await this.ownedLocked(tx, vaultId);
+      const r = into
+        ? planGuildPut(accountId, mine, vaultId, vault, itemId, chestSizeFor(upgradesOf(g.upgrades)), guildId)
+        : planGuildTake(accountId, mine, vaultId, vault, itemId, guildId);
+      if (!("plan" in r)) return r.result;
+      await this.applyPlan(tx, r.plan, accts);
+      return "ok" as const;
+    });
+  }
+
   async setGuildRank(guildId: number, accountId: string, rank: GuildRank) {
     return this.db.transaction(async (tx) => {
       await tx.select().from(guilds).where(eq(guilds.id, guildId)).for("update");
@@ -1895,6 +2051,136 @@ export class MemoryAccountStore implements AccountStore {
       this.memberRows.get(newLeader)!.rank = "leader";
     }
     return { guildId: me.guildId, disbanded: false, newLeader };
+  }
+
+  // ---------- guild treasury and hall (task 3.6d) ----------
+  private readonly halls = new Map<number, GuildHallRecord>();
+  private readonly glog: { guildId: number; accountId: string; delta: number; after: number; reason: string; at: number }[] = [];
+
+  private hallOf(guildId: number): GuildHallRecord | undefined {
+    if (!this.guildRows.has(guildId)) return undefined;
+    let h = this.halls.get(guildId);
+    if (!h) this.halls.set(guildId, (h = { guildId, treasury: 0, hallUntil: 0, dormant: false, upgrades: [], banner: 0 }));
+    return h;
+  }
+
+  private glogPush(guildId: number, accountId: string, delta: number, after: number, reason: string, at = Date.now()) {
+    this.glog.push({ guildId, accountId, delta, after, reason, at });
+  }
+
+  async guildHall(guildId: number) {
+    const h = this.hallOf(guildId);
+    return h ? { ...h, upgrades: [...h.upgrades] } : null;
+  }
+
+  async guildHalls() {
+    return [...this.halls.values()].filter((h) => h.hallUntil > 0 && this.guildRows.has(h.guildId)).map((h) => ({ ...h, upgrades: [...h.upgrades] }));
+  }
+
+  async guildTreasury(guildId: number, accountId: string, delta: number, rank: GuildRank, now: number): Promise<TreasuryResult> {
+    if (!Number.isInteger(delta) || delta === 0) return "empty";
+    const a = this.accounts.get(accountId);
+    const g = this.hallOf(guildId);
+    if (!a || !g) return "missing";
+    if (delta > 0) {
+      if (a.coins < delta) return "poor";
+      if (g.treasury + delta > GUILD_TREASURY_MAX) return "full";
+    } else {
+      if (g.treasury < -delta) return "empty";
+      const taken = this.glog.filter((l) => l.guildId === guildId && l.accountId === accountId && l.reason === "withdraw" && l.at >= now - 24 * 3600_000).reduce((n, l) => n - l.delta, 0);
+      if (-delta > withdrawLimit(rank, taken)) return "limit";
+    }
+    a.coins -= delta;
+    g.treasury += delta;
+    this.addLog(a, -delta, 0, delta > 0 ? `guild_deposit:${guildId}` : `guild_withdraw:${guildId}`);
+    this.glogPush(guildId, accountId, delta, g.treasury, delta > 0 ? "deposit" : "withdraw", now);
+    const upkeep = weeklyUpkeep(g.upgrades);
+    if (delta > 0 && g.hallUntil && g.dormant && g.treasury >= upkeep) {
+      g.treasury -= upkeep;
+      g.dormant = false;
+      g.hallUntil = now + GUILD_HALL_WEEK_MS;
+      this.glogPush(guildId, accountId, -upkeep, g.treasury, "upkeep:reopened", now);
+    }
+    return "ok";
+  }
+
+  async buyGuildHall(guildId: number, accountId: string, vaultName: string, now: number) {
+    const g = this.hallOf(guildId);
+    if (!g) return "missing" as const;
+    if (g.hallUntil) return "has one" as const;
+    if (g.treasury < GUILD_HALL_PRICE) return "poor" as const;
+    g.treasury -= GUILD_HALL_PRICE;
+    g.hallUntil = now + GUILD_HALL_WEEK_MS;
+    g.dormant = false;
+    this.glogPush(guildId, accountId, -GUILD_HALL_PRICE, g.treasury, "hall", now);
+    const id = guildVaultId(guildId);
+    if (!this.accounts.has(id)) {
+      const at = new Date(now);
+      this.accounts.set(id, {
+        id, dob: "2000-01-01", name: vaultName.slice(0, 40), appearance: "{}", saveCodeHash: null, createdAt: at, lastSeenAt: at,
+        coins: 0, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "",
+      });
+    }
+    return "ok" as const;
+  }
+
+  async buyGuildUpgrade(guildId: number, accountId: string, upgrade: GuildUpgradeId) {
+    const g = this.hallOf(guildId);
+    if (!g) return "missing" as const;
+    if (!g.hallUntil) return "no hall" as const;
+    if (g.dormant) return "closed" as const;
+    if (g.upgrades.includes(upgrade)) return "has it" as const;
+    const price = GUILD_UPGRADES[upgrade].price;
+    if (g.treasury < price) return "poor" as const;
+    g.treasury -= price;
+    g.upgrades.push(upgrade);
+    this.glogPush(guildId, accountId, -price, g.treasury, `upgrade:${upgrade}`);
+    return "ok" as const;
+  }
+
+  async setGuildBanner(guildId: number, colour: number) {
+    const g = this.hallOf(guildId);
+    if (g) g.banner = colour;
+  }
+
+  async chargeGuildUpkeep(guildId: number, now: number) {
+    const g = this.hallOf(guildId);
+    if (!g?.hallUntil || g.dormant || g.hallUntil > now) return "not due" as const;
+    const upkeep = weeklyUpkeep(g.upgrades);
+    if (g.treasury < upkeep) {
+      g.dormant = true;
+      this.glogPush(guildId, "", 0, g.treasury, "closed", now);
+      return "dormant" as const;
+    }
+    g.treasury -= upkeep;
+    g.hallUntil += GUILD_HALL_WEEK_MS;
+    this.glogPush(guildId, "", -upkeep, g.treasury, "upkeep", now);
+    return "paid" as const;
+  }
+
+  async guildLog(guildId: number, limit: number): Promise<GuildLogLine[]> {
+    return this.glog
+      .filter((l) => l.guildId === guildId)
+      .slice(-limit)
+      .reverse()
+      .map((l) => ({ name: this.accounts.get(l.accountId)?.name ?? "", delta: l.delta, after: l.after, reason: l.reason, at: l.at }));
+  }
+
+  async guildChest(guildId: number) {
+    return this.owned(guildVaultId(guildId)).filter((i) => isGuildChestPlace(i.place));
+  }
+
+  async guildChestMove(guildId: number, accountId: string, itemId: string, into: boolean) {
+    const g = this.hallOf(guildId);
+    if (!g?.hallUntil) return "no hall" as const;
+    const vaultId = guildVaultId(guildId);
+    if (!this.accounts.has(accountId) || !this.accounts.has(vaultId)) return "missing" as const;
+    const mine = this.owned(accountId);
+    const vault = this.owned(vaultId);
+    const r = into ? planGuildPut(accountId, mine, vaultId, vault, itemId, chestSizeFor(g.upgrades), guildId) : planGuildTake(accountId, mine, vaultId, vault, itemId, guildId);
+    if (!("plan" in r)) return r.result;
+    this.applyPlan(r.plan);
+    return "ok" as const;
   }
 
   async setGuildRank(guildId: number, accountId: string, rank: GuildRank) {

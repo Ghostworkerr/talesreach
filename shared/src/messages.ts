@@ -17,6 +17,7 @@ import { WaystoneTravelMessage } from "./waystones.js";
 import { QuestTrackMessage } from "./questGuide.js";
 import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePlaceMessage } from "./furniture.js";
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
+import { GuildBannerMessage, GuildChestPutMessage, GuildChestTakeMessage, GuildTreasuryMessage, GuildUpgradeMessage } from "./guildHall.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
 import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
 import { HarvestMessage, PlantMessage, PlotRentMessage, WaterMessage } from "./farming.js";
@@ -90,6 +91,14 @@ export const ClientMessageSchemas = {
   guildRank: GuildRankMessage,
   guildMotd: GuildMotdMessage,
   guildInfo: EmptyMessage,
+  guildTreasury: GuildTreasuryMessage,
+  guildHallBuy: EmptyMessage,
+  guildUpgrade: GuildUpgradeMessage,
+  guildBanner: GuildBannerMessage,
+  guildHallInfo: EmptyMessage,
+  guildChestOpen: EmptyMessage,
+  guildChestPut: GuildChestPutMessage,
+  guildChestTake: GuildChestTakeMessage,
   pray: EmptyMessage,
   houseBuy: HouseBuyMessage,
   houseAccess: HouseAccessMessage,

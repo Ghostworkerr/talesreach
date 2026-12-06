@@ -20,6 +20,8 @@ export interface GuildHooks {
   nearBoard(sessionId: string): boolean;
   notifyNear(sessionId: string, type: string, msg: unknown): void;
   now?(): number;
+  /** Task 3.6d: coins in the treasury or items in the hall chest (the last member can't walk away from them). */
+  hasAssets?(guildId: number): Promise<boolean>;
 }
 
 interface Membership {
@@ -69,6 +71,20 @@ export class Guilds {
   mates(sid: string): string[] {
     const m = this.of.get(sid);
     return m ? [...(this.online.get(m.guildId) ?? [])] : [];
+  }
+
+  /** Your rank in your guild (undefined if none). */
+  rankOf(sid: string): GuildRank | undefined {
+    return this.of.get(sid)?.rank;
+  }
+
+  /** Everyone in this guild who is online. */
+  onlineOf(guildId: number): string[] {
+    return [...(this.online.get(guildId) ?? [])];
+  }
+
+  tagOf(guildId: number): string {
+    return this.info.get(guildId)?.tag ?? "";
   }
 
   /** Your guild's id (same guild = friendly; used by other systems later). */
@@ -142,6 +158,10 @@ export class Guilds {
     const account = this.h.account(sid);
     const me = this.of.get(sid);
     if (!account || !me) return this.h.reject(client, "not in a guild");
+    // The last one out can't leave coins or chest items behind with nobody to claim them.
+    if ((await getAccountStore().guildMembers(me.guildId)).length <= 1 && (await this.h.hasAssets?.(me.guildId))) {
+      return this.h.reject(client, "guild not empty");
+    }
     const result = await getAccountStore().leaveGuild(account.id);
     this.exit(sid);
     client.send("guild", { guild: null });

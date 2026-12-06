@@ -1,15 +1,17 @@
 import type { Room } from "@colyseus/sdk";
 import {
   GUILD_FOUND_COST, GUILD_MAX_MEMBERS, GUILD_MOTD_MAX, GUILD_NAME_MAX, GUILD_RANK_NAMES, canInvite, canKick, cleanGuildName, cleanGuildTag,
-  type GuildView,
+  type GuildHallView, type GuildView, type ItemView,
 } from "@talesreach/shared";
 import { audio } from "../audio";
+import { GuildChestPanel, HALL_REFUSALS, renderHallTab } from "./guildHallUi";
 
 interface Host {
   toast(text: string): void;
   coins(): number;
   /** Is this public id me? */
   isMe(pid: string): boolean;
+  bag(): ItemView[];
 }
 
 /** Friendly words for guild refusals. */
@@ -25,6 +27,7 @@ const REFUSALS: Record<string, string> = {
   "not in your guild": "They aren't in your guild.",
   "guild is full": `A guild can have up to ${GUILD_MAX_MEMBERS} members.`,
   "no invite": "That invitation has expired.",
+  ...HALL_REFUSALS,
 };
 
 /**
@@ -36,7 +39,10 @@ export class GuildPanel {
   private readonly button: HTMLButtonElement;
   private readonly panel: HTMLElement;
   private guild: GuildView | null = null;
+  private hall: GuildHallView | null = null;
+  private tab: "members" | "hall" = "members";
   private open = false;
+  readonly chest: GuildChestPanel;
 
   constructor(
     private readonly root: HTMLElement,
@@ -63,6 +69,17 @@ export class GuildPanel {
       this.button.classList.toggle("has-guild", !!m.guild);
       if (had && !m.guild && this.open) this.render();
       else if (this.open) this.render();
+    });
+    this.chest = new GuildChestPanel(root, room, () => host.bag());
+    room.onMessage("guildHall", (m: GuildHallView | null) => {
+      this.hall = m;
+      if (this.open && this.tab === "hall") this.render();
+    });
+    room.onMessage("hallDoor", (m: { status: string; leader?: boolean; upkeep?: number }) => {
+      audio.play("error", { volume: 0.3 });
+      if (m.status === "no guild") host.toast("🏰 The Guild Hall: only guilds with a hall may enter. Join or found a guild first.");
+      else if (m.status === "no hall") host.toast(m.leader ? "🏰 Your guild has no hall yet — buy one in the 🛡️ Guild sheet, Hall tab." : "🏰 Your guild has no hall yet. Your Leader can buy one from the treasury.");
+      else if (m.status === "closed") host.toast(`💤 Your hall is closed: put 🪙 ${m.upkeep ?? 0} in the treasury to pay the upkeep.`);
     });
     room.onMessage("guildFounded", (m: { name: string; tag: string }) => {
       audio.play("jingleQuest", { volume: 0.5 });
@@ -93,6 +110,7 @@ export class GuildPanel {
     audio.play(this.open ? "open" : "close", { volume: 0.4 });
     if (this.open) {
       this.room.send("guildInfo", {});
+      if (this.tab === "hall") this.room.send("guildHallInfo", {});
       this.render();
       this.panel.animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "ease-out" });
     }
@@ -142,7 +160,15 @@ export class GuildPanel {
             <span class="acts">${acts.join("")}</span></li>`;
         })
         .join("");
-      this.panel.innerHTML = `${head}
+      const tabs = `<div class="tabs" role="tablist"><button type="button" role="tab" class="tab${this.tab === "members" ? " on" : ""}" data-tab="members">👥 Members</button><button type="button" role="tab" class="tab${this.tab === "hall" ? " on" : ""}" data-tab="hall">🏰 Hall &amp; treasury</button></div>`;
+      if (this.tab === "hall") {
+        this.panel.innerHTML = `${head}${tabs}<div class="hall-tab"></div>`;
+        renderHallTab(this.panel.querySelector(".hall-tab")!, this.room, this.hall, g.myRank, this.host.coins());
+        this.hookTabs();
+        this.panel.querySelector(".close")!.addEventListener("click", () => this.toggle());
+        return;
+      }
+      this.panel.innerHTML = `${head}${tabs}
         <div class="motd">${g.motd ? `📜 ${esc(g.motd)}` : `<span class="note">No message of the day.</span>`}</div>
         ${officer ? `<form class="motd-edit"><input name="motd" maxlength="${GUILD_MOTD_MAX}" value="${esc(g.motd)}" placeholder="Message of the day" aria-label="Message of the day"><button class="btn small" type="submit">Set</button></form>` : ""}
         <p class="note">${g.members.length}/${GUILD_MAX_MEMBERS} members · ${online} online · You are ${GUILD_RANK_NAMES[g.myRank]}. ${officer ? "Tap a player in the world to invite them." : ""} Talk in the <b>Guild</b> chat tab.</p>
@@ -168,6 +194,7 @@ export class GuildPanel {
           audio.play("click", { volume: 0.5 });
         }),
       );
+      this.hookTabs();
       this.panel.querySelector(".leave")!.addEventListener("click", () => {
         const last = g.members.length === 1;
         if (!confirm(last ? "You're the last member — leaving closes the guild for good. Leave?" : "Leave the guild?")) return;
@@ -175,6 +202,29 @@ export class GuildPanel {
       });
     }
     this.panel.querySelector(".close")!.addEventListener("click", () => this.toggle());
+  }
+
+  private hookTabs() {
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const tab = b.dataset.tab as "members" | "hall";
+        if (tab === this.tab) return;
+        this.tab = tab;
+        audio.play("page", { volume: 0.4 });
+        if (tab === "hall") this.room.send("guildHallInfo", {});
+        this.render();
+      }),
+    );
+  }
+
+  /** Open straight on the Hall tab (tapping the hall banner). */
+  openHall() {
+    this.tab = "hall";
+    if (!this.open) this.toggle();
+    else {
+      this.room.send("guildHallInfo", {});
+      this.render();
+    }
   }
 
   private showInvite(m: { name: string; tag: string; from: string }) {

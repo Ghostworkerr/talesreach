@@ -30,3 +30,4 @@ export * from "./service.js";
 export * from "./waystones.js";
 export * from "./questGuide.js";
 export * from "./furniture.js";
+export * from "./guildHall.js";

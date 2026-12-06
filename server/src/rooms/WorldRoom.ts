@@ -6,6 +6,7 @@ import {
   FIRE_WARM_RANGE,
   INDOOR_MAPS,
   START_MAP,
+  STATION_RANGE,
   VIEW_RANGE,
   VIEW_RANGE_LEAVE,
   WORLD_MAPS,
@@ -22,7 +23,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE, feetBlocked } from "@talesreach/shared";
+  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP } from "@talesreach/shared";
 import { CampState, DishState, FurnitureState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -43,6 +44,7 @@ import { Market } from "./market.js";
 import { Law } from "./law.js";
 import { Guilds } from "./guilds.js";
 import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
+import { GuildHall } from "./guildHall.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
 import { QuestGuide } from "./questGuide.js";
@@ -68,6 +70,8 @@ const VIEW_EVERY_TICKS = 5;
 const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   mostWanted: 500,
   guildInfo: 500,
+  guildHallInfo: 500,
+  guildChestOpen: 300,
   houseInfo: 500,
   questTrack: 300,
   chestOpen: 300,
@@ -117,7 +121,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // Inside a house, "where you are" includes which house: chat never carries between homes.
     position: (sid) => {
       const p = this.state.players.get(sid);
-      return p && { x: p.x, y: p.y, map: this.housing.where(sid, p.map) };
+      return p && { x: p.x, y: p.y, map: this.whereOf(sid, p.map) };
     },
     reject: (client, reason) => this.reject(client, reason),
     guildMates: (sid) => this.guilds.mates(sid),
@@ -212,6 +216,29 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     sendWallet: (client) => this.inn.sendWallet(client),
     findPeer: (sid, pid) => this.social.findPeer(sid, pid),
     nearBoard: (sid) => this.quests.nearBoard(sid),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+    hasAssets: (guildId) => this.guildHall.hasAssets(guildId),
+  });
+  /** Guild treasuries and halls (task 3.6d). */
+  readonly guildHall: GuildHall = new GuildHall({
+    maps: this.maps,
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    guildOf: (sid) => this.guilds.guildOf(sid),
+    rankOf: (sid) => this.guilds.rankOf(sid),
+    onlineOf: (guildId) => this.guilds.onlineOf(guildId),
+    tagOf: (guildId) => this.guilds.tagOf(guildId),
+    travel: (sid, map, spot, sound) => {
+      const p = this.state.players.get(sid);
+      if (p) this.travel(sid, p, map, spot, sound === undefined ? "doorOpen" : sound);
+    },
     notifyNear: (sid, type, msg) => {
       const p = this.state.players.get(sid);
       if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
@@ -328,7 +355,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.crafting = new Crafting({
       homeStation: (p, station, range) => {
         const sid = [...this.state.players.entries()].find(([, q]) => q === p)?.[0];
-        return !!sid && this.home.stationNear(p, sid, station, range);
+        return !!sid && (this.home.stationNear(p, sid, station, range) || this.guildHall.stationNear(p, sid, station, range));
       },
       state: this.state,
       maps: this.maps,
@@ -455,6 +482,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => this.law.update(), 500);
     this.clock.setInterval(() => this.restSeated(), 1000);
     this.clock.setInterval(() => this.waystones.update(), 1000);
+    this.clock.setInterval(() => void this.guildHall.update().catch(() => undefined), 1000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -506,6 +534,14 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("guildRank", (client, msg) => void this.guilds.rank(client, msg).catch(() => undefined));
     this.handle("guildMotd", (client, msg) => void this.guilds.motd(client, msg).catch(() => undefined));
     this.handle("guildInfo", (client) => void this.guilds.sendInfo(client).catch(() => undefined));
+    this.handle("guildTreasury", (client, msg) => void this.guildHall.treasury(client, msg).catch(() => undefined));
+    this.handle("guildHallBuy", (client) => void this.guildHall.buyHall(client).catch(() => undefined));
+    this.handle("guildUpgrade", (client, msg) => void this.guildHall.upgrade(client, msg).catch(() => undefined));
+    this.handle("guildBanner", (client, msg) => void this.guildHall.banner(client, msg).catch(() => undefined));
+    this.handle("guildHallInfo", (client) => void this.guildHall.sendInfo(client).catch(() => undefined));
+    this.handle("guildChestOpen", (client) => void this.guildHall.openChest(client).catch(() => undefined));
+    this.handle("guildChestPut", (client, msg) => void this.guildHall.chest(client, msg.item, true).catch(() => undefined));
+    this.handle("guildChestTake", (client, msg) => void this.guildHall.chest(client, msg.item, false).catch(() => undefined));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
     this.handle("stand", (client) => this.standUp(client.sessionId));
@@ -595,6 +631,14 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       if (this.npcs?.has(msg.target)) void this.npcs.talk(client, msg.target);
       else if (msg.target.startsWith("weapon_rack")) this.combat?.openRack(client, msg.target);
       else if (msg.target.startsWith("anvil")) client.send("openCraft", { station: "anvil" });
+      else if (msg.target === "guild_chest") void this.guildHall.openChest(client).catch(() => undefined);
+      else if (msg.target.startsWith("gh_")) {
+        // A guild hall station: only if the hall has that upgrade and you're beside it.
+        const p = this.state.players.get(client.sessionId);
+        const station = msg.target.slice(3);
+        if (p && this.guildHall.stationNear(p, client.sessionId, station, STATION_RANGE)) client.send("openCraft", { station });
+        else this.reject(client, "too far");
+      }
       else if (this.crafting.stationOf(msg.target)) client.send("openCraft", { station: this.crafting.stationOf(msg.target) });
       else if (this.quests.isBoard(msg.target)) this.quests.openBoard(client);
       else if (this.farming.isPlot(msg.target)) client.send("openPlot", { plot: msg.target });
@@ -663,7 +707,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const s = seatSpot(point.type, point.x, point.y);
       pose = point.type === "bed" ? "lying" : "sitting";
       spot = { x: s.x, y: s.y, faceX: 0, faceY: s.faceY };
-      key = `${this.housing.where(sid, p.map)}:${target}`;
+      key = `${this.whereOf(sid, p.map)}:${target}`;
       for (const [other, seat] of this.seated) if (other !== sid && seat.key === key) return this.reject(client, "seat taken");
     } else {
       const fire = point?.type === "campfire" ? point : camp && camp.map === p.map ? { x: camp.x + 8, y: camp.y + 14 } : undefined;
@@ -758,6 +802,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.reps.join(client.sessionId);
     await this.law.join(client.sessionId);
     await this.guilds.join(client.sessionId);
+    await this.guildHall.load(this.guilds.guildOf(client.sessionId)).catch(() => undefined);
     await this.waystones.join(client.sessionId);
     this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
@@ -806,6 +851,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.waystones.leave(client.sessionId);
     this.guide.leave(client.sessionId);
     this.home.leave(client.sessionId);
+    this.guildHall.leave(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     const here = this.state.players.get(client.sessionId);
     if (account && here) {
@@ -877,7 +923,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const door = doorAt(map, player.x, player.y);
       if (door) {
         // Ward and house doors are decided by who owns the house and who may come in.
-        const dest = this.housing.door(sessionId, player.map, door.name) ?? { map: door.to, spot: door.spot };
+        const dest = this.guildHall.door(sessionId, player.map, door.name) ?? this.housing.door(sessionId, player.map, door.name) ?? { map: door.to, spot: door.spot };
         this.travel(sessionId, player, dest.map, dest.spot);
       }
     }
@@ -934,8 +980,13 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     const map = typeof o.map === "string" ? this.maps[o.map] : undefined;
     const x = Number(o.x);
     const y = Number(o.y);
-    const ok = !!map && o.map !== HOUSE_MAP && Number.isFinite(x) && Number.isFinite(y) && x > 0 && y > 0 && x < map.pixelWidth && y < map.pixelHeight && !feetBlocked(map.grid, x, y);
+    const ok = !!map && o.map !== HOUSE_MAP && o.map !== GUILD_HALL_MAP && Number.isFinite(x) && Number.isFinite(y) && x > 0 && y > 0 && x < map.pixelWidth && y < map.pixelHeight && !feetBlocked(map.grid, x, y);
     return { weapon, spot: ok ? { map: o.map as string, x, y } : undefined };
+  }
+
+  /** Which copy of a map someone is in (houses and guild halls are private copies). */
+  private whereOf(sid: string, map: string): string {
+    return map === GUILD_HALL_MAP ? this.guildHall.where(sid, map) : this.housing.where(sid, map);
   }
 
   /** Move a player to an arrival point on another map (through a door). */
@@ -956,6 +1007,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.combat?.onTravel(sessionId);
     this.crafting.cancel(sessionId);
     this.housing.arrived(sessionId, mapName);
+    this.guildHall.arrived(sessionId, mapName);
     this.standUp(sessionId);
     const client = this.clients.find((c) => c.sessionId === sessionId);
     if (client) {
@@ -987,8 +1039,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       else if (!visible && view.has(o)) view.remove(o);
     };
     // Players in a house interior only see the others in the same house.
-    const here = this.housing.where(client.sessionId, me.map);
-    this.state.players.forEach((p, sid) => apply(p, p === me || (sees(p) && this.housing.where(sid, p.map) === here)));
+    const here = this.whereOf(client.sessionId, me.map);
+    this.state.players.forEach((p, sid) => apply(p, p === me || (sees(p) && this.whereOf(sid, p.map) === here)));
     this.state.npcs.forEach((n) => apply(n, sees(n)));
     this.state.mobs.forEach((m) => apply(m, sees(m) && (this.combat?.mobVisible(m) ?? true)));
     this.state.camps.forEach((c) => apply(c, sees(c)));

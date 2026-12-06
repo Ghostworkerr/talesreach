@@ -213,3 +213,32 @@ room({
     r.onWall(15, 3, T.windowBottom);
   },
 });
+
+// ---- The Guild Hall (task 3.6d): every guild with a hall gets its own copy of this room. ----
+// The hearth, the guild's banner over the long tables and the shared chest are always there;
+// the workstations along the walls appear as the guild buys upgrades (the game draws them).
+room({
+  name: "guildhall", display: "Guild Hall", W: 30, H: 18, x0: 2, x1: 27, y0: 1, yb: 13, door: 14,
+  to: "ward", spot: "guildhall_front", mood: "tavern", ambience: "fire", surface: "wood",
+  furnish(r) {
+    r.put("furniture", 6, 4, rpg(T.hearthLit), true);
+    r.m.point("fireplace", "light", 6, 4);
+    r.m.point("campfire_hall", "campfire", 6, 5);
+    r.onWall(10, 3, T.torch);
+    r.onWall(19, 3, T.torch);
+    r.onWall(23, 3, T.windowBottom);
+    // The banner hangs on the north wall over the head of the tables.
+    r.m.point("guild_banner", "guild_banner", 14, 3);
+    r.m.point("guild_chest", "guild_chest", 15, 4);
+    r.m.solid(15, 4);
+    r.table(10, 8, 9);
+    r.table(10, 11, 9);
+    r.rug(12, 5, 17, 6);
+    for (const [x, y, id] of [[4, 4, T.barrel], [25, 4, T.keg], [25, 11, T.crateFood]]) r.put("furniture", x, y, rpg(id), true);
+    // Workstation spots (task 3.6d upgrades): solid, drawn only once bought.
+    for (const [name, x, y] of [["gh_workbench", 21, 5], ["gh_loom", 23, 5], ["gh_anvil", 4, 8], ["gh_brewery", 25, 7], ["gh_alchemy", 25, 9]]) {
+      r.m.point(name, name, x, y);
+      r.m.solid(x, y);
+    }
+  },
+});

@@ -64,6 +64,27 @@ for (const p of PLOTS) {
   for (let y = p.y0 + 1; y <= p.y0 + 3; y++) for (const x of [p.x0 - 2, p.x0 + 5]) if (x > 1 && x < W - 2 && !LANE_X.includes(x)) m.put("furniture", x, y, rpg(pick([T.bush, T.roundBush])), true);
   m.put("furniture", p.x0 + 4, p.y0 + 1, rpg(rand() < 0.5 ? T.barrel : T.crate), true);
 }
+// Task 3.6d: the Guild Hall at the head of the lane, a long building between the two north rows.
+// Every guild with a hall gets its own copy of the inside (an instance), like the cottages.
+{
+  const x0 = 24, y0 = 6, w = 7;
+  for (let c = 0; c < w; c++) {
+    const col = c === 0 ? 0 : c === w - 1 ? 2 : 1;
+    const g = [[T.gableTL, T.gableT, T.gableTR], [T.gableML, T.gableM, T.gableMR], [T.gableBL, T.gableB, T.gableBR]];
+    for (let r = 0; r < 3; r++) m.put("walls", x0 + c, y0 + r, rpg(g[r][col]), true);
+    m.put("walls", x0 + c, y0 + 3, rpg(col === 0 ? T.wallUpL : col === 2 ? T.wallUpR : T.wallUp), true);
+    m.put("walls", x0 + c, y0 + 4, rpg(col === 0 ? T.wallLoL : col === 2 ? T.wallLoR : T.wallLo), true);
+  }
+  for (const x of LANE_X) {
+    m.put("decor", x, y0 + 4, rpg(T.door));
+    m.clear(x, y0 + 4);
+  }
+  m.zone("guildhall_door", "door", LANE_X[0], y0 + 4, 2, 1, { to: "guildhall", spot: "guildhall_entry" });
+  m.point("guildhall_front", "arrival", LANE_X[0], y0 + 6);
+  // Guild flags either side of the doors (drawn by the game).
+  m.point("guildhall_flag_w", "guild_flag", x0 + 1, y0 + 4);
+  m.point("guildhall_flag_e", "guild_flag", x0 + w - 2, y0 + 4);
+}
 // Lamps along the lane.
 for (const y of [15, 19, 31, 35, 39]) for (const x of [26, 29]) if (!m.isSolid(x, y)) m.put("decor", x, y, rpg(T.lamp));
 
