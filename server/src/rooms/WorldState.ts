@@ -76,6 +76,16 @@ export class CampState extends Schema {
   @type("float64") until = 0;
 }
 
+/** A dish served on an inn table (owner request): everyone nearby sees it. def "" = empty plate. */
+export class DishState extends Schema {
+  @type("string") map = "";
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  @type("string") def = "";
+  /** Public id of who it's for. */
+  @type("string") owner = "";
+}
+
 /** A farm plot (task 2.11): who rents it and what's growing in its six squares. */
 export class PlotState extends Schema {
   @type("string") map = "";
@@ -140,6 +150,7 @@ export class WorldState extends Schema {
   @view() @type({ map: CampState }) camps = new MapSchema<CampState>();
   @view() @type({ map: NodeState }) nodes = new MapSchema<NodeState>();
   @view() @type({ map: PlotState }) plots = new MapSchema<PlotState>();
+  @view() @type({ map: DishState }) dishes = new MapSchema<DishState>();
   /** The bard's current song (index into BARD_SONGS) and a counter that changes on each request. */
   /** The region's weather (rolled by the server): now, before, and when it changed (epoch ms). */
   @type("string") weather = "clear";

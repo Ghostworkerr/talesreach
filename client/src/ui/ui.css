@@ -769,3 +769,19 @@
 .house-panel .give-up { margin-top: 10px; width: 100%; }
 .house-prompt { border-color: #7fc47a; }
 .house-banner { box-shadow: 0 0 24px rgba(127, 196, 122, 0.6); }
+
+/* Table service (owner request): the Order button and the menu. */
+.meal-btn { position: absolute; left: 50%; bottom: calc(96px + var(--safe-bottom)); transform: translateX(-50%); min-height: 48px; padding: 0 18px; font-size: 16px; }
+.meal-panel {
+  position: absolute; left: 50%; bottom: calc(150px + var(--safe-bottom)); transform: translateX(-50%);
+  width: min(360px, calc(100vw - 20px)); max-height: calc(100vh - 170px - var(--safe-top)); overflow-y: auto; font-size: 13px;
+}
+.meal-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.meal-panel h2 { margin: 2px 0; font: 700 18px Georgia, serif; color: var(--wood); }
+.meal-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.meal-panel .note { color: var(--ink-soft); font-size: 12px; margin: 2px 0 6px; }
+.meal-panel .dishes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.meal-panel .dish { width: 100%; min-height: 48px; display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 8px; text-align: left; }
+.meal-panel .dish .icon { font-size: 22px; }
+.meal-panel .dish small { display: block; font-size: 11px; color: var(--ink-soft); }
+.meal-panel .dish .price { font-weight: 700; }

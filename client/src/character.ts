@@ -100,6 +100,11 @@ export class CharacterView {
   private lying = false;
   /** Sitting on a chair or by a fire. */
   private sitting = false;
+  /** The look as seen from behind (for chairs that face away from you), and whether it's showing. */
+  private frontTexture: { key: string; frame?: number | string };
+  private backTexture: { key: string; frame?: number | string } | null = null;
+  private showingBack = false;
+  private chairBack: Phaser.GameObjects.Image | null = null;
   /** A roll or lunge sets the facing for a moment, whatever the movement says. */
   private faceLockUntil = 0;
   /** What's in hand (drawn in code at the right hand; a shield on the left arm). */
@@ -121,6 +126,7 @@ export class CharacterView {
   ) {
     this.lastX = x;
     this.lastY = y;
+    this.frontTexture = texture;
     // A soft shadow; yours gets a light ring so you can find yourself.
     this.shadow = scene.add.ellipse(0, 3, 12, 5, isMe ? 0xfff3c4 : 0x000000, isMe ? 0.55 : 0.3);
     this.flipper = scene.add.container(0, 0);
@@ -139,7 +145,10 @@ export class CharacterView {
   }
 
   /** Swap the character image (e.g. a player changed their look). */
-  setTexture(texture: { key: string; frame?: number | string }) {
+  setTexture(texture: { key: string; frame?: number | string }, back?: { key: string; frame?: number | string }) {
+    this.frontTexture = texture;
+    if (back) this.backTexture = back;
+    if (this.showingBack && this.backTexture) texture = this.backTexture;
     for (const name of DRAW_ORDER) {
       const [cx, cy, cw, ch] = PIECES[name];
       this.pieces[name].setTexture(texture.key, texture.frame).setCrop(cx, cy, cw, ch);
@@ -222,7 +231,23 @@ export class CharacterView {
   }
 
   /** Sit down (on a chair, by a fire) or stand up: knees bend, the body settles a little lower. */
-  setSitting(on: boolean) {
+  setSitting(on: boolean, fromBehind = false) {
+    // Sitting with your back to the viewer (chairs below a table): show the back of the character.
+    const back = on && fromBehind && !!this.backTexture;
+    if (back !== this.showingBack) {
+      this.showingBack = back;
+      const t = back ? this.backTexture! : this.frontTexture;
+      for (const name of DRAW_ORDER) {
+        const [cx, cy, cw, ch] = PIECES[name];
+        this.pieces[name].setTexture(t.key, t.frame).setCrop(cx, cy, cw, ch);
+      }
+      this.weaponArt.setVisible(!back);
+      this.shieldArt.setVisible(!back);
+      // The chair's back stays in front of their legs, so they really sit *in* it.
+      this.chairBack?.destroy();
+      this.chairBack = back ? this.scene.add.image(0, -1, "rpg", 191).setCrop(0, 6, 16, 10) : null;
+      if (this.chairBack) this.root.add(this.chairBack);
+    }
     if (on === this.sitting) return;
     this.sitting = on;
     this.scene.tweens.killTweensOf(this.flipper);

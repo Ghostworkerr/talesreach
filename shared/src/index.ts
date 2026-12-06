@@ -26,3 +26,4 @@ export * from "./crime.js";
 export * from "./guilds.js";
 export * from "./housing.js";
 export * from "./seats.js";
+export * from "./service.js";

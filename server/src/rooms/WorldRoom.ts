@@ -22,7 +22,7 @@ import {
   type ClientMessage,
   type ClientMessageType,
   type PendingInput, JOB_RANGE } from "@talesreach/shared";
-import { CampState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
+import { CampState, DishState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
 import { getAccountStore } from "../services.js";
@@ -42,6 +42,7 @@ import { Market } from "./market.js";
 import { Law } from "./law.js";
 import { Guilds } from "./guilds.js";
 import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
+import { TableService } from "./service.js";
 import { Reputations } from "./reputation.js";
 import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
@@ -379,6 +380,26 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.law.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => this.law.update(), 500);
     this.clock.setInterval(() => this.restSeated(), 1000);
+    this.service = new TableService({
+      state: this.state,
+      maps: this.maps,
+      account: (sid) => this.accountBySession.get(sid),
+      client: (sid) => this.clients.find((c) => c.sessionId === sid),
+      reject: (client, reason) => this.reject(client, reason),
+      sendWallet: (client) => this.inn.sendWallet(client),
+      seat: (sid) => {
+        const s = this.seated.get(sid);
+        return s?.pose === "sitting" ? s.target : undefined;
+      },
+      walkNpc: (id, to) => this.npcs?.chase(id, to),
+      holdNpc: (id, ms) => this.npcs?.hold(id, ms),
+      npcPosition: (id) => this.npcs?.position(id),
+      startEating: (sid) => !!this.combat?.perform(sid, "eating", 1800),
+      nourish: (client, def) => this.survival.nourish(client, def),
+      wouldHelp: (sid, def) => this.survival.wouldHelp(sid, def),
+      notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
+    });
+    this.clock.setInterval(() => this.service?.update(), 250);
     this.clock.setInterval(() => void this.housing.update().catch(() => undefined), 5000);
     this.clock.setInterval(() => this.quests.update(), 1000);
     this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
@@ -409,6 +430,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
     this.handle("stand", (client) => this.standUp(client.sessionId));
+    this.handle("orderMeal", (client, msg) => void this.service?.order(client, msg).catch(() => undefined));
+    this.handle("eatDish", (client, msg) => this.service?.eat(client, msg));
     this.handle("houseBuy", (client, msg) => void this.housing.buy(client, msg).catch(() => undefined));
     this.handle("houseAccess", (client, msg) => void this.housing.access(client, msg).catch(() => undefined));
     this.handle("houseDeposit", (client, msg) => void this.housing.coins(client, msg.coins, true).catch(() => undefined));
@@ -530,7 +553,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   }
 
   /** Who is sitting or lying where (seat key → so two people never share one chair). */
-  private readonly seated = new Map<string, { key: string; pose: Pose; hp: number }>();
+  private readonly seated = new Map<string, { key: string; target: string; pose: Pose; hp: number }>();
+  /** Table service at the inns (owner request). */
+  private service: TableService | null = null;
 
   /**
    * Sit on a chair, stool or pew, lie on a bed, or sit by a campfire (owner request). The client
@@ -566,7 +591,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (!this.combat?.perform(sid, pose, 350)) return this.reject(client, "busy");
     Object.assign(p, { x: spot.x, y: spot.y, faceX: spot.faceX, faceY: spot.faceY });
     this.queues.set(sid, []);
-    this.seated.set(sid, { key, pose, hp: p.hp });
+    this.seated.set(sid, { key, target, pose, hp: p.hp });
   }
 
   private standUp(sid: string) {
@@ -816,7 +841,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const d = Math.hypot(o.x - me.x, o.y - me.y);
       return view.has(o as never) ? d <= VIEW_RANGE_LEAVE * sight : d <= VIEW_RANGE * sight;
     };
-    const apply = (o: PlayerState | NpcState | MobState | CampState | NodeState, visible: boolean) => {
+    const apply = (o: PlayerState | NpcState | MobState | CampState | NodeState | DishState, visible: boolean) => {
       if (visible && !view.has(o)) view.add(o);
       else if (!visible && view.has(o)) view.remove(o);
     };
@@ -828,6 +853,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.camps.forEach((c) => apply(c, sees(c)));
     this.state.nodes.forEach((n) => apply(n, sees(n)));
     this.state.plots.forEach((n) => apply(n, sees(n)));
+    this.state.dishes.forEach((d) => apply(d, sees(d)));
   }
 
   /** The room is closing (server restart): save what changed. */

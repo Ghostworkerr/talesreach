@@ -20,7 +20,7 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.6b** is finished, tested (360 tests) and on `main`.
+Everything up to and including **task 3.6b** is finished, tested (363 tests) and on `main`.
 **Next task: 3.6c (build mode + furniture, Rested bonus, Homeward charm)**; 3.6 was split into 3.6a–d after the owner asked for housing, guild halls, building and more regions (plan in `docs/RESEARCH.md`) in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
@@ -324,6 +324,17 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   any step, "stand", travel or getting hurt stands you up; resting restores health/stamina
   (`POSE_REST` in `shared/src/seats.ts`). Client: tap a seat to walk over and sit; poses in
   `character.ts` (setSitting/setLying), floating "z"s in bed, sparks by the fire. Tests: `tests/seats.test.ts` (port 2617).
+  Chairs that face away from the viewer show the character from behind (`dollBackTexture` in
+  `client/src/doll.ts`: face covered with hair/skin colour, hair on top) with the chair back drawn in
+  front of their legs.
+- Table service (owner request): `shared/src/service.ts` (`TABLE_MENUS` per inn: waiter + dish prices),
+  `server/src/rooms/service.ts`. Sit on a chair in an inn → "orderMeal" {dish}: paid up front
+  (`spend`, logged "meal:<dish>"), the waiter (Tobin / Rowan) walks over (NPC chase) and a `DishState`
+  appears on the table in front of the chair (shared state, interest-managed). "eatDish" {id}: only
+  the owner, within reach, not too full → food effects (`Survival.nourish`), an empty plate stays 30 s;
+  dishes are cleared after 10 min. Dishes are not items (can't be carried, traded or sold). Client:
+  `client/src/dishView.ts` (code-drawn pixel food, steam, crumbs), `client/src/ui/mealPanel.ts`
+  (🍽️ Order button while seated). Tests: `tests/service.test.ts` (port 2618).
 
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
@@ -427,3 +438,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 3.6a done — a bigger world. The Crossroads now has four buildings you can walk into, each with a swinging sign: the Smithy (Gareth sells iron swords and helms and buys ore; anvil and forge inside), Pell's General Store (food, ale, warm clothes, camping kits), the Chapel of the Dawn (kneel with Sister Ama for a blessing that heals you, once every 10 minutes; ask her for a pardon) and the Watch House (Captain Orla; the jail cell is inside now). Follow the road east off the edge of the map to reach Millbrook, a second village: a river with a bridge, a turning water wheel, Hedda the miller (pays the best price for grain), the Mill Wheel Inn with Rowan's stew, its own quest board, well and Trading Post stall, wolves in the Northwood and boars and goblins across the river. 348 tests.
 - 2026-12-06: 3.6b done — player housing. On the East Road just before Millbrook, a lane leads north to the Hearthside Ward: a street of 12 cottages with name signs. Step into the door of one that says "For sale" to buy it (400 coins). Each owner gets their own private copy of the inside, with a hearth, bed and strongbox. Press 🏠 (or H) to choose who may come in: only you, your guild, or everyone. Anyone else who walks into your door knocks, and if you're home you get a "Let them in" button. Keep coins in the strongbox: 25 a week pays the upkeep. If it runs dry the house is locked ("dormant") but nothing is lost; pay to open it again. Giving a house up returns half the price plus the strongbox. Keys and fireworks pop when you buy. 356 tests.
 - 2026-12-06: Owner request — chairs, pews, stools, beds and campfires now work. Tap one: you walk over and sit down (or lie in bed, or sit by the fire facing it). Only one person per chair. Resting brings health and stamina back faster; in bed little "z"s float up, by the fire warm sparks rise. Take a step to stand up; getting hit gets you up too. 360 tests.
+- 2026-12-06: Owner request — chairs and table service. People sitting on chairs that face away from you are now shown from behind, tucked into the chair. Sit at a table in the Crossroads Inn or the Mill Wheel and a 🍽️ Order button appears: pick from the menu (bread, roast, stew, baked potato, fish, apples, ale) and Tobin or Rowan walks over and sets the dish on the table in front of you, steaming, for everyone to see. Tap it to eat; an empty plate with crumbs is left behind. 363 tests.

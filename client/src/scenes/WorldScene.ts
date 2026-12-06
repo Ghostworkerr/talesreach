@@ -41,7 +41,7 @@ import { WeatherView } from "../weather";
 import { Hud } from "../ui/hud";
 import { WORLD_ZOOM } from "../display";
 import { SHEETS, loadArt } from "../art";
-import { dollKey, dollTexture } from "../doll";
+import { dollBackTexture, dollKey, dollTexture } from "../doll";
 import type { UIScene } from "./UIScene";
 import { CharacterView, snap } from "../character";
 import { audio, type AmbienceLayer, type Mood, type Surface } from "../audio";
@@ -63,7 +63,9 @@ import { JobPanel } from "../ui/jobPanel";
 import { LawPanel } from "../ui/lawPanel";
 import { GuildPanel } from "../ui/guildPanel";
 import { HousePanel } from "../ui/housePanel";
-import { FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, type WardSign } from "@talesreach/shared";
+import { MealPanel } from "../ui/mealPanel";
+import { DishesView } from "../dishView";
+import { FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -158,6 +160,9 @@ export class WorldScene extends Phaser.Scene {
   private lawPanel: LawPanel | null = null;
   guildPanel: GuildPanel | null = null;
   housePanel: HousePanel | null = null;
+  /** Table service (owner request): dishes on the tables and the Order button. */
+  private dishes: DishesView | null = null;
+  private mealPanel: MealPanel | null = null;
   /** Who owns which cottage on the ward street (task 3.6b), and the labels drawn for them. */
   private wardSigns: WardSign[] = [];
   /** Tapped a chair, bed or campfire that's a walk away: sit once we get there. */
@@ -262,6 +267,7 @@ export class WorldScene extends Phaser.Scene {
     this.gather?.clear();
     this.questView?.clear();
     this.farm?.clear();
+    this.dishes?.clear();
     this.drawHouseLabels();
   }
 
@@ -302,6 +308,7 @@ export class WorldScene extends Phaser.Scene {
         const st = id ? this.room?.state.players.get(id) : undefined;
         this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0, guildTag: st.guildTag ?? "" } : undefined);
       }
+      else if (this.dishes?.tapAt(p)) return;
       else if (!this.trySit(p)) {
         this.pendingSit = null;
         this.walkTo(p);
@@ -576,6 +583,27 @@ export class WorldScene extends Phaser.Scene {
             this.drawHouseLabels();
           },
         });
+        // Table service at the inns (owner request).
+        const myPid = () => this.room?.state.players.get(this.room.sessionId)?.pid ?? "";
+        this.dishes = new DishesView(this, {
+          room,
+          mapName: () => this.world?.name ?? "",
+          myPid,
+          myPosition: () => this.predictor?.position,
+          avatar: (id) => this.avatars.get(id)?.view,
+          npcView: (id) => this.npcs.get(id)?.view,
+          toast: (text) => combatUi.toast(text),
+        });
+        this.mealPanel = new MealPanel(uiRoot, room, {
+          toast: (text) => combatUi.toast(text),
+          coins: () => this.hud?.wallet.coins ?? 0,
+          mapName: () => this.world?.name ?? "",
+          sittingOnChair: () => this.room?.state.players.get(this.room.sessionId)?.action === "sitting",
+          waiterName: () => {
+            const menu = TABLE_MENUS[this.world?.name ?? ""];
+            return (menu && this.room?.state.npcs.get(menu.waiter)?.name) || "The server";
+          },
+        });
         room.onMessage("houseBought", (m: { id: string; plot: number }) => this.houseBought(m.id, m.plot));
         room.onMessage("knocking", (m: { id: string }) => this.knocking(m.id));
         room.onMessage("strongbox", (m: { id: string }) => {
@@ -747,7 +775,7 @@ export class WorldScene extends Phaser.Scene {
       }
       const look = dollKey(p);
       if (look !== a.look) {
-        a.view.setTexture(dollTexture(this, p));
+        a.view.setTexture(dollTexture(this, p), dollBackTexture(this, p));
         a.look = look;
       }
     });
@@ -757,6 +785,7 @@ export class WorldScene extends Phaser.Scene {
     this.survival?.sync(state as never);
     this.gather?.sync(state as never);
     this.farm?.sync(state as never);
+    this.dishes?.sync(state as never);
     // Hungry, parched or freezing: you walk slower (the server says how much).
     const mine = state.players.get(room.sessionId) as { speed?: number } | undefined;
     if (this.predictor && mine?.speed) this.predictor.speed = mine.speed / 100;
@@ -793,6 +822,8 @@ export class WorldScene extends Phaser.Scene {
     this.gather?.update(deltaMs);
     this.questView?.update(deltaMs);
     this.farm?.update(deltaMs);
+    this.dishes?.update(deltaMs);
+    this.mealPanel?.update();
     this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
     this.updateZone();
     this.updateWorld(deltaMs);
@@ -1250,6 +1281,7 @@ export class WorldScene extends Phaser.Scene {
 
   private createAvatar(p: PlayerView, isMe: boolean): Avatar {
     const view = new CharacterView(this, dollTexture(this, p), p.x, p.y, isMe, isMe ? () => audio.footstep(this.surface) : undefined);
+    view.setTexture(dollTexture(this, p), dollBackTexture(this, p));
     const label = this.add
       .text(p.x, p.y - PLAYER_RADIUS - 4, nameLine(p.name, "", isMe), {
         fontFamily: "system-ui, sans-serif",

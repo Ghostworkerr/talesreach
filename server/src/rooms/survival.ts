@@ -251,19 +251,7 @@ export class Survival {
       const helps = (f.hunger && n.hunger < 98) || (f.thirst && n.thirst < 98) || (f.warmth && n.warmth < 98) || hurt;
       if (!helps) return this.h.reject(client, "not hungry");
       if (!combat?.perform(sid, "eating", EAT_MS)) return this.h.reject(client, "busy");
-      await this.consume(client, account, item.id, (d) => d === item.def, "eaten", undefined, () => {
-        const now = this.needs.get(sid);
-        if (!now) return;
-        this.needs.set(sid, {
-          hunger: Math.min(100, now.hunger + (f.hunger ?? 0)),
-          thirst: Math.min(100, now.thirst + (f.thirst ?? 0)),
-          warmth: Math.min(100, now.warmth + (f.warmth ?? 0)),
-        });
-        // Potions (task 3.2): health and stamina come back at once.
-        if (f.heal || f.stamina) combat?.restore(sid, f.heal ?? 0, f.stamina ?? 0);
-        this.h.notifyNear(p.map, p.x, p.y, "ate", { id: sid, def: item.def });
-        client.send("sound", { name: "eat" });
-      });
+      await this.consume(client, account, item.id, (d) => d === item.def, "eaten", undefined, () => this.nourish(client, item.def));
       return;
     }
     if (def.use === "camp") {
@@ -287,6 +275,33 @@ export class Survival {
       return;
     }
     this.h.reject(client, "can't use");
+  }
+
+  /** One portion's worth of food (from your bags, or a dish served at an inn table). */
+  nourish(client: Client, def: string) {
+    const sid = client.sessionId;
+    const f = ITEMS[def]?.food;
+    const now = this.needs.get(sid);
+    const p = this.h.state.players.get(sid);
+    if (!f || !now || !p) return;
+    this.needs.set(sid, {
+      hunger: Math.min(100, now.hunger + (f.hunger ?? 0)),
+      thirst: Math.min(100, now.thirst + (f.thirst ?? 0)),
+      warmth: Math.min(100, now.warmth + (f.warmth ?? 0)),
+    });
+    // Potions (task 3.2): health and stamina come back at once.
+    if (f.heal || f.stamina) this.h.combat()?.restore(sid, f.heal ?? 0, f.stamina ?? 0);
+    this.h.notifyNear(p.map, p.x, p.y, "ate", { id: sid, def });
+    client.send("sound", { name: "eat" });
+  }
+
+  /** Not too full to eat this? (Same rule as eating from your bags.) */
+  wouldHelp(sid: string, def: string): boolean {
+    const f = ITEMS[def]?.food;
+    const n = this.needs.get(sid);
+    if (!f || !n) return false;
+    const hurt = this.h.combat()?.needsRestoring(sid, f.heal ?? 0, f.stamina ?? 0) ?? false;
+    return !!((f.hunger && n.hunger < 98) || (f.thirst && n.thirst < 98) || (f.warmth && n.warmth < 98) || hurt);
   }
 
   /** Drink from the well or pond you're standing at. */

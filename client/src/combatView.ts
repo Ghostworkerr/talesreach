@@ -465,7 +465,7 @@ export class CombatView {
     }
     view.setLying(action === "downed" || action === "lying");
     // Chairs, pews and campfires (owner request): sit down, turned toward the fire.
-    view.setSitting(action === "sitting" || action === "sittingFire");
+    view.setSitting(action === "sitting" || action === "sittingFire", action === "sitting" && p.faceY < 0);
     if (action === "sittingFire") view.faceFor(p.faceX / 100);
     if (first) return;
     if (action.startsWith("attack") || action.startsWith("special")) {
