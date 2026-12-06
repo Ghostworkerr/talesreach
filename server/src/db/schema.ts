@@ -46,6 +46,9 @@ export const items = pgTable("items", {
   /** Durability left (gear); 0 for things that don't wear. */
   dur: integer("dur").notNull().default(0),
   place: text("place").notNull(),
+  /** Crafted gear (task 3.2): 0 Crude, 1 Common, 2 Fine, 3 Masterwork; and who made a Masterwork. */
+  quality: integer("quality").notNull().default(1),
+  maker: text("maker").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -67,6 +70,7 @@ export const marketListings = pgTable("market_listings", {
   def: text("def").notNull(),
   qty: integer("qty").notNull(),
   dur: integer("dur").notNull().default(0),
+  quality: integer("quality").notNull().default(1),
   price: integer("price").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
@@ -236,6 +240,9 @@ export const CREATE_TABLES = [
     price integer NOT NULL,
     expires_at timestamptz NOT NULL
   )`,
+  sql`ALTER TABLE items ADD COLUMN IF NOT EXISTS quality integer NOT NULL DEFAULT 1`,
+  sql`ALTER TABLE items ADD COLUMN IF NOT EXISTS maker text NOT NULL DEFAULT ''`,
+  sql`ALTER TABLE market_listings ADD COLUMN IF NOT EXISTS quality integer NOT NULL DEFAULT 1`,
   sql`CREATE TABLE IF NOT EXISTS market_orders (
     id serial PRIMARY KEY,
     buyer_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

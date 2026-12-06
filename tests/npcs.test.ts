@@ -142,3 +142,31 @@ describe("tipping the bard", () => {
     expect(state.bardSong).toBe(1);
   });
 });
+
+describe("NPCs at work with you", () => {
+  it("an NPC you're working a shift for stands still while held, then goes back to its routine", async () => {
+    const { Npcs } = await import("../server/src/rooms/npcRoom.js");
+    const { WorldState } = await import("../server/src/rooms/WorldState.js");
+    const state = new WorldState();
+    const npcs = new Npcs({
+      map, mapName: "inn", state, position: () => undefined, account: () => undefined,
+      isRented: async () => false, reject: () => undefined, broadcast: () => undefined,
+    });
+    // Mid-afternoon: the server walks between tables.
+    const t0 = WORLD_EPOCH_MS + WORLD_DAY_MS * 10 + (WORLD_DAY_MS * 15) / 24;
+    for (let i = 0; i < 40; i++) npcs.update(0.25, t0 + i * 250);
+    npcs.hold("server", 20_000, t0 + 10_000);
+    for (let i = 0; i < 60; i++) npcs.update(0.25, t0 + 10_000 + i * 250);
+    const held = { ...npcs.position("server")! };
+    for (let i = 0; i < 60; i++) npcs.update(0.25, t0 + 10_250 + i * 250);
+    expect(npcs.position("server")).toEqual(expect.objectContaining({ x: held.x, y: held.y }));
+    // Later the hold is over and it walks again.
+    let moved = false;
+    for (let i = 0; i < 400 && !moved; i++) {
+      npcs.update(0.25, t0 + 40_000 + i * 250);
+      const p = npcs.position("server")!;
+      moved = p.x !== held.x || p.y !== held.y;
+    }
+    expect(moved).toBe(true);
+  });
+});

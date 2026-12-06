@@ -347,6 +347,36 @@ export class SurvivalView {
       if (mine) audio.play("cloth", { volume: 0.3, detune: -800 });
     } else if (action === "smithing") {
       this.host.smith?.(id);
+    } else if (action === "carpentry") {
+      // Sawing: back and forth, with wood chips.
+      view.crouch(2400);
+      this.scene.time.addEvent({
+        delay: 300,
+        repeat: 6,
+        callback: () => {
+          view.lunge(2, 0, 120);
+          this.chipsAt(view.feet.x + 8, view.feet.y - 6, 0xc9a26a);
+          if (mine) audio.play("cloth", { volume: 0.25, detune: 900 });
+        },
+      });
+    } else if (action === "tailoring") {
+      // Working the loom: little nods and a flash of thread.
+      view.bob(6, -1, 200);
+      this.scene.time.addEvent({ delay: 400, repeat: 4, callback: () => this.chipsAt(view.feet.x + 6, view.feet.y - 10, 0x3b6ea8) });
+      if (mine) audio.play("cloth", { volume: 0.35 });
+    } else if (action === "alchemy" || action === "brewing") {
+      // Stirring the pot: bubbles rise.
+      view.crouch(2600);
+      const colour = action === "alchemy" ? 0x7bc46a : 0xffd84a;
+      this.scene.time.addEvent({
+        delay: 260,
+        repeat: 8,
+        callback: () => {
+          view.lunge(1, 0, 90);
+          this.bubble(view.feet.x + 8, view.feet.y - 8, colour);
+        },
+      });
+      if (mine) audio.play("splash" as SfxName, { volume: 0.3, detune: -400 });
     } else if (action === "camping") {
       // Hammering in the tent pegs.
       view.crouch(2300);
@@ -360,6 +390,18 @@ export class SurvivalView {
         },
       });
     }
+  }
+
+  private chipsAt(x: number, y: number, colour: number) {
+    for (let i = 0; i < 3; i++) {
+      const c = this.scene.add.rectangle(x, y, 1.2, 1.2, colour).setDepth(200_000);
+      this.scene.tweens.add({ targets: c, x: x + (Math.random() - 0.5) * 12, y: y + 6 + Math.random() * 4, alpha: 0, duration: 380, ease: "Quad.easeIn", onComplete: () => c.destroy() });
+    }
+  }
+
+  private bubble(x: number, y: number, colour: number) {
+    const b = this.scene.add.circle(x + (Math.random() - 0.5) * 4, y, 1 + Math.random(), colour, 0.8).setDepth(200_000);
+    this.scene.tweens.add({ targets: b, y: y - 10 - Math.random() * 6, alpha: 0, scale: 1.6, duration: 700, ease: "Sine.easeOut", onComplete: () => b.destroy() });
   }
 
   private onAte(id: string, def: string) {

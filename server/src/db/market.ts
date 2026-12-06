@@ -214,6 +214,7 @@ export interface ListingRecord extends ListingRow {
   def: string;
   qty: number;
   dur: number;
+  quality: number;
 }
 export interface OrderRecord extends OrderRow {
   buyerName: string;
@@ -225,7 +226,7 @@ export function marketViewOf(listings: ListingRecord[], orders: OrderRecord[], p
     listings: listings
       .filter((l) => l.sellerId === accountId || l.expiresAt > now)
       .slice(0, 120)
-      .map((l) => ({ id: l.id, seller: l.sellerName, def: l.def, qty: l.qty, dur: l.dur, price: l.price, expires: l.expiresAt, mine: l.sellerId === accountId })),
+      .map((l) => ({ id: l.id, seller: l.sellerName, def: l.def, qty: l.qty, dur: l.dur, quality: l.quality, price: l.price, expires: l.expiresAt, mine: l.sellerId === accountId })),
     orders: orders
       .filter((o) => o.qty > 0 && (o.buyerId === accountId || o.expiresAt > now))
       .slice(0, 120)

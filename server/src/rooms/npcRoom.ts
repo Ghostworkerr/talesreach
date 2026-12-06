@@ -34,6 +34,8 @@ export class Npcs {
   private readonly talks = new Map<string, number>();
   /** Which map each NPC is on. */
   private readonly mapOf = new Map<string, string>();
+  /** NPCs standing still until a time (someone is working a shift for them). */
+  private readonly heldUntil = new Map<string, number>();
 
   constructor(private readonly room: RoomHooks) {
     for (const def of NPC_DEFS) {
@@ -60,7 +62,7 @@ export class Npcs {
   /** Advance every NPC's routine and publish positions. */
   update(dt: number, nowMs = Date.now()) {
     for (const [id, brain] of this.brains) {
-      brain.update(dt, nowMs);
+      if ((this.heldUntil.get(id) ?? 0) <= nowMs) brain.update(dt, nowMs);
       const s = this.room.state.npcs.get(id);
       if (!s) continue;
       s.x = brain.x;
@@ -70,15 +72,20 @@ export class Npcs {
   }
 
   /** Is this player standing next to that NPC (vendors check before trading)? */
-  isNear(client: Client, id: string): boolean {
-    return !!this.near(client, id);
+  isNear(client: Client, id: string, range = INTERACT_RANGE): boolean {
+    return !!this.near(client, id, range);
   }
 
-  private near(client: Client, id: string): NpcBrain | undefined {
+  /** Keep an NPC where it is for a while (it's busy with someone, e.g. a job shift). */
+  hold(id: string, ms: number, nowMs = Date.now()) {
+    if (this.brains.has(id)) this.heldUntil.set(id, Math.max(this.heldUntil.get(id) ?? 0, nowMs + ms));
+  }
+
+  private near(client: Client, id: string, range = INTERACT_RANGE): NpcBrain | undefined {
     const npc = this.brains.get(id);
     const me = this.room.position(client.sessionId);
     if (!npc || !me || me.map !== this.mapOf.get(id)) return undefined;
-    return Math.hypot(npc.x - me.x, npc.y - me.y) <= INTERACT_RANGE ? npc : undefined;
+    return Math.hypot(npc.x - me.x, npc.y - me.y) <= range ? npc : undefined;
   }
 
   async talk(client: Client, id: string) {

@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 3.1** is finished, tested (290 tests) and on `main`.
-**Next task: 3.2 (all professions and crafting chains from GAME_SPEC §8; quality tiers; NPC jobs)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
+Everything up to and including **task 3.2** is finished, tested (301 tests) and on `main`.
+**Next task: 3.3 (reputation per town/faction; Fame/Infamy; titles shown above names)** in `docs/TASKS.md`. The Phase 1 and Phase 2 gates still wait for the owner's playtests;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -242,6 +242,22 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   sign `drawMarketSign`. Tests: `tests/market.test.ts` (store, both engines, incl. races) and
   `tests/market-live.test.ts` (real server, cheating clients).
 
+- Professions (from 3.2): new crops barley/hops/flax; goods flour, planks, linen, ale, potions
+  (`healing_draught` heals 40, `stamina_tonic` +60 stamina via `combat.restore`), gear `padded_tunic`,
+  `linen_hood`, `oak_bow`. Stations in `shared/src/crafting.ts` (`STATIONS`: fire, anvil, workbench,
+  loom, alchemy, brewery; `STATION_ACTION` = the animation name); map points `workbench_1` (54,68),
+  `loom_1` (57,69), `alchemy_1` (60,68), `brewery_1` (50,66) by the anvil. Quality tiers in
+  `shared/src/items.ts` (`QUALITY_NAMES` Crude/Common/Fine/Masterwork, `QUALITY_MULT`, `rollQuality`
+  from skill margin, `itemLabel`); items table has `quality` + `maker` (maker only on Masterwork);
+  armour, weapon power and durability scale with quality. NPC jobs: `shared/src/jobs.ts` (inn_server →
+  Tobin, stablehand → Marta, scribe → Bram; pay per right answer, promotion every 5 paid shifts +25%
+  pay, daily cap 60 coins per job, `JOB_RESULT_MS` pause between tasks). Server: tasks in
+  `server/src/world/jobs.ts` (answer kept server-side), shifts in `server/src/rooms/jobs.ts` (timed
+  answers, too-quick = wrong, walking off ends it, wages logged as `wage:<job>`); the NPC is held
+  still while you work (`Npcs.hold`). Client: `client/src/ui/jobPanel.ts`, workshop art in
+  `monsterArt.ts`, chore animations (sawing, loom, stirring bubbles) in `survivalView.ts`, quality
+  colours and "Made by" in the bag. Tests: `tests/professions.test.ts`.
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -286,6 +302,7 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.11 Farm plot | done | 8 rentable plots, carrots/cabbages/potatoes/wheat by season, watering (rain helps), grows only while you play, harvest, bread + baked potatoes |
 | 2.12 Low-data + quality + load test | done | Low/Medium/High quality, low-data mode, waking-up screen checked (live server woke in 3 s), 50-bot load test passes, security review (request spam throttled) |
 | 3.1 Trading + market + orders | done | face-to-face trade window, Trading Post listings (fee + tax), "wanted" orders filled even while the buyer is away, parcels |
+| 3.2 Professions, quality, NPC jobs | done | workbench, loom, alchemy table, brewing barrel; Crude→Masterwork gear with maker's name; shifts for Tobin, Marta and Bram with wages and promotions |
 | 3.2 | not started | next: professions, crafting chains, quality tiers, NPC jobs |
 
 ## Waiting for the owner
@@ -329,3 +346,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.11 done — farming. Eight plots of tilled earth in Brightfield Farms can be rented for 20 coins a week (one each; your first comes with a watering can). Buy seeds from Bram and sow carrots, cabbages, potatoes or wheat — each only in its seasons, and nothing grows in winter. Water them (or let the rain do it); like hunger, crops only grow while you're in the world. When they're ripe they sparkle; harvest them into your bags. Bake potatoes and turn three wheat into two loaves at any fire. Animations for sowing (a puff of earth), watering (a tipped can and falling drops), harvesting (produce flying to you) and crops swaying in the breeze. 265 tests.
 - 2026-12-06: 2.12 done — Phase 2 complete. Settings now have a Quality switch (Low/Medium/High: fewer raindrops and snowflakes, no flickering extra lights and no swaying crops on Low) and a Low-data mode (no music downloads, smaller map preloading; turned on by itself if the phone asks to save data). The waking-up screen was checked (the live server woke in 3 s). A 50-bot load test (`npm run loadtest`) passes easily. Security review: every message is schema-checked, size- and rate-limited and range-checked; one gap fixed — asking for your bag/shop/skills/quests over and over is now folded into a few answers so it can't hammer the database. 269 tests.
 - 2026-12-06: 3.1 done — trading. Tap another player → Trade: both put up to six things and some coins on the table; any change un-ticks both sides; when both accept the swap happens all at once (coins hop between you). The Trading Post at the red stall on the market square: list your things for sale (small fee; the post keeps 8% when it sells, the rest reaches you even while you're away), buy what others listed, post "wanted" orders (your coins are held) that others fill from their bags, and collect parcels. Nothing can be copied: items keep their ids, everything happens in one locked transaction and is logged. 290 tests.
+- 2026-12-06: 3.2 done — professions. Four new workshops by the anvil (workbench, loom, alchemy table, brewing barrel) with recipes for flour, planks, a bow, linen clothes, healing and stamina potions and ale; new crops barley, hops and flax. Crafted gear now comes out Crude, Common, Fine or Masterwork depending on skill (Masterwork carries your name and is tougher). Work shifts: Tobin (serving tables), Marta (stables) and Bram (copying notices) pay wages for a quick tapping game, with promotions and a daily cap; the NPC waits for you while you work. 301 tests.

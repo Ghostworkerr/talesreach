@@ -641,3 +641,30 @@
 .fly-coin { position: fixed; z-index: 50; pointer-events: none; font-size: 16px; }
 .trade-cheer { position: fixed; left: 50%; top: 45%; z-index: 50; pointer-events: none; font-size: 64px; }
 .market-panel, .trade-panel { z-index: 4; }
+
+/* NPC jobs (task 3.2) */
+.job-panel { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(420px, calc(100vw - 24px)); }
+.job-panel .head { display: flex; align-items: center; gap: 8px; }
+.job-panel h2 { margin: 2px 0 4px; font: 700 17px/1.2 Georgia, serif; color: var(--wood); flex: 1; }
+.job-panel .rank { font-size: 12px; color: var(--ink-soft); }
+.job-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.job-panel .count { margin: 0; font-size: 12px; color: var(--ink-soft); }
+.job-panel .prompt { margin: 6px 0; font-size: 16px; font-weight: 600; }
+.job-panel .timebar { height: 6px; border-radius: 3px; background: rgba(0,0,0,.15); overflow: hidden; margin-bottom: 8px; }
+.job-panel .timebar span { display: block; height: 100%; transform-origin: left; background: #7bc46a; }
+.job-panel .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.job-panel .choice { min-height: 48px; font-size: 15px; }
+.job-panel .choice.right { background: #7bc46a; color: #fff; }
+.job-panel .choice.wrong { background: #d2503c; color: #fff; }
+.job-panel .verdict { margin: 2px 0; font-weight: 700; }
+.job-panel .verdict.good { color: #3f8a32; }
+.job-panel .verdict.bad { color: #b03a28; }
+.job-panel .pay { font-size: 18px; font-weight: 700; color: #a87a10; margin: 6px 0; }
+.job-panel .promo { font-weight: 700; color: #a87a10; }
+.job-panel .note { color: var(--ink-soft); font-size: 12px; margin: 2px 0; }
+.job-panel .again { margin-top: 8px; width: 100%; }
+/* Item quality colours */
+.q0 { color: #7a6a5a; }
+.q2 { color: #2f7a3a; }
+.q3 { color: #a8700a; }
+.maker { font-style: italic; }

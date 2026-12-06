@@ -9,6 +9,8 @@ interface Host {
   openBag(): void;
 }
 
+const STATION_ICONS: Record<Station, string> = { fire: "🔥", anvil: "⚒️", workbench: "🪚", loom: "🧵", alchemy: "⚗️", brewery: "🍺" };
+
 /**
  * Crafting at a station (task 2.9): the anvil & forge (smelting, smithing) or a fire (cooking).
  * Shows each recipe with what it needs (what you have / need), the skill level it takes and how
@@ -92,9 +94,10 @@ export class CraftPanel {
       })
       .join("");
     this.panel.innerHTML = `
-      <div class="head"><h2>${station === "anvil" ? "⚒️" : "🔥"} ${STATION_NAMES[station]}</h2><button type="button" class="close" aria-label="Close">✕</button></div>
+      <div class="head"><h2>${STATION_ICONS[station]} ${STATION_NAMES[station]}</h2><button type="button" class="close" aria-label="Close">✕</button></div>
       <div class="recipes">${rows}</div>
-      ${station === "anvil" ? `<button type="button" class="btn small mend">🔧 Mend worn gear…</button>` : `<p class="note">Tip: raw meat and fish cook with one tap — use the Cook button by the fire.</p>`}`;
+      ${station === "anvil" ? `<button type="button" class="btn small mend">🔧 Mend worn gear…</button>` : station === "fire" ? `<p class="note">Tip: raw meat and fish cook with one tap — use the Cook button by the fire.</p>` : ""}
+      ${station === "fire" ? "" : `<p class="note">Skilled hands make finer gear: Crude, Common, Fine or Masterwork.</p>`}`;
     this.panel.querySelector(".close")!.addEventListener("click", () => this.close());
     this.panel.querySelector(".mend")?.addEventListener("click", () => {
       this.close();

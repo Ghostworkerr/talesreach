@@ -4,8 +4,13 @@ import {
   GATHER_MS,
   INTERACT_RANGE,
   NODE_INFO,
+  ITEMS,
+  QUALITY_NAMES,
   RECIPE_BY_ID,
+  STATION_ACTION,
+  STATION_RANGE,
   failChance,
+  rollQuality,
   isBagPlace,
   nodeKind,
   type ClientMessage,
@@ -37,6 +42,8 @@ export interface CraftingHooks {
   refreshInventory(sessionId: string): Promise<unknown>;
   notifyNear(map: string, x: number, y: number, type: string, msg: unknown): void;
   random?: () => number;
+  /** Character name (signed on Masterwork pieces). */
+  nameOf?(sessionId: string): string;
 }
 
 /** Something a player is busy doing (it finishes in `update`). */
@@ -134,7 +141,7 @@ export class Crafting {
     const p = this.h.state.players.get(sid);
     const recipe = RECIPE_BY_ID[msg.recipe];
     if (!account || !p || !recipe) return;
-    if (!this.atStation(p, recipe.station)) return this.h.reject(client, recipe.station === "fire" ? "no fire" : "no anvil");
+    if (!this.atStation(p, recipe.station)) return this.h.reject(client, stationRefusal(recipe.station));
     const combat = this.h.combat();
     if ((combat?.skillLevel(sid, recipe.skill) ?? 1) < recipe.level) return this.h.reject(client, "skill too low");
     if (this.jobs.has(sid) || this.busy.has(sid)) return this.h.reject(client, "busy");
@@ -143,7 +150,7 @@ export class Crafting {
       const items = await getAccountStore().inventory(account.id);
       const has = (def: string) => items.filter((i) => i.def === def && isBagPlace(i.place)).reduce((n, i) => n + i.qty, 0);
       if (Object.entries(recipe.inputs).some(([def, qty]) => has(def) < qty)) return this.h.reject(client, "missing");
-      const action = recipe.station === "fire" ? "cooking" : "smithing";
+      const action = STATION_ACTION[recipe.station];
       if (!combat?.perform(sid, action, recipe.ms, now)) return this.h.reject(client, "busy");
       this.jobs.set(sid, { kind: "craft", recipe, start: now, at: now + recipe.ms, map: p.map });
     } finally {
@@ -217,7 +224,7 @@ export class Crafting {
 
   private async finishCraft(client: Client, account: Account, p: PlayerState, recipe: Recipe) {
     const sid = client.sessionId;
-    if (!this.atStation(p, recipe.station)) return this.h.reject(client, recipe.station === "fire" ? "no fire" : "no anvil");
+    if (!this.atStation(p, recipe.station)) return this.h.reject(client, stationRefusal(recipe.station));
     const combat = this.h.combat();
     const level = combat?.skillLevel(sid, recipe.skill) ?? 1;
     const store = getAccountStore();
@@ -230,11 +237,16 @@ export class Crafting {
       combat?.practiseSkill(sid, recipe.skill, Math.ceil(recipe.xp / 2));
       client.send("crafted", { recipe: recipe.id, ok: false, def: recipe.output.def, ruined: first.def });
     } else {
-      const result = await store.exchange(account.id, { take, give: [recipe.output], reason: `craft:${recipe.id}` });
+      // Gear comes out Crude, Common, Fine or (rarely) a signed Masterwork (task 3.2).
+      const gear = ITEMS[recipe.output.def]?.stack === 1;
+      const quality = gear ? rollQuality(level - recipe.level, this.random()) : 1;
+      const maker = quality === 3 ? (this.h.nameOf?.(sid) ?? "") : "";
+      const give: Grant[] = [{ ...recipe.output, ...(gear ? { quality } : {}), ...(maker ? { maker } : {}) }];
+      const result = await store.exchange(account.id, { take, give, reason: `craft:${recipe.id}` });
       if (result !== "ok") return this.h.reject(client, result === "full" ? "bags full" : result);
-      combat?.practiseSkill(sid, recipe.skill, recipe.xp);
-      client.send("crafted", { recipe: recipe.id, ok: true, def: recipe.output.def, qty: recipe.output.qty });
-      this.h.notifyNear(p.map, p.x, p.y, "craftDone", { id: sid, def: recipe.output.def });
+      combat?.practiseSkill(sid, recipe.skill, recipe.xp + (quality >= 2 ? Math.ceil(recipe.xp / 4) : 0));
+      client.send("crafted", { recipe: recipe.id, ok: true, def: recipe.output.def, qty: recipe.output.qty, ...(gear ? { quality, qualityName: QUALITY_NAMES[quality] } : {}) });
+      this.h.notifyNear(p.map, p.x, p.y, "craftDone", { id: sid, def: recipe.output.def, quality });
     }
     await this.h.refreshInventory(sid);
   }
@@ -242,6 +254,18 @@ export class Crafting {
   private atStation(p: PlayerState, station: Recipe["station"]): boolean {
     if (station === "fire") return this.h.fireNear(p.map, p.x, p.y);
     const map = this.h.maps[p.map];
-    return !!map?.points.some((pt) => pt.type === "anvil" && Math.hypot(pt.x - p.x, pt.y - p.y) <= ANVIL_CRAFT_RANGE);
+    const range = station === "anvil" ? ANVIL_CRAFT_RANGE : STATION_RANGE;
+    return !!map?.points.some((pt) => pt.type === station && Math.hypot(pt.x - p.x, pt.y - p.y) <= range);
   }
+
+  /** Is this map point a workstation (task 3.2)? Returns its kind. */
+  stationOf(target: string): Recipe["station"] | null {
+    const m = /^(workbench|loom|alchemy|brewery)(_\d+)?$/.exec(target);
+    return m ? (m[1] as Recipe["station"]) : null;
+  }
+}
+
+/** Why you can't craft here, as a short reason the client turns into words. */
+function stationRefusal(station: Recipe["station"]): string {
+  return station === "fire" ? "no fire" : station === "anvil" ? "no anvil" : `no ${station}`;
 }

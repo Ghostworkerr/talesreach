@@ -46,6 +46,7 @@ export interface ListingView {
   def: string;
   qty: number;
   dur: number;
+  quality: number;
   price: number;
   expires: number;
   mine: boolean;

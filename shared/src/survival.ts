@@ -119,6 +119,9 @@ export interface Nourishment {
   hunger?: number;
   thirst?: number;
   warmth?: number;
+  /** Potions (task 3.2): health and stamina back at once. */
+  heal?: number;
+  stamina?: number;
 }
 
 /** Cooking: raw thing → cooked thing (at a campfire). */

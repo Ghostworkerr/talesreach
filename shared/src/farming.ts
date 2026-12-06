@@ -7,7 +7,7 @@ import type { Season } from "./clock.js";
  * them for you) and harvest when ripe. Crops only grow in their seasons, and — like hunger —
  * only while you're in the world. The client asks; the server plants, grows and pays out.
  */
-export const CROP_IDS = ["carrot", "cabbage", "potato", "wheat"] as const;
+export const CROP_IDS = ["carrot", "cabbage", "potato", "wheat", "barley", "hops", "flax"] as const;
 export type CropId = (typeof CROP_IDS)[number];
 
 export interface CropDef {
@@ -28,6 +28,9 @@ export const CROPS: Record<CropId, CropDef> = {
   cabbage: { name: "Cabbages", seed: "cabbage_seeds", produce: "cabbage", seasons: ["Spring", "Autumn"], growMs: 60 * MIN, leaf: 0x8fc36a, fruit: 0xb9e08c },
   potato: { name: "Potatoes", seed: "potato_seeds", produce: "potato", seasons: ["Spring", "Summer"], growMs: 80 * MIN, leaf: 0x4f8f34, fruit: 0xc9a46a },
   wheat: { name: "Wheat", seed: "wheat_seeds", produce: "wheat", seasons: ["Summer", "Autumn"], growMs: 120 * MIN, leaf: 0x9fbf4a, fruit: 0xe6c65a },
+  barley: { name: "Barley", seed: "barley_seeds", produce: "barley", seasons: ["Spring", "Summer"], growMs: 90 * MIN, leaf: 0xa8c060, fruit: 0xd8c27a },
+  hops: { name: "Hops", seed: "hops_seeds", produce: "hops", seasons: ["Summer", "Autumn"], growMs: 100 * MIN, leaf: 0x3f8f3a, fruit: 0x9fd86a },
+  flax: { name: "Flax", seed: "flax_seeds", produce: "flax", seasons: ["Spring", "Summer"], growMs: 70 * MIN, leaf: 0x6fa850, fruit: 0x7a9ee8 },
 };
 
 /** A plot is 3 × 2 squares of tilled earth. */

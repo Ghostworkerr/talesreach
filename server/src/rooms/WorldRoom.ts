@@ -1,6 +1,7 @@
 import { Room, ServerError, type Client, type Deferred } from "@colyseus/core";
 import { StateView } from "@colyseus/schema";
 import {
+  type SkillId,
   FIRE_WARM_RANGE,
   INDOOR_MAPS,
   START_MAP,
@@ -18,8 +19,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput,
-} from "@talesreach/shared";
+  type PendingInput, JOB_RANGE } from "@talesreach/shared";
 import { CampState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -37,6 +37,7 @@ import { Vendors } from "./vendor.js";
 import { Quests } from "./quests.js";
 import { Farming } from "./farming.js";
 import { Market } from "./market.js";
+import { Jobs } from "./jobs.js";
 
 /** How often changed skills are written to the database. */
 const SKILL_SAVE_MS = 20_000;
@@ -139,6 +140,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   });
   /** Quests, the board, bounties and NPC memory (task 2.10). */
   quests!: Quests;
+  /** NPC jobs (task 3.2). */
+  jobs!: Jobs;
   /** Player trades and the Trading Post (task 3.1). */
   market!: Market;
   /** Rented farm plots (task 2.11). */
@@ -160,6 +163,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.crafting = new Crafting({
       state: this.state,
       maps: this.maps,
+      nameOf: (sid) => this.state.players.get(sid)?.name ?? "",
       account: (sid) => this.accountBySession.get(sid),
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
       reject: (client, reason) => this.reject(client, reason),
@@ -182,6 +186,20 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
     void this.farming.load().catch(() => undefined);
+    this.jobs = new Jobs({
+      account: (sid) => this.accountBySession.get(sid),
+      client: (sid) => this.clients.find((c) => c.sessionId === sid),
+      reject: (client, reason) => this.reject(client, reason),
+      nearNpc: (client, npc) => this.npcs?.isNear(client, npc, JOB_RANGE) ?? false,
+      holdNpc: (npc, ms) => this.npcs?.hold(npc, ms),
+      practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill as SkillId, amount),
+      sendWallet: (client) => this.inn.sendWallet(client),
+      busy: (sid) => (this.combat?.isDowned(sid) ?? false) || this.market.isTrading(sid),
+      notifyNear: (sid, type, msg) => {
+        const p = this.state.players.get(sid);
+        if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+      },
+    });
     this.market = new Market({
       maps: this.maps,
       account: (sid) => this.accountBySession.get(sid),
@@ -223,7 +241,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       broadcast: (type, msg) => this.broadcast(type, msg),
       recall: (sid, npc) => this.quests.recall(sid, npc),
       met: (sid, npc) => this.quests.remember(sid, npc, "met", 3),
-      questOptions: (sid, npc) => this.quests.npcOptions(sid, npc),
+      questOptions: (sid, npc) => [...this.quests.npcOptions(sid, npc), ...this.jobs.npcOptions(npc)],
     });
 
     this.combat = new Combat({
@@ -253,6 +271,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
     this.clock.setInterval(() => void this.farming.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => this.market.update(), 1000);
+    this.clock.setInterval(() => this.jobs.update(), 500);
     // Old listings become parcels for their sellers; old orders give their coins back.
     this.clock.setInterval(() => void getAccountStore().expireMarket(Date.now()).catch(() => undefined), 60_000);
 
@@ -299,6 +318,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("tradeOffer", (client, msg) => void this.market.offer(client, msg).catch(() => undefined));
     this.handle("tradeAccept", (client) => void this.market.accept(client).catch(() => undefined));
     this.handle("tradeCancel", (client) => this.market.cancel(client));
+    this.handle("jobStart", (client, msg) => void this.jobs.start(client, msg).catch(() => undefined));
+    this.handle("jobAnswer", (client, msg) => this.jobs.answer(client, msg));
+    this.handle("jobQuit", (client) => this.jobs.quit(client));
 
     this.handle("ping", (client, msg) => {
       client.send("pong", { n: msg.n });
@@ -324,6 +346,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       if (this.npcs?.has(msg.target)) void this.npcs.talk(client, msg.target);
       else if (msg.target.startsWith("weapon_rack")) this.combat?.openRack(client, msg.target);
       else if (msg.target.startsWith("anvil")) client.send("openCraft", { station: "anvil" });
+      else if (this.crafting.stationOf(msg.target)) client.send("openCraft", { station: this.crafting.stationOf(msg.target) });
       else if (this.quests.isBoard(msg.target)) this.quests.openBoard(client);
       else if (this.farming.isPlot(msg.target)) client.send("openPlot", { plot: msg.target });
       else if (this.market.isPost(msg.target)) void this.market.open(client).catch(() => undefined);
@@ -429,6 +452,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
     this.crafting.cancel(client.sessionId);
     this.market.leave(client.sessionId);
+    this.jobs.leave(client.sessionId);
     const journal = this.quests.leave(client.sessionId);
     if (account && journal) void getAccountStore().saveJournal(account.id, journal).catch(() => undefined);
     const needs = this.survival.leave(client.sessionId);

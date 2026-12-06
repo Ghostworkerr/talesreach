@@ -29,8 +29,17 @@ export function nodeKind(name: string): NodeKind | null {
 export const GATHER_MS = 1600;
 export const FISH_MS = 3200;
 
-export type Station = "fire" | "anvil";
-export const STATION_NAMES: Record<Station, string> = { fire: "Fire", anvil: "Anvil & forge" };
+export const STATIONS = ["fire", "anvil", "workbench", "loom", "alchemy", "brewery"] as const;
+export type Station = (typeof STATIONS)[number];
+export const STATION_NAMES: Record<Station, string> = {
+  fire: "Fire", anvil: "Anvil & forge", workbench: "Workbench", loom: "Loom", alchemy: "Alchemy table", brewery: "Brewing barrel",
+};
+/** The animation each station plays while you work (task 3.2). */
+export const STATION_ACTION: Record<Station, string> = {
+  fire: "cooking", anvil: "smithing", workbench: "carpentry", loom: "tailoring", alchemy: "alchemy", brewery: "brewing",
+};
+/** How close you must stand to a workstation (map point of the same type). */
+export const STATION_RANGE = 36;
 
 export interface Recipe {
   id: string;
@@ -56,7 +65,18 @@ export const RECIPES: Recipe[] = [
   r("cook_fish", "Grilled fish", "fire", "cooking", 1, { raw_fish: 1 }, "cooked_fish", 2000, 14),
   r("mushroom_stew", "Mushroom stew", "fire", "cooking", 5, { mushroom: 2, herbs: 1 }, "mushroom_stew", 3000, 26),
   r("bake_potato", "Baked potato", "fire", "cooking", 1, { potato: 1 }, "baked_potato", 2000, 12),
-  r("bake_bread", "Bake bread", "fire", "cooking", 3, { wheat: 3 }, "bread", 3000, 20, 2),
+  r("bake_bread", "Bake bread", "fire", "cooking", 3, { flour: 2 }, "bread", 3000, 20, 2),
+  // ---- task 3.2: the chains (each needs things from at least one other way of life) ----
+  r("grind_flour", "Grind flour", "workbench", "cooking", 1, { wheat: 2 }, "flour", 2500, 10),
+  r("saw_planks", "Saw planks", "workbench", "carpentry", 1, { logs: 2 }, "planks", 2500, 12, 2),
+  r("carve_bow", "Carve an oak bow", "workbench", "carpentry", 8, { planks: 3, leather: 1 }, "oak_bow", 5000, 60),
+  r("spin_linen", "Spin & weave linen", "loom", "tailoring", 1, { flax: 3 }, "linen", 3000, 14),
+  r("sew_hood", "Sew a linen hood", "loom", "tailoring", 3, { linen: 2 }, "linen_hood", 3500, 26),
+  r("sew_cap", "Stitch a leather cap", "loom", "tailoring", 5, { leather: 2, linen: 1 }, "leather_cap", 3500, 32),
+  r("sew_tunic", "Sew a padded tunic", "loom", "tailoring", 8, { linen: 3, leather: 1 }, "padded_tunic", 5000, 55),
+  r("brew_healing", "Brew a healing draught", "alchemy", "alchemy", 1, { herbs: 2, berries: 2 }, "healing_draught", 3500, 18),
+  r("brew_tonic", "Steep a stamina tonic", "alchemy", "alchemy", 4, { mushroom: 2, herbs: 1 }, "stamina_tonic", 3500, 24),
+  r("brew_ale", "Brew ale", "brewery", "brewing", 1, { barley: 2, hops: 1 }, "ale", 4000, 18, 2),
   r("smelt_iron", "Smelt iron", "anvil", "smithing", 1, { iron_ore: 2, logs: 1 }, "iron_ingot", 3000, 16),
   r("smelt_scrap", "Melt down scrap", "anvil", "smithing", 1, { scrap_metal: 3 }, "iron_ingot", 3000, 12),
   r("forge_helm", "Forge an iron helm", "anvil", "smithing", 5, { iron_ingot: 2, leather: 1 }, "iron_helm", 4000, 40),

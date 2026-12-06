@@ -58,7 +58,27 @@ export function drawCrop(g: Phaser.GameObjects.Graphics, crop: CropId | null, st
     g.fillStyle(0x6e8a3a, 1).fillRect(-0.5, -2, 1, 2);
     return;
   }
-  if (crop === "wheat") {
+  if (crop === "hops") {
+    // A climbing vine up a pole, with pale green cones when ripe.
+    const h = 4 + stage * 3;
+    g.fillStyle(0x8a6a42, 1).fillRect(-0.5, -h - 2, 1, h + 2);
+    g.fillStyle(c.leaf, 1);
+    for (let y = 1; y < h; y += 3) g.fillTriangle(0, -y, y % 2 ? -3 : 3, -y - 1.5, 0, -y - 2.5);
+    if (stage >= RIPE) {
+      g.fillStyle(c.fruit, 1);
+      for (let y = 3; y < h; y += 4) g.fillEllipse(y % 2 ? 2 : -2, -y, 2, 3);
+    }
+    return;
+  }
+  if (crop === "flax") {
+    const h = 3 + stage * 2.5;
+    for (const dx of [-3, -1, 1, 3]) {
+      g.fillStyle(c.leaf, 1).fillRect(dx, -h, 0.7, h);
+      if (stage >= RIPE) g.fillStyle(c.fruit, 1).fillCircle(dx + 0.3, -h, 1.2);
+    }
+    return;
+  }
+  if (crop === "wheat" || crop === "barley") {
     const h = 3 + stage * 3;
     for (const dx of [-4, -1.5, 1, 3.5]) {
       g.fillStyle(c.leaf, 1).fillRect(dx, -h, 1, h);

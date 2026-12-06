@@ -309,6 +309,14 @@ for (const layer of ["decor", "furniture", "above"]) m.put(layer, 57, 80, 0);
 m.point("quest_board_1", "quest_board", 57, 80);
 m.solid(57, 80);
 
+// The craft yard by the inn (task 3.2): a carpenter's workbench, a loom, an alchemy table and a
+// brewing barrel (drawn by the game; solid). Free town workstations for everyone.
+for (const [name, type, x, y] of [["workbench_1", "workbench", 54, 68], ["loom_1", "loom", 57, 69], ["alchemy_1", "alchemy", 60, 68], ["brewery_1", "brewery", 50, 66]]) {
+  for (const layer of ["decor", "furniture", "above"]) m.put(layer, x, y, 0);
+  m.point(name, type, x, y);
+  m.solid(x, y);
+}
+
 // The Trading Post (task 3.1): the red stall at the west end of the market square. Players list
 // goods for each other, post orders and collect parcels here. The stall tile is already solid.
 m.point("market_1", "market", 59, 79);

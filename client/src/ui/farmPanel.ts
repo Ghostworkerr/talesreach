@@ -78,7 +78,7 @@ export class FarmPanel {
     const season = this.host.season();
     let body: string;
     if (!rented) {
-      body = `<p>Six squares of good earth in Brightfield Farms. Grow carrots, cabbages, potatoes or wheat — each in its season.</p>
+      body = `<p>Six squares of good earth in Brightfield Farms. Grow carrots, cabbages, potatoes, wheat, barley, hops or flax — each in its season.</p>
         <p class="note">Rent: <b>🪙 ${PLOT_RENT}</b> a week. Comes with a watering can. One plot each.</p>
         <button type="button" class="btn" data-act="rent">Rent this plot (🪙 ${PLOT_RENT})</button>`;
     } else if (!mine) {

@@ -71,7 +71,23 @@ export const ITEMS: Record<string, ItemDef> = {
   cabbage: { ...stuff("cabbage", "Cabbage", "🥬", "food", 3, "A big leafy head. Filling, if dull."), food: { hunger: 16, thirst: 6 } },
   potato: { ...stuff("potato", "Potato", "🥔", "food", 2, "Better baked. Much better baked."), food: { hunger: 6 } },
   baked_potato: { ...stuff("baked_potato", "Baked potato", "🥔", "food", 5, "Hot, fluffy, with a crispy skin."), food: { hunger: 30, warmth: 10 } },
-  wheat: stuff("wheat", "Wheat", "🌾", "material", 2, "Golden sheaves. Bake three into a loaf at any fire."),
+  wheat: stuff("wheat", "Wheat", "🌾", "material", 2, "Golden sheaves. Grind them into flour at a workbench."),
+  // ---- crafting chains (task 3.2) ----
+  barley_seeds: stuff("barley_seeds", "Barley seeds", "🌱", "material", 1, "Sow in spring or summer. Brewers want the grain."),
+  hops_seeds: stuff("hops_seeds", "Hop cuttings", "🌱", "material", 2, "Sow in summer or autumn. The bitter in good ale."),
+  flax_seeds: stuff("flax_seeds", "Flax seeds", "🌱", "material", 1, "Sow in spring or summer. Spun into linen at the loom."),
+  barley: stuff("barley", "Barley", "🌾", "material", 2, "Whiskery grain. Brew it with hops."),
+  hops: stuff("hops", "Hops", "🍃", "material", 3, "Green, papery cones that smell of pine."),
+  flax: stuff("flax", "Flax", "🌾", "material", 2, "Long blue-flowered stalks. Spin three into linen."),
+  flour: stuff("flour", "Flour", "🥣", "material", 3, "Fine and white. Bake two into a pair of loaves at a fire."),
+  linen: stuff("linen", "Linen", "🧵", "material", 8, "Woven flax cloth. Tailors sew it into clothes."),
+  planks: stuff("planks", "Planks", "🪚", "material", 3, "Sawn and planed. Carpenters build with them."),
+  ale: { ...stuff("ale", "Ale", "🍺", "food", 6, "Brown, frothy and warming. The inn's favourite."), food: { thirst: 30, warmth: 6 } },
+  healing_draught: { ...stuff("healing_draught", "Healing draught", "🧪", "food", 14, "Herbs and berries, steeped and strained. Closes cuts fast.", 10), food: { thirst: 5, heal: 40 } },
+  stamina_tonic: { ...stuff("stamina_tonic", "Stamina tonic", "🍵", "food", 12, "Bitter mushroom tea. You feel like running.", 10), food: { thirst: 8, stamina: 60 } },
+  padded_tunic: gear({ id: "padded_tunic", name: "Padded tunic", icon: "👕", kind: "armour", slot: "body", armour: 3, durability: 90, warmth: 12, value: 34, blurb: "Quilted linen over soft leather. Warm, and it turns a blade." }),
+  linen_hood: gear({ id: "linen_hood", name: "Linen hood", icon: "🧣", kind: "armour", slot: "head", armour: 1, durability: 60, warmth: 8, value: 16, blurb: "Keeps the wind off your ears." }),
+  oak_bow: gear({ id: "oak_bow", name: "Oak bow", icon: "🏹", kind: "weapon", slot: "weapon", weapon: "bow", durability: 140, value: 50, blurb: "A carpenter's bow, strung with a hunter's leather grip." }),
   watering_can: stuff("watering_can", "Watering can", "🪣", "tool", 6, "Fill it at any well or pond and water your crops.", 1),
   berries: { ...stuff("berries", "Wild berries", "🫐", "food", 1, "Sweet and juicy, picked from a bush."), food: { hunger: 6, thirst: 5 } },
   mushroom: { ...stuff("mushroom", "Mushroom", "🍄", "food", 2, "A fat brown forest mushroom. Better in a stew."), food: { hunger: 5 } },
@@ -113,8 +129,8 @@ export function armourFactor(points: number): number {
 }
 
 /** Coins to mend an item from `dur` back to full (a sink: about half its worth for a full repair). */
-export function repairCost(def: ItemDef, dur: number): number {
-  const max = def.durability ?? 0;
+export function repairCost(def: ItemDef, dur: number, quality = 1): number {
+  const max = maxDurability(def, quality);
   if (!max || dur >= max) return 0;
   return Math.max(1, Math.ceil((def.value * (max - dur)) / max / 2));
 }
@@ -126,6 +142,38 @@ export interface ItemView {
   qty: number;
   dur: number;
   place: string;
+  /** Crafted gear (task 3.2): 0 Crude, 1 Common (default), 2 Fine, 3 Masterwork. */
+  quality?: number;
+  /** Masterwork pieces carry their maker's name. */
+  maker?: string;
+}
+
+/** Quality tiers for crafted gear (task 3.2). Better pieces protect, hit and last a little more. */
+export const QUALITY_NAMES = ["Crude", "Common", "Fine", "Masterwork"] as const;
+export const QUALITY_MULT = [0.85, 1, 1.12, 1.25] as const;
+export const qualityOf = (it: { quality?: number }) => Math.max(0, Math.min(3, it.quality ?? 1));
+/** How many hits a piece lasts when new or mended (quality scales it). */
+export const maxDurability = (def: ItemDef, quality = 1) => Math.round((def.durability ?? 0) * QUALITY_MULT[Math.max(0, Math.min(3, quality))]!);
+/** "Fine Iron helm", "Iron helm". */
+export function itemLabel(it: { def: string; quality?: number }): string {
+  const q = qualityOf(it);
+  const name = ITEMS[it.def]?.name ?? it.def;
+  return q === 1 ? name : `${QUALITY_NAMES[q]} ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+}
+
+/**
+ * The quality a craft comes out at, from how far past the recipe's level you are (`margin`) and a
+ * roll in [0,1). At the level needed: often Crude, sometimes Fine. Far past it: Fine is common and
+ * Masterwork possible (up to 15%).
+ */
+export function rollQuality(margin: number, roll: number): number {
+  const crude = Math.max(0, 0.3 - 0.03 * margin);
+  const master = Math.max(0, Math.min(0.15, (margin - 15) * 0.01));
+  const fine = Math.max(0, Math.min(0.5, 0.08 + 0.015 * margin));
+  if (roll < master) return 3;
+  if (roll < master + fine) return 2;
+  if (roll < master + fine + crude) return 0;
+  return 1;
 }
 
 const ItemId = z.string().uuid();

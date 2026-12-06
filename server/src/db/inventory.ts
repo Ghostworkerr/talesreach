@@ -3,7 +3,7 @@
  * out what changes for a move, a gift of new items, or a discard. Pure functions, so the
  * same rules run inside a Postgres transaction and in the in-memory store.
  */
-import { BAG_SIZE, EQUIP_SLOTS, ITEMS, isBagPlace, type EquipSlot, type ItemView } from "@talesreach/shared";
+import { BAG_SIZE, EQUIP_SLOTS, ITEMS, isBagPlace, maxDurability, type EquipSlot, type ItemView } from "@talesreach/shared";
 
 export const bagPlace = (i: number) => `b${i}`;
 export const isEquipSlot = (place: string): place is EquipSlot => (EQUIP_SLOTS as readonly string[]).includes(place);
@@ -18,13 +18,16 @@ export function freeBagSpace(items: ItemView[], taken = new Set<string>()): numb
 export interface Grant {
   def: string;
   qty: number;
+  /** Crafted gear (task 3.2): its quality and, for a Masterwork, its maker. */
+  quality?: number;
+  maker?: string;
 }
 
 export interface GrantPlan {
   /** Existing stacks that grow. */
   grow: { id: string; qty: number; add: number; def: string }[];
   /** New rows (new unique ids are made by the store). */
-  create: { def: string; qty: number; dur: number; place: string }[];
+  create: { def: string; qty: number; dur: number; place: string; quality?: number; maker?: string }[];
   /** What didn't fit (bags full). */
   lost: Grant[];
 }
@@ -61,7 +64,12 @@ export function planGrant(items: ItemView[], grants: Grant[]): GrantPlan {
       const qty = Math.min(left, def.stack);
       const place = bagPlace(space);
       taken.add(place);
-      plan.create.push({ def: g.def, qty, dur: def.durability ?? 0, place });
+      const quality = def.stack === 1 && g.quality !== undefined ? Math.max(0, Math.min(3, g.quality)) : undefined;
+      plan.create.push({
+        def: g.def, qty, dur: maxDurability(def, quality ?? 1), place,
+        ...(quality !== undefined && quality !== 1 ? { quality } : {}),
+        ...(quality === 3 && g.maker ? { maker: g.maker.slice(0, 24) } : {}),
+      });
       // Later grants of the same kind can stack onto this new pile.
       if (def.stack > 1) stacks.push({ id: `new:${plan.create.length - 1}`, def: g.def, qty, dur: 0, place });
       left -= qty;

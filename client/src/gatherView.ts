@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import type { Room } from "@colyseus/sdk";
-import { ITEMS, NODE_INFO, type NodeKind, type Vec2 } from "@talesreach/shared";
+import { ITEMS, NODE_INFO, type NodeKind, type Vec2, itemLabel } from "@talesreach/shared";
 import { audio, type SfxName } from "./audio";
 import type { CharacterView } from "./character";
 
@@ -35,6 +35,10 @@ const REFUSALS: Record<string, string> = {
   "nothing there": "There's nothing to gather there.",
   "skill too low": "You're not skilled enough for that yet — practise simpler things first.",
   missing: "You don't have everything you need.",
+  "no workbench": "Stand at the workbench (🪚) to make that.",
+  "no loom": "Stand at the loom (🧵) to weave that.",
+  "no alchemy": "Stand at the alchemy table (⚗️) to mix potions.",
+  "no brewery": "Stand at the brewing barrel (🍺) to brew.",
   interrupted: "You were interrupted.",
   "not enough coins": "You don't have enough coins.",
   "not sold here": "They don't sell that here.",
@@ -63,11 +67,12 @@ export class GatherView {
     room.onMessage("fishing", (m: { id: string; x: number; y: number }) => this.castLine(m.id, { x: m.x, y: m.y }));
     room.onMessage("fished", (m: { id: string; caught: boolean }) => this.reelIn(m.id, m.caught));
     room.onMessage("craftDone", (m: { id: string; def: string }) => this.craftDone(m.id, m.def));
-    room.onMessage("crafted", (m: { ok: boolean; def: string; ruined?: string }) => {
+    room.onMessage("crafted", (m: { ok: boolean; def: string; ruined?: string; quality?: number }) => {
       const d = ITEMS[m.def];
       if (m.ok) {
-        audio.play("confirm", { volume: 0.6 });
-        host.toast(`${d?.icon ?? "✨"} You made ${d?.name ?? m.def}!`);
+        audio.play(m.quality === 3 ? "jingleWelcome" : "confirm", { volume: 0.6 });
+        const name = m.quality === undefined ? d?.name ?? m.def : itemLabel({ def: m.def, quality: m.quality });
+        host.toast(`${d?.icon ?? "✨"} You made ${m.quality === 3 ? "a " : ""}${name}!${m.quality === 3 ? " Your name is on it." : m.quality === 0 ? " A bit rough — practise to do better." : ""}`);
       } else {
         audio.play("error", { volume: 0.4 });
         host.toast(`It went wrong — ${ITEMS[m.ruined ?? ""]?.name.toLowerCase() ?? "some of it"} was ruined. Practice makes perfect!`);

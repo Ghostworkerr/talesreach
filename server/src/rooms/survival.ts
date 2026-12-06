@@ -247,7 +247,8 @@ export class Survival {
     const combat = this.h.combat();
     if (def.food) {
       const f = def.food;
-      const helps = (f.hunger && n.hunger < 98) || (f.thirst && n.thirst < 98) || (f.warmth && n.warmth < 98);
+      const hurt = combat?.needsRestoring(sid, f.heal ?? 0, f.stamina ?? 0) ?? false;
+      const helps = (f.hunger && n.hunger < 98) || (f.thirst && n.thirst < 98) || (f.warmth && n.warmth < 98) || hurt;
       if (!helps) return this.h.reject(client, "not hungry");
       if (!combat?.perform(sid, "eating", EAT_MS)) return this.h.reject(client, "busy");
       await this.consume(client, account, item.id, (d) => d === item.def, "eaten", undefined, () => {
@@ -258,6 +259,8 @@ export class Survival {
           thirst: Math.min(100, now.thirst + (f.thirst ?? 0)),
           warmth: Math.min(100, now.warmth + (f.warmth ?? 0)),
         });
+        // Potions (task 3.2): health and stamina come back at once.
+        if (f.heal || f.stamina) combat?.restore(sid, f.heal ?? 0, f.stamina ?? 0);
         this.h.notifyNear(p.map, p.x, p.y, "ate", { id: sid, def: item.def });
         client.send("sound", { name: "eat" });
       });

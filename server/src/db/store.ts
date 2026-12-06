@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import {
-  ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost,
+  ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
 import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
@@ -138,6 +138,10 @@ export interface AccountStore {
   exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult>;
   /** Coins earned selling to NPC shops since then (the daily cap). */
   vendorEarnings(accountId: string, sinceMs: number): Promise<number>;
+  /** Coins gained since then for reasons starting with `prefix` (job wages' daily cap, task 3.2). */
+  earnings(accountId: string, prefix: string, sinceMs: number): Promise<number>;
+  /** How many economy-log lines start with `prefix` (paid shifts → promotions). */
+  countLog(accountId: string, prefix: string): Promise<number>;
 
   // --- trading (task 3.1): each runs in one transaction with every account and row involved locked ---
   /** Swap two players' offers (whole stacks + coins). All or nothing. */
@@ -161,10 +165,15 @@ export interface AccountStore {
   expireMarket(now: number): Promise<number>;
 }
 
-const toView = (r: { id: string; def: string; qty: number; dur: number; place: string }): ItemView => ({ id: r.id, def: r.def, qty: r.qty, dur: r.dur, place: r.place });
+const toView = (r: { id: string; def: string; qty: number; dur: number; place: string; quality?: number; maker?: string }): ItemView => {
+  const v: ItemView = { id: r.id, def: r.def, qty: r.qty, dur: r.dur, place: r.place };
+  if (r.quality !== undefined && r.quality !== 1) v.quality = r.quality;
+  if (r.maker) v.maker = r.maker;
+  return v;
+};
 
 const listingRecord = (l: typeof marketListings.$inferSelect): ListingRecord => ({
-  id: l.id, sellerId: l.sellerId, sellerName: l.sellerName, itemId: l.itemId, def: l.def, qty: l.qty, dur: l.dur, price: l.price, expiresAt: l.expiresAt.getTime(),
+  id: l.id, sellerId: l.sellerId, sellerName: l.sellerName, itemId: l.itemId, def: l.def, qty: l.qty, dur: l.dur, quality: l.quality, price: l.price, expiresAt: l.expiresAt.getTime(),
 });
 const orderRecord = (o: typeof marketOrders.$inferSelect): OrderRecord => ({
   id: o.id, buyerId: o.buyerId, buyerName: o.buyerName, def: o.def, qty: o.qty, price: o.price, expiresAt: o.expiresAt.getTime(),
@@ -322,7 +331,7 @@ export class SqlAccountStore implements AccountStore {
       }
       for (const c of plan.create) {
         const id = randomUUID();
-        await tx.insert(items).values({ id, accountId, def: c.def, qty: c.qty, dur: c.dur, place: c.place });
+        await tx.insert(items).values({ id, accountId, def: c.def, qty: c.qty, dur: c.dur, place: c.place, quality: c.quality ?? 1, maker: c.maker ?? "" });
         await tx.insert(itemLog).values({ accountId, itemId: id, def: c.def, qtyDelta: c.qty, reason });
         given.push({ def: c.def, qty: c.qty });
       }
@@ -372,12 +381,12 @@ export class SqlAccountStore implements AccountStore {
       const [row] = await tx.select().from(items).where(and(eq(items.id, itemId), eq(items.accountId, accountId))).for("update");
       const def = row ? ITEMS[row.def] : undefined;
       if (!a || !row || !def || !isHeld(row.place)) return { result: "missing" as const, cost: 0 };
-      const cost = repairCost(def, row.dur);
+      const cost = repairCost(def, row.dur, row.quality);
       if (cost <= 0) return { result: "fine" as const, cost: 0 };
       if (a.coins < cost) return { result: "poor" as const, cost };
       await tx.update(accounts).set({ coins: a.coins - cost }).where(eq(accounts.id, accountId));
       await tx.insert(economyLog).values({ accountId, coinsDelta: -cost, chestDelta: 0, coinsAfter: a.coins - cost, chestAfter: a.chestCoins, reason: `repair:${row.def}` });
-      await tx.update(items).set({ dur: def.durability ?? 0 }).where(eq(items.id, itemId));
+      await tx.update(items).set({ dur: maxDurability(def, row.quality) }).where(eq(items.id, itemId));
       return { result: "ok" as const, cost };
     });
   }
@@ -520,7 +529,7 @@ export class SqlAccountStore implements AccountStore {
       if (r.result !== "ok") return r.result;
       const item = have.find((i) => i.id === itemId)!;
       await this.applyPlan(tx, r.plan, accts);
-      await tx.insert(marketListings).values({ sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, price, expiresAt: new Date(now + LISTING_MS) });
+      await tx.insert(marketListings).values({ sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, quality: item.quality ?? 1, price, expiresAt: new Date(now + LISTING_MS) });
       return "ok";
     });
   }
@@ -648,6 +657,22 @@ export class SqlAccountStore implements AccountStore {
       });
     }
     return n;
+  }
+
+  async earnings(accountId: string, prefix: string, sinceMs: number): Promise<number> {
+    const [row] = await this.db
+      .select({ total: sql<string>`coalesce(sum(${economyLog.coinsDelta}), 0)` })
+      .from(economyLog)
+      .where(and(eq(economyLog.accountId, accountId), sql`starts_with(${economyLog.reason}, ${prefix})`, sql`${economyLog.createdAt} >= ${new Date(sinceMs).toISOString()}`));
+    return Number(row?.total ?? 0);
+  }
+
+  async countLog(accountId: string, prefix: string): Promise<number> {
+    const [row] = await this.db
+      .select({ n: sql<string>`count(*)` })
+      .from(economyLog)
+      .where(and(eq(economyLog.accountId, accountId), sql`starts_with(${economyLog.reason}, ${prefix})`));
+    return Number(row?.n ?? 0);
   }
 
   async vendorEarnings(accountId: string, sinceMs: number): Promise<number> {
@@ -1008,12 +1033,12 @@ export class MemoryAccountStore implements AccountStore {
     const row = this.items.get(itemId);
     const def = row ? ITEMS[row.def] : undefined;
     if (!a || !row || row.accountId !== accountId || !def || !isHeld(row.place)) return { result: "missing", cost: 0 };
-    const cost = repairCost(def, row.dur);
+    const cost = repairCost(def, row.dur, row.quality ?? 1);
     if (cost <= 0) return { result: "fine", cost: 0 };
     if (a.coins < cost) return { result: "poor", cost };
     a.coins -= cost;
     this.addLog(a, -cost, 0, `repair:${row.def}`);
-    row.dur = def.durability ?? 0;
+    row.dur = maxDurability(def, row.quality ?? 1);
     return { result: "ok", cost };
   }
 
@@ -1133,7 +1158,7 @@ export class MemoryAccountStore implements AccountStore {
     const item = have.find((i) => i.id === itemId)!;
     this.applyPlan(r.plan);
     const id = this.nextListing++;
-    this.listings.set(id, { id, sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, price, expiresAt: now + LISTING_MS });
+    this.listings.set(id, { id, sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, quality: item.quality ?? 1, price, expiresAt: now + LISTING_MS });
     return "ok";
   }
 
@@ -1219,6 +1244,14 @@ export class MemoryAccountStore implements AccountStore {
       n++;
     }
     return n;
+  }
+
+  async earnings(accountId: string, prefix: string, sinceMs: number) {
+    return this.log.filter((e) => e.accountId === accountId && e.reason.startsWith(prefix) && e.createdAt.getTime() >= sinceMs).reduce((n, e) => n + e.coinsDelta, 0);
+  }
+
+  async countLog(accountId: string, prefix: string) {
+    return this.log.filter((e) => e.accountId === accountId && e.reason.startsWith(prefix)).length;
   }
 
   async vendorEarnings(accountId: string, sinceMs: number) {

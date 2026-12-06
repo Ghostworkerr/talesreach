@@ -9,6 +9,7 @@ import {
   MarketBuyMessage, MarketCancelMessage, MarketListMessage, MarketOpenMessage, OrderCancelMessage, OrderFillMessage, OrderPostMessage,
   ParcelCollectMessage, TradeAcceptMessage, TradeCancelMessage, TradeInviteMessage, TradeOfferMessage, TradeRespondMessage,
 } from "./market.js";
+import { JobAnswerMessage, JobQuitMessage, JobStartMessage } from "./jobs.js";
 import { HarvestMessage, PlantMessage, PlotRentMessage, WaterMessage } from "./farming.js";
 import { BoardOpenMessage, QuestAbandonMessage, QuestAcceptMessage, QuestLogMessage, QuestTurnInMessage } from "./quests.js";
 import { DiscardItemMessage, InventoryRequestMessage, MoveItemMessage, RepairItemMessage } from "./items.js";
@@ -99,6 +100,9 @@ export const ClientMessageSchemas = {
   tradeOffer: TradeOfferMessage,
   tradeAccept: TradeAcceptMessage,
   tradeCancel: TradeCancelMessage,
+  jobStart: JobStartMessage,
+  jobAnswer: JobAnswerMessage,
+  jobQuit: JobQuitMessage,
 } as const;
 
 export type ClientMessageType = keyof typeof ClientMessageSchemas;

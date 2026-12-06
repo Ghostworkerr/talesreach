@@ -9,6 +9,9 @@ export const YIELDS: Record<CropId, { min: number; max: number; xp: number }> = 
   cabbage: { min: 1, max: 2, xp: 8 },
   potato: { min: 2, max: 4, xp: 9 },
   wheat: { min: 2, max: 3, xp: 12 },
+  barley: { min: 2, max: 3, xp: 10 },
+  hops: { min: 1, max: 3, xp: 11 },
+  flax: { min: 2, max: 4, xp: 9 },
 };
 export const PLANT_XP = 2;
 export const WATER_XP = 1;

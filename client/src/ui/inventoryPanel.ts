@@ -11,8 +11,7 @@ import {
   type EquipSlot,
   type GameMap,
   type ItemView,
-  type Vec2,
-} from "@talesreach/shared";
+  type Vec2, itemLabel, qualityOf } from "@talesreach/shared";
 import { audio } from "../audio";
 
 interface Host {
@@ -181,7 +180,9 @@ export class InventoryPanel {
       cost > 0 ? `<button type="button" class="btn small" data-act="repair" ${this.nearAnvil() ? "" : "disabled"} title="${this.nearAnvil() ? "" : "Stand at the anvil by the inn"}">Mend (${cost} 🪙)</button>` : "",
       `<button type="button" class="btn small danger" data-act="discard">Throw away</button>`,
     ].join("");
-    return `<div class="card"><span class="big">${def.icon}</span><div><b>${def.name}${it.qty > 1 ? ` ×${it.qty}` : ""}</b><p>${def.blurb}</p><p class="note">${stats.join(" · ")}</p></div></div><div class="acts">${buttons}</div>`;
+    const q = qualityOf(it);
+    const made = it.maker ? `<p class="note maker">Made by ${escapeText(it.maker)}</p>` : "";
+    return `<div class="card"><span class="big">${def.icon}</span><div><b class="q${q}">${itemLabel(it)}${it.qty > 1 ? ` ×${it.qty}` : ""}</b>${made}<p>${def.blurb}</p><p class="note">${stats.join(" · ")}</p></div></div><div class="acts">${buttons}</div>`;
   }
 
   private tap(b: HTMLButtonElement) {
@@ -266,4 +267,8 @@ export class InventoryPanel {
       setTimeout(() => t.remove(), 400);
     }, 2600);
   }
+}
+
+function escapeText(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }

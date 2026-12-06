@@ -292,3 +292,55 @@ export function drawCampfire(scene: Phaser.Scene, x: number, y: number) {
   scene.tweens.add({ targets: glow, alpha: 0.6, duration: 260, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
   return c;
 }
+
+/** A carpenter's workbench with a saw and a plank (task 3.2). */
+export function drawWorkbench(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 22, 4);
+  g.fillStyle(0x5a3b22, 1).fillRect(-10, -8, 2, 8).fillRect(8, -8, 2, 8); // legs
+  g.fillStyle(0x8a6a42, 1).fillRect(-11, -11, 22, 3); // top
+  g.fillStyle(0xa8865a, 1).fillRect(-11, -11, 22, 1);
+  g.fillStyle(0xc9a26a, 1).fillRect(-8, -13, 10, 2); // plank
+  g.fillStyle(0xb8bec8, 1).fillTriangle(3, -13, 10, -13, 10, -16); // saw blade
+  g.fillStyle(0x6e4a2c, 1).fillRect(9, -18, 2, 4); // saw handle
+  return g.setPosition(x, y).setDepth(y);
+}
+
+/** A small loom with coloured threads. */
+export function drawLoom(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 18, 4);
+  g.fillStyle(0x6e4a2c, 1).fillRect(-8, -20, 2, 20).fillRect(6, -20, 2, 20); // uprights
+  g.fillStyle(0x5a3b22, 1).fillRect(-9, -21, 18, 2).fillRect(-8, -6, 16, 2); // beams
+  g.fillStyle(0xe8e0c8, 1);
+  for (let i = -5; i <= 5; i += 2) g.fillRect(i, -19, 0.6, 13); // warp threads
+  g.fillStyle(0x3b6ea8, 1).fillRect(-6, -12, 12, 3); // woven cloth
+  g.fillStyle(0xd2503c, 1).fillRect(-6, -10, 12, 1);
+  return g.setPosition(x, y).setDepth(y);
+}
+
+/** An alchemy table with bottles and a bubbling flask. */
+export function drawAlchemy(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 18, 4);
+  g.fillStyle(0x4a3420, 1).fillRect(-8, -8, 2, 8).fillRect(6, -8, 2, 8);
+  g.fillStyle(0x6e4a2c, 1).fillRect(-9, -10, 18, 2);
+  g.fillStyle(0xd2503c, 0.9).fillRect(-7, -15, 3, 5).fillRect(-6.5, -17, 2, 2); // red bottle
+  g.fillStyle(0x7bc46a, 0.9).fillCircle(1, -13, 3).fillRect(0.2, -18, 1.6, 3); // green flask
+  g.fillStyle(0x6aa8e0, 0.9).fillRect(5, -14, 2.5, 4); // blue vial
+  g.fillStyle(0xffffff, 0.6).fillCircle(0, -14, 0.8);
+  return g.setPosition(x, y).setDepth(y);
+}
+
+/** A brewing barrel with a tap and a mug. */
+export function drawBrewery(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 18, 4);
+  g.fillStyle(0x7a5232, 1).fillRoundedRect(-8, -18, 16, 18, 4);
+  g.fillStyle(0x5a3b22, 1).fillRect(-8, -15, 16, 1.5).fillRect(-8, -4, 16, 1.5); // hoops
+  g.fillStyle(0x3a3e46, 1).fillRect(-8, -15, 16, 0.6).fillRect(-8, -4, 16, 0.6);
+  g.fillStyle(0xc99a1e, 1).fillRect(7, -9, 3, 1.5); // tap
+  g.fillStyle(0xe8e0c8, 1).fillRect(10, -4, 3, 4); // mug
+  g.fillStyle(0xffd84a, 1).fillRect(10, -3, 3, 3);
+  return g.setPosition(x, y).setDepth(y);
+}

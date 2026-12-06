@@ -45,6 +45,9 @@ import {
   zoneAt,
   ITEMS,
   armourFactor,
+  maxDurability,
+  qualityOf,
+  QUALITY_MULT,
   type ClientMessage,
   type EquipSlot,
   type ItemView,
@@ -96,7 +99,7 @@ interface PlayerFighter extends Fighter {
   /** The title worn ("<skill>:<rank>") or "". */
   titleId: string;
   /** Equipped items (task 2.7) with their durability as it wears in a fight (saved now and then). */
-  gear: Partial<Record<EquipSlot, { id: string; def: string; dur: number }>>;
+  gear: Partial<Record<EquipSlot, { id: string; def: string; dur: number; quality: number }>>;
   /** Item ids whose durability changed since the last save. */
   worn: Set<string>;
   dodge: { until: number; invulnerableUntil: number; dir: Vec } | null;
@@ -171,7 +174,10 @@ const MONSTER_FREE_ZONES = new Set(["town"]);
 /** Fire (and burning) stops a troll healing for this long. */
 const FIRE_STOPS_REGEN_MS = 6000;
 /** Everyday actions (and equipping) that end by themselves when their time is up. */
-const CHORES = new Set(["equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting"]);
+const CHORES = new Set([
+  "equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting",
+  "carpentry", "tailoring", "alchemy", "brewing",
+]);
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */
 const SCARECROW = {
@@ -567,7 +573,10 @@ export class Combat {
   /** How hard a move hits with your skill behind it (skill beats gear). */
   private power(f: PlayerFighter, move: Move): number {
     const skill = move.skill ?? MOVE_SKILL.get(move.id) ?? WEAPONS[f.weapon].skill;
-    return move.damage * skillDamageBonus(this.level(f, skill));
+    // Better-made weapons (task 3.2) hit a little harder.
+    const w = f.gear.weapon;
+    const made = w && w.dur > 0 && f.weapon !== "unarmed" ? QUALITY_MULT[w.quality]! : 1;
+    return move.damage * skillDamageBonus(this.level(f, skill)) * made;
   }
 
   private level(f: PlayerFighter, skill: SkillId): number {
@@ -1149,7 +1158,7 @@ export class Combat {
     f.gear = {};
     for (const it of items) {
       const def = ITEMS[it.def];
-      if (def?.slot && it.place === def.slot) f.gear[def.slot] = { id: it.id, def: it.def, dur: it.dur };
+      if (def?.slot && it.place === def.slot) f.gear[def.slot] = { id: it.id, def: it.def, dur: it.dur, quality: qualityOf(it) };
     }
     const w = f.gear.weapon;
     const weapon = w && w.dur > 0 ? (ITEMS[w.def]?.weapon ?? "unarmed") : hadItemWeapon || w ? "unarmed" : f.weapon;
@@ -1163,12 +1172,34 @@ export class Combat {
     this.sendWeapon(sid);
   }
 
+  /** Would a potion with this much healing / stamina do anything right now? */
+  needsRestoring(sid: string, heal: number, stamina: number): boolean {
+    const f = this.players.get(sid);
+    if (!f || f.downedUntil > 0) return false;
+    return (heal > 0 && f.hp < f.maxHp) || (stamina > 0 && f.stamina < MAX_STAMINA - 1);
+  }
+
+  /** A potion (task 3.2): health and stamina back. Returns false if it would do nothing. */
+  restore(sid: string, heal: number, stamina: number): boolean {
+    const f = this.players.get(sid);
+    if (!f || f.downedUntil > 0) return false;
+    const before = f.hp + f.stamina;
+    if (heal > 0) f.hp = Math.min(f.maxHp, f.hp + heal);
+    if (stamina > 0) f.stamina = Math.min(MAX_STAMINA, f.stamina + stamina);
+    const p = this.player(sid);
+    if (p) {
+      p.hp = Math.round(f.hp);
+      p.stamina = Math.round(f.stamina);
+    }
+    return f.hp + f.stamina > before;
+  }
+
   /** Total armour from worn pieces that aren't broken. */
   private armourOf(f: PlayerFighter): number {
     let n = 0;
     for (const slot of ["head", "body", "feet"] as const) {
       const g = f.gear[slot];
-      if (g && g.dur > 0) n += ITEMS[g.def]?.armour ?? 0;
+      if (g && g.dur > 0) n += (ITEMS[g.def]?.armour ?? 0) * QUALITY_MULT[g.quality]!;
     }
     return n;
   }
@@ -1182,7 +1213,7 @@ export class Combat {
     this.room.gearChanged?.(sid);
     const client = this.room.client(sid);
     const def = ITEMS[g.def];
-    const max = def?.durability ?? 1;
+    const max = def ? Math.max(1, maxDurability(def, g.quality)) : 1;
     if (g.dur % 5 === 0 || g.dur === Math.floor(max * 0.2)) client?.send("wear", { id: g.id, dur: g.dur });
     if (g.dur === Math.floor(max * 0.2)) client?.send("notice", { text: `Your ${def?.name ?? "gear"} is badly worn. An anvil will mend it.` });
     if (g.dur === 0) {

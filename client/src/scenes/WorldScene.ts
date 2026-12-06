@@ -22,6 +22,8 @@ import {
   type GameMap,
   type MapZone,
   type Vec2,
+  JOB_IDS,
+  type JobId,
 } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
@@ -55,6 +57,7 @@ import { FarmView } from "../farmView";
 import { FarmPanel } from "../ui/farmPanel";
 import { MarketPanel } from "../ui/marketPanel";
 import { TradePanel } from "../ui/tradePanel";
+import { JobPanel } from "../ui/jobPanel";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -113,6 +116,13 @@ interface Avatar {
   interp: Interpolator;
 }
 
+/** Workshops you can use (task 3.2): the action button's words for each. */
+const WORKSHOP_LABELS: Record<string, string> = {
+  workbench: "🪚 Workbench",
+  loom: "🧵 Loom",
+  alchemy: "⚗️ Alchemy table",
+  brewery: "🍺 Brewing barrel",
+};
 const STEP_MS = MOVE_STEP_SECONDS * 1000;
 const STEP_PX = PLAYER_SPEED * MOVE_STEP_SECONDS;
 /** After a hiccup, catch up at most this many steps in one frame (keeps us under the server's rate limit). */
@@ -447,10 +457,13 @@ export class WorldScene extends Phaser.Scene {
         new MarketPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         new TradePanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         room.onMessage("tradeCheer", (m: { x: number; y: number }) => this.coinShower(m.x, m.y));
+        // NPC jobs (task 3.2).
+        const jobs = new JobPanel(uiRoot, room, { toast: (text) => combatUi.toast(text), cheer: (id, kind) => this.jobCheer(id, kind) });
         const quests = new QuestPanel(uiRoot, room, { items: () => bag.contents, toast: (text) => combatUi.toast(text) });
         if (this.hud)
           this.hud.onChoice = (id, speaker) => {
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
+            else if (id.startsWith("job:") && (JOB_IDS as readonly string[]).includes(id.slice(4))) jobs.start(id.slice(4) as JobId);
             else if (id.startsWith("turnin:")) room.send("questTurnIn", { id: id.slice(7) });
             else return false;
             return true;
@@ -811,6 +824,24 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** A trade done between two players (task 3.1): coins hop between them and sparkle. */
+  /** A worker's little moments: a nod and a sparkle for a good answer, a hop and stars for a promotion. */
+  private jobCheer(id: string, kind: "beat" | "promoted") {
+    const view = this.avatars.get(id)?.view;
+    if (!view) return;
+    if (kind === "beat") {
+      view.bob(1, -2, 120);
+      const s = this.add.text(view.feet.x + 6, view.feet.y - 26, "✨", { fontSize: "9px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+      this.tweens.add({ targets: s, y: s.y - 8, alpha: 0, duration: 600, onComplete: () => s.destroy() });
+      return;
+    }
+    view.bob(2, -5, 160);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const s = this.add.text(view.feet.x, view.feet.y - 18, "⭐", { fontSize: "8px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+      this.tweens.add({ targets: s, x: s.x + Math.cos(a) * 18, y: s.y + Math.sin(a) * 12 - 6, alpha: 0, duration: 900, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+    }
+  }
+
   private coinShower(x: number, y: number) {
     for (let i = 0; i < 10; i++) {
       const t = this.add
@@ -874,6 +905,11 @@ export class WorldScene extends Phaser.Scene {
         if (p.type === "weapon_rack" || p.type === "anvil") {
           const d = Math.hypot(p.x - me.x, p.y - me.y);
           if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: p.type === "anvil" ? "Anvil (smith & mend)" : "Weapon rack", d };
+          continue;
+        }
+        if (p.type in WORKSHOP_LABELS) {
+          const d = Math.hypot(p.x - me.x, p.y - me.y);
+          if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: WORKSHOP_LABELS[p.type]!, d };
           continue;
         }
         if (p.type === "market") {
