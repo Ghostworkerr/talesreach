@@ -203,6 +203,20 @@ export function drawTotem(scene: Phaser.Scene, x: number, y: number) {
   return g.setPosition(x, y).setDepth(y);
 }
 
+/** A smith's anvil on a stump, with a hammer resting on it. */
+export function drawAnvil(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 16, 4);
+  g.fillStyle(0x6e4a2c, 1).fillRect(-4, -6, 8, 6); // stump
+  g.fillStyle(0x5a3b22, 1).fillRect(-4, -6, 8, 1);
+  g.fillStyle(0x4a4e56, 1).fillRect(-3, -9, 6, 3); // waist
+  g.fillStyle(0x5d626c, 1).fillRect(-6, -12, 11, 3).fillTriangle(5, -12, 5, -9, 9, -12); // face + horn
+  g.fillStyle(0x8a909a, 1).fillRect(-6, -12, 11, 1); // shine
+  g.fillStyle(0x8a5a2c, 1).fillRect(-2, -15, 1.4, 4); // hammer handle
+  g.fillStyle(0x3a3e46, 1).fillRect(-3.5, -16, 4, 2); // hammer head
+  return g.setPosition(x, y).setDepth(y);
+}
+
 /** A campfire: stones, logs and a flickering flame (its light is added by the view). */
 export function drawCampfire(scene: Phaser.Scene, x: number, y: number) {
   const base = scene.add.graphics();

@@ -17,7 +17,7 @@ import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
 import { audio, type SfxName } from "./audio";
 import type { CombatUi } from "./ui/combatUi";
-import { drawCampfire, drawGrave, drawMonster, drawTent, drawTotem, monsterLook, type MonsterLook } from "./monsterArt";
+import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawTent, drawTotem, monsterLook, type MonsterLook } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
 export interface FighterView {
@@ -217,6 +217,9 @@ export class CombatView {
         this.ui.tired();
         this.lockUntil = 0;
       } else if (m.reason === "busy" || m.reason === "stunned") this.lockUntil = 0;
+      else if (m.reason === "hands full") this.ui.toast("Put your own weapon in your bag first (🎒) to borrow one.");
+      else if (m.reason === "no anvil") this.ui.toast("Mending needs an anvil — there's one by the inn.");
+      else if (m.reason === "wrong slot") this.ui.toast("That doesn't go there.");
     });
     scene.input.mouse?.disableContextMenu();
     // PC: hold the right mouse button to guard.
@@ -597,6 +600,7 @@ export class CombatView {
       else if (pt.type === "tent_goblin" || pt.type === "tent_bandit") this.racks.push(drawTent(this.scene, pt.x, pt.y + 7, pt.type === "tent_goblin"));
       else if (pt.type === "campfire") this.racks.push(drawCampfire(this.scene, pt.x, pt.y + 4));
       else if (pt.type === "totem") this.racks.push(drawTotem(this.scene, pt.x, pt.y + 6));
+      if (pt.type === "anvil") this.racks.push(drawAnvil(this.scene, pt.x, pt.y + 5));
       if (pt.type !== "weapon_rack") continue;
       const g = this.scene.add.graphics().setDepth(pt.y + 4);
       const x = pt.x;

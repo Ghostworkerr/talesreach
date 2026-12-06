@@ -29,6 +29,7 @@ import { Social } from "./social.js";
 import { Inn } from "./inn.js";
 import { Npcs } from "./npcRoom.js";
 import { Combat } from "./combat.js";
+import { Inventory } from "./inventory.js";
 
 /** How often changed skills are written to the database. */
 const SKILL_SAVE_MS = 20_000;
@@ -92,6 +93,18 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   combat: Combat | null = null;
   /** Players whose skills changed since the last save. */
   private readonly skillsDirty = new Set<string>();
+  /** Players whose gear wore down since the last save. */
+  private readonly wearDirty = new Set<string>();
+  /** Bags and equipment (task 2.7). */
+  readonly inventory = new Inventory({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state.players.get(sid),
+    combat: () => this.combat,
+    maps: this.maps,
+    reject: (client, reason) => this.reject(client, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+  });
 
   override onCreate() {
     this.state = new WorldState();
@@ -118,6 +131,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       wake: (sid) => this.wakeUp(sid),
       sendWallet: (client) => this.inn.sendWallet(client),
       skillsChanged: (sid) => this.skillsDirty.add(sid),
+      gearChanged: (sid) => this.wearDirty.add(sid),
+      onLoot: (sid, accountId, items) => void this.inventory.loot(sid, accountId, items, "loot").catch(() => undefined),
       titleChanged: (sid, title) => {
         const account = this.accountBySession.get(sid);
         if (account) void getAccountStore().setTitle(account.id, title).catch(() => undefined);
@@ -136,6 +151,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("skills", (client) => this.combat?.skillSheet(client));
     this.handle("setTitle", (client, msg) => this.combat?.setTitle(client, msg));
     this.handle("lowerSkill", (client, msg) => this.combat?.lowerSkill(client, msg));
+    this.handle("inventory", (client) => void this.inventory.request(client).catch(() => undefined));
+    this.handle("moveItem", (client, msg) => void this.inventory.move(client, msg).catch(() => undefined));
+    this.handle("discardItem", (client, msg) => void this.inventory.discard(client, msg).catch(() => undefined));
+    this.handle("repairItem", (client, msg) => void this.inventory.repair(client, msg).catch(() => undefined));
 
     this.handle("ping", (client, msg) => {
       client.send("pong", { n: msg.n });
@@ -160,6 +179,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("interact", (client, msg) => {
       if (this.npcs?.has(msg.target)) void this.npcs.talk(client, msg.target);
       else if (msg.target.startsWith("weapon_rack")) this.combat?.openRack(client, msg.target);
+      else if (msg.target.startsWith("anvil")) client.send("openInventory", {});
       else void this.inn.useRoom(client, msg.target);
     });
     this.handle("requestSong", (client, msg) => void this.npcs?.requestSong(client, msg));
@@ -217,6 +237,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.combat?.addPlayer(client.sessionId, player);
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
+    await this.inventory.join(client.sessionId);
     // The client sets up its combat handlers right after joining: tell it about its weapon then.
     this.clock.setTimeout(() => this.combat?.sendWeapon(client.sessionId), 1000);
     this.queues.set(client.sessionId, []);
@@ -252,6 +273,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (account && this.sessionsByAccount.get(account.id) === client.sessionId) this.sessionsByAccount.delete(account.id);
     this.social.remove(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
+    if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
     this.combat?.removePlayer(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.queues.delete(client.sessionId);
@@ -360,8 +382,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.saveSkills();
   }
 
-  /** Save skill practice for everyone whose skills changed since the last save. */
+  /** Save skill practice (and gear wear) for everyone whose skills changed since the last save. */
   async saveSkills() {
+    for (const sid of [...this.wearDirty]) {
+      this.wearDirty.delete(sid);
+      await this.inventory.saveWear(sid).catch(() => undefined);
+    }
     const sids = [...this.skillsDirty];
     for (const sid of sids) {
       const account = this.accountBySession.get(sid);

@@ -43,7 +43,11 @@ import {
   isNight,
   worldTime,
   zoneAt,
+  ITEMS,
+  armourFactor,
   type ClientMessage,
+  type EquipSlot,
+  type ItemView,
   type Move,
   type SkillId,
   type WeaponId,
@@ -91,6 +95,10 @@ interface PlayerFighter extends Fighter {
   cooldowns: Record<string, number>;
   /** The title worn ("<skill>:<rank>") or "". */
   titleId: string;
+  /** Equipped items (task 2.7) with their durability as it wears in a fight (saved now and then). */
+  gear: Partial<Record<EquipSlot, { id: string; def: string; dur: number }>>;
+  /** Item ids whose durability changed since the last save. */
+  worn: Set<string>;
   dodge: { until: number; invulnerableUntil: number; dir: Vec } | null;
   dodgeReadyAt: number;
   guardOn: boolean;
@@ -222,6 +230,8 @@ export interface CombatHooks {
   titleChanged?(sessionId: string, title: string): void;
   /** Is it night (night-only monsters)? Defaults to the world clock. */
   isNight?(now: number): boolean;
+  /** A player's gear wore down (the room saves it soon). */
+  gearChanged?(sessionId: string): void;
   /** Items a monster dropped for this player (inventory, task 2.7). */
   onLoot?(sessionId: string, accountId: string, items: string[]): void;
   /** Turn wandering monsters off (some tests). */
@@ -281,7 +291,7 @@ export class Combat {
       id: sessionId, mob: false, hp: MAX_HP, maxHp: MAX_HP, statuses: [], resist: {}, lastHitAt: 0,
       stamina: MAX_STAMINA, lastSpend: 0, combo: 0, comboUntil: 0, busyUntil: 0, pending: null,
       dodge: null, dodgeReadyAt: 0, guardOn: false, guardSince: 0, downedUntil: 0, downedAt: 0, downedDanger: "safe",
-      lastAttacker: null, revive: null, weapon: "unarmed", skills: {}, cooldowns: {}, titleId: "",
+      lastAttacker: null, revive: null, weapon: "unarmed", skills: {}, cooldowns: {}, titleId: "", gear: {}, worn: new Set(),
     });
     p.weapon = "unarmed";
     Object.assign(p, { hp: MAX_HP, maxHp: MAX_HP, stamina: MAX_STAMINA, action: "", statuses: "", downedUntil: 0 });
@@ -368,6 +378,8 @@ export class Combat {
     if (!f || !p) return;
     if (f.downedUntil > 0) return this.room.reject(client, "downed");
     if (f.pending || f.dodge || now < f.busyUntil) return this.room.reject(client, "busy");
+    // Your own weapon is in your hands: put it in your bag first.
+    if (f.gear.weapon) return this.room.reject(client, "hands full");
     if (!this.nearRack(p)) return this.room.reject(client, "too far");
     if (f.weapon === msg.weapon) return;
     f.weapon = msg.weapon;
@@ -419,6 +431,8 @@ export class Combat {
 
   /** A hit landed: the move's skill gets a little better. */
   private trainOnHit(sid: string, f: PlayerFighter, move: Move, training: boolean) {
+    // Real fights wear your weapon down (straw targets don't).
+    if (!training) this.wear(sid, f, "weapon");
     const skill = move.skill ?? MOVE_SKILL.get(move.id) ?? WEAPONS[f.weapon].skill;
     this.practise(sid, f, skill, move.cooldownMs ? XP_PER_SPECIAL : XP_PER_HIT, training);
   }
@@ -911,6 +925,10 @@ export class Combat {
     status: StatusName | null,
     guarded: boolean,
   ) {
+    // Armour takes the edge off every hit, and wears a little each time.
+    const armour = this.armourOf(t);
+    if (armour > 0) amount = Math.max(1, Math.round(amount * armourFactor(armour)));
+    if (!guarded) for (const slot of ["head", "body", "feet"] as const) if (t.gear[slot]) this.wear(sid, t, slot);
     t.hp = Math.max(0, t.hp - amount);
     t.lastHitAt = now;
     if (by.sid) {
@@ -1055,6 +1073,75 @@ export class Combat {
     m.windup = null;
     m.state.telegraph = "";
     m.state.teleAt = 0;
+  }
+
+  // ---------- equipment (task 2.7) ----------
+  /** The player's equipped items changed (or they joined): weapon moves and armour follow. */
+  setGear(sid: string, items: ItemView[]) {
+    const f = this.players.get(sid);
+    const p = this.player(sid);
+    if (!f || !p) return;
+    const hadItemWeapon = !!f.gear.weapon;
+    f.gear = {};
+    for (const it of items) {
+      const def = ITEMS[it.def];
+      if (def?.slot && it.place === def.slot) f.gear[def.slot] = { id: it.id, def: it.def, dur: it.dur };
+    }
+    const w = f.gear.weapon;
+    const weapon = w && w.dur > 0 ? (ITEMS[w.def]?.weapon ?? "unarmed") : hadItemWeapon || w ? "unarmed" : f.weapon;
+    if (weapon !== f.weapon) {
+      f.weapon = weapon;
+      f.combo = 0;
+      f.comboUntil = 0;
+      p.weapon = weapon;
+      this.act(p, "equip");
+    }
+    this.sendWeapon(sid);
+  }
+
+  /** Total armour from worn pieces that aren't broken. */
+  private armourOf(f: PlayerFighter): number {
+    let n = 0;
+    for (const slot of ["head", "body", "feet"] as const) {
+      const g = f.gear[slot];
+      if (g && g.dur > 0) n += ITEMS[g.def]?.armour ?? 0;
+    }
+    return n;
+  }
+
+  /** One point of wear on a piece of gear; at zero it breaks (a weapon then fights like fists). */
+  private wear(sid: string, f: PlayerFighter, slot: EquipSlot) {
+    const g = f.gear[slot];
+    if (!g || g.dur <= 0) return;
+    g.dur -= 1;
+    f.worn.add(g.id);
+    this.room.gearChanged?.(sid);
+    const client = this.room.client(sid);
+    const def = ITEMS[g.def];
+    const max = def?.durability ?? 1;
+    if (g.dur % 5 === 0 || g.dur === Math.floor(max * 0.2)) client?.send("wear", { id: g.id, dur: g.dur });
+    if (g.dur === Math.floor(max * 0.2)) client?.send("notice", { text: `Your ${def?.name ?? "gear"} is badly worn. An anvil will mend it.` });
+    if (g.dur === 0) {
+      client?.send("notice", { text: `Your ${def?.name ?? "gear"} broke! Mend it at the anvil by the inn.` });
+      const p = this.player(sid);
+      if (p) this.room.notifyNear(p.map, p.x, p.y, "broke", { id: sid, slot });
+      if (slot === "weapon" && p) {
+        f.weapon = "unarmed";
+        p.weapon = "unarmed";
+        f.combo = 0;
+        this.sendWeapon(sid);
+      }
+    }
+  }
+
+  /** Wear to save (item id → durability left), and forget it. */
+  takeWear(sid: string): Record<string, number> {
+    const f = this.players.get(sid);
+    if (!f || !f.worn.size) return {};
+    const out: Record<string, number> = {};
+    for (const g of Object.values(f.gear)) if (g && f.worn.has(g.id)) out[g.id] = g.dur;
+    f.worn.clear();
+    return out;
   }
 
   // ---------- monsters (task 2.6) ----------

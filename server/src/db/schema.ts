@@ -25,6 +25,35 @@ export const accounts = pgTable("accounts", {
   skills: text("skills").notNull().default("{}"),
   /** The title shown above the player's name (earned from skill milestones), or "". */
   title: text("title").notNull().default(""),
+  /** 1 once the starting kit (coat, boots, bread) has been handed out. */
+  kit: integer("kit").notNull().default(0),
+});
+
+/**
+ * Every item in the world: one row each, with its own unique id (task 2.7). Stackable things
+ * (bread, pelts) are one row with a quantity. `place` is "b0".."b23" (bag) or an equip slot.
+ * Changed only inside transactions that first lock the owner's account row.
+ */
+export const items = pgTable("items", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  def: text("def").notNull(),
+  qty: integer("qty").notNull().default(1),
+  /** Durability left (gear); 0 for things that don't wear. */
+  dur: integer("dur").notNull().default(0),
+  place: text("place").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Append-only record of every item that appears, changes hands, merges or is destroyed. */
+export const itemLog = pgTable("item_log", {
+  id: serial("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  itemId: text("item_id").notNull(),
+  def: text("def").notNull(),
+  qtyDelta: integer("qty_delta").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** Append-only record of every coin change (CLAUDE.md security rules). Never updated or deleted. */
@@ -129,4 +158,25 @@ export const CREATE_TABLES = [
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
   sql`CREATE INDEX IF NOT EXISTS economy_log_account_idx ON economy_log(account_id, id)`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS kit integer NOT NULL DEFAULT 0`,
+  sql`CREATE TABLE IF NOT EXISTS items (
+    id text PRIMARY KEY,
+    account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    def text NOT NULL,
+    qty integer NOT NULL DEFAULT 1,
+    dur integer NOT NULL DEFAULT 0,
+    place text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  sql`CREATE INDEX IF NOT EXISTS items_account_idx ON items(account_id)`,
+  sql`CREATE TABLE IF NOT EXISTS item_log (
+    id serial PRIMARY KEY,
+    account_id text NOT NULL,
+    item_id text NOT NULL,
+    def text NOT NULL,
+    qty_delta integer NOT NULL,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  sql`CREATE INDEX IF NOT EXISTS item_log_account_idx ON item_log(account_id, id)`,
 ];

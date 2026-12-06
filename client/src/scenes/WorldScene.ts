@@ -42,6 +42,7 @@ import { audio, type AmbienceLayer, type Mood, type Surface } from "../audio";
 import { CombatView, type FighterView, type MobView } from "../combatView";
 import { CombatUi } from "../ui/combatUi";
 import { SkillsPanel } from "../ui/skillsPanel";
+import { InventoryPanel } from "../ui/inventoryPanel";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -390,6 +391,7 @@ export class WorldScene extends Phaser.Scene {
         });
         this.combatUi = combatUi;
         new SkillsPanel(uiRoot, room);
+        new InventoryPanel(uiRoot, room, { myPosition: () => this.predictor?.position ?? null, map: () => this.map });
         this.combat = new CombatView(this, {
           room,
           map: () => this.map,
@@ -739,9 +741,9 @@ export class WorldScene extends Phaser.Scene {
         best = { name: id, label: `Talk to ${a.name}`, d };
       }
       for (const p of this.map.points) {
-        if (p.type === "weapon_rack") {
+        if (p.type === "weapon_rack" || p.type === "anvil") {
           const d = Math.hypot(p.x - me.x, p.y - me.y);
-          if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: "Weapon rack", d };
+          if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: p.type === "anvil" ? "Anvil (mend gear)" : "Weapon rack", d };
           continue;
         }
         if (p.type !== "inn_room") continue;

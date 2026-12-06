@@ -1,0 +1,108 @@
+/**
+ * Items (task 2.7). Every item in the world is a row with its own unique id; this file is the
+ * catalogue of what kinds exist. The server decides who gets what — clients only ask to move,
+ * equip, repair or throw away items they already own.
+ */
+import { z } from "zod";
+import type { WeaponId } from "./weapons.js";
+
+export const EQUIP_SLOTS = ["weapon", "head", "body", "feet"] as const;
+export type EquipSlot = (typeof EQUIP_SLOTS)[number];
+export const EQUIP_SLOT_NAMES: Record<EquipSlot, string> = { weapon: "Weapon", head: "Head", body: "Body", feet: "Feet" };
+/** Bag spaces. */
+export const BAG_SIZE = 24;
+
+export type ItemKind = "weapon" | "armour" | "material" | "food" | "trophy";
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  icon: string;
+  kind: ItemKind;
+  /** How many fit in one bag space (gear: 1). */
+  stack: number;
+  /** Rough worth in coins (repairs cost a share of it; vendors in 2.9). */
+  value: number;
+  slot?: EquipSlot;
+  /** Weapons: which moveset it uses. */
+  weapon?: WeaponId;
+  /** Armour points (each makes hits hurt a little less). */
+  armour?: number;
+  /** Gear wears out: hits taken (armour) or landed (weapons) until it breaks. */
+  durability?: number;
+  blurb: string;
+}
+
+const gear = (d: Omit<ItemDef, "stack">): ItemDef => ({ ...d, stack: 1 });
+const stuff = (id: string, name: string, icon: string, kind: ItemKind, value: number, blurb: string, stack = 20): ItemDef => ({ id, name, icon, kind, stack, value, blurb });
+
+export const ITEMS: Record<string, ItemDef> = {
+  // ---- weapons ----
+  rusty_sword: gear({ id: "rusty_sword", name: "Rusty sword & buckler", icon: "🗡️", kind: "weapon", slot: "weapon", weapon: "sword", durability: 80, value: 18, blurb: "Old, nicked, still sharp enough." }),
+  iron_sword: gear({ id: "iron_sword", name: "Iron sword & shield", icon: "⚔️", kind: "weapon", slot: "weapon", weapon: "sword", durability: 160, value: 60, blurb: "Honest smithing. Holds an edge." }),
+  hunting_bow: gear({ id: "hunting_bow", name: "Hunting bow", icon: "🏹", kind: "weapon", slot: "weapon", weapon: "bow", durability: 100, value: 35, blurb: "Yew and gut-string. Comes with a quiver of arrows that never quite runs out." }),
+  ember_staff: gear({ id: "ember_staff", name: "Ember staff", icon: "🔥", kind: "weapon", slot: "weapon", weapon: "staff", durability: 90, value: 45, blurb: "A charred staff that remembers fire." }),
+  // ---- armour ----
+  leather_cap: gear({ id: "leather_cap", name: "Leather cap", icon: "🧢", kind: "armour", slot: "head", armour: 2, durability: 60, value: 12, blurb: "Better than nothing between you and a club." }),
+  iron_helm: gear({ id: "iron_helm", name: "Iron helm", icon: "⛑️", kind: "armour", slot: "head", armour: 4, durability: 120, value: 40, blurb: "Heavy, but your head will thank you." }),
+  leather_jerkin: gear({ id: "leather_jerkin", name: "Leather jerkin", icon: "🦺", kind: "armour", slot: "body", armour: 4, durability: 80, value: 30, blurb: "Boiled leather, laced tight." }),
+  traveller_coat: gear({ id: "traveller_coat", name: "Traveller's coat", icon: "🧥", kind: "armour", slot: "body", armour: 1, durability: 60, value: 10, blurb: "Keeps the rain off. Mostly." }),
+  worn_boots: gear({ id: "worn_boots", name: "Worn boots", icon: "🥾", kind: "armour", slot: "feet", armour: 1, durability: 50, value: 6, blurb: "They've walked a long way already." }),
+  // ---- food ----
+  bread: stuff("bread", "Bread", "🍞", "food", 2, "A round loaf from the inn's oven."),
+  raw_meat: stuff("raw_meat", "Raw meat", "🥩", "food", 3, "Cook it first (camping and cooking come soon)."),
+  // ---- materials (crafting in 2.9) ----
+  hide_scraps: stuff("hide_scraps", "Hide scraps", "🟫", "material", 1, "Bits of rat hide. A tanner might want them."),
+  leather: stuff("leather", "Leather", "🟤", "material", 5, "Tough boar leather."),
+  boar_tusk: stuff("boar_tusk", "Boar tusk", "🦷", "material", 6, "Curved and yellowed."),
+  wolf_pelt: stuff("wolf_pelt", "Wolf pelt", "🐺", "material", 9, "Thick grey fur. Warm."),
+  wolf_fang: stuff("wolf_fang", "Wolf fang", "🦷", "material", 5, "Sharp as a needle."),
+  scrap_metal: stuff("scrap_metal", "Scrap metal", "🔩", "material", 4, "Goblins hoard it. Smiths melt it."),
+  herbs: stuff("herbs", "Herbs", "🌿", "material", 3, "Bitter leaves a shaman carried."),
+  venom_sac: stuff("venom_sac", "Venom sac", "🧪", "material", 8, "Handle with care."),
+  bog_moss: stuff("bog_moss", "Bog moss", "🍀", "material", 2, "Damp and springy."),
+  troll_hide: stuff("troll_hide", "Troll hide", "🟩", "material", 25, "Thick as a door."),
+  bone_dust: stuff("bone_dust", "Bone dust", "🦴", "material", 3, "Fine grey powder from a ghoul."),
+  stolen_goods: stuff("stolen_goods", "Stolen goods", "📦", "material", 15, "Someone wants these back."),
+  moonsilver_shard: stuff("moonsilver_shard", "Moonsilver shard", "💠", "material", 60, "Cold to touch; it glows at night."),
+  // ---- trophies ----
+  goblin_totem: stuff("goblin_totem", "Goblin totem", "🗿", "trophy", 20, "Carved and painted. Ugly.", 5),
+  grave_ring: stuff("grave_ring", "Grave ring", "💍", "trophy", 40, "Tarnished silver, taken from the dead.", 5),
+  troll_club: stuff("troll_club", "Troll club", "🏏", "trophy", 120, "Far too heavy to swing. A fine trophy.", 1),
+  spirit_antler: stuff("spirit_antler", "Spirit antler", "🦌", "trophy", 250, "Shed by the Hollow Stag. It hums faintly.", 1),
+};
+
+export const ITEM_IDS = Object.keys(ITEMS);
+
+/** Damage taken is multiplied by this for so many armour points (10 points ≈ a third less). */
+export function armourFactor(points: number): number {
+  return 100 / (100 + Math.max(0, points) * 5);
+}
+
+/** Coins to mend an item from `dur` back to full (a sink: about half its worth for a full repair). */
+export function repairCost(def: ItemDef, dur: number): number {
+  const max = def.durability ?? 0;
+  if (!max || dur >= max) return 0;
+  return Math.max(1, Math.ceil((def.value * (max - dur)) / max / 2));
+}
+
+/** An item as the server sends it to its owner. `place` is "b0".."b23" (bag) or an equip slot. */
+export interface ItemView {
+  id: string;
+  def: string;
+  qty: number;
+  dur: number;
+  place: string;
+}
+
+const ItemId = z.string().uuid();
+/** "inventory": ask for your bags and equipment. */
+export const InventoryRequestMessage = z.object({}).strict();
+/** "moveItem": put an item in a bag space (swapping or stacking) or wear / wield it. */
+export const MoveItemMessage = z
+  .object({ id: ItemId, to: z.union([z.number().int().min(0).max(BAG_SIZE - 1), z.enum(EQUIP_SLOTS)]) })
+  .strict();
+/** "discardItem": throw away some of a stack (or a whole item). */
+export const DiscardItemMessage = z.object({ id: ItemId, qty: z.number().int().min(1).max(999) }).strict();
+/** "repairItem": pay to mend an item at an anvil (the server checks you're at one). */
+export const RepairItemMessage = z.object({ id: ItemId }).strict();

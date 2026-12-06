@@ -3,6 +3,7 @@ import { ChestMessage, InteractMessage, RestMessage, SongRequestMessage } from "
 import { AttackMessage, DodgeMessage, GuardMessage, ReviveMessage } from "./combat.js";
 import { EquipMessage, SpecialMessage } from "./weapons.js";
 import { LowerSkillMessage, SetTitleMessage, SkillsRequestMessage } from "./skills.js";
+import { DiscardItemMessage, InventoryRequestMessage, MoveItemMessage, RepairItemMessage } from "./items.js";
 import { BlockMessage, ChatMessage, EmptyMessage, PartyInviteMessage, PartyRespondMessage, ReportMessage } from "./chat.js";
 
 /**
@@ -57,6 +58,10 @@ export const ClientMessageSchemas = {
   skills: SkillsRequestMessage,
   setTitle: SetTitleMessage,
   lowerSkill: LowerSkillMessage,
+  inventory: InventoryRequestMessage,
+  moveItem: MoveItemMessage,
+  discardItem: DiscardItemMessage,
+  repairItem: RepairItemMessage,
 } as const;
 
 export type ClientMessageType = keyof typeof ClientMessageSchemas;

@@ -1,13 +1,17 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import { SAVE_CODE_ALPHABET, STARTING_COINS, WORLD_DAY_MS, type Wallet } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, economyLog, reports, sessions } from "./schema.js";
+import { ITEMS, SAVE_CODE_ALPHABET, STARTING_COINS, WORLD_DAY_MS, repairCost, type EquipSlot, type ItemView, type Wallet } from "@talesreach/shared";
+import { CREATE_TABLES, accounts, blocks, economyLog, itemLog, items, reports, sessions } from "./schema.js";
+import { STARTER_KIT, planGrant, planMove, type Grant, type MoveResult } from "./inventory.js";
 
 export type Account = typeof accounts.$inferSelect;
 export type Report = typeof reports.$inferSelect;
 export type EconomyEntry = typeof economyLog.$inferSelect;
 export type CoinResult = "ok" | "poor" | "empty";
+export type ItemLogEntry = typeof itemLog.$inferSelect;
+export type RepairResult = { result: "ok" | "poor" | "missing" | "fine"; cost: number };
+export type DiscardResult = "ok" | "missing" | "too many";
 
 /** Public player id (shown to other players for mute/block/report/invite); never the account id. */
 export const publicId = (accountId: string) => createHash("sha256").update(`pid:${accountId}`).digest("hex").slice(0, 12);
@@ -70,7 +74,24 @@ export interface AccountStore {
   skills(accountId: string): Promise<{ xp: Record<string, number>; title: string }>;
   saveSkills(accountId: string, xp: Record<string, number>): Promise<void>;
   setTitle(accountId: string, title: string): Promise<void>;
+
+  // --- items (task 2.7): each has a unique id; every change is in one transaction and logged ---
+  /** Everything the player owns (bags + equipment). */
+  inventory(accountId: string): Promise<ItemView[]>;
+  /** Hand out the starting kit once per account. Returns true if it was given now. */
+  starterKit(accountId: string): Promise<boolean>;
+  /** New items from the world (loot, rewards). Returns what fitted and what was lost (bags full). */
+  grantItems(accountId: string, grants: Grant[], reason: string): Promise<{ given: Grant[]; lost: Grant[] }>;
+  moveItem(accountId: string, itemId: string, to: number | EquipSlot): Promise<MoveResult>;
+  discardItem(accountId: string, itemId: string, qty: number): Promise<DiscardResult>;
+  /** Pay coins to mend an item to full. */
+  repairItem(accountId: string, itemId: string): Promise<RepairResult>;
+  /** Save wear from fighting: durability only ever goes down here. */
+  wearItems(accountId: string, wear: Record<string, number>): Promise<void>;
+  itemLog(accountId: string): Promise<ItemLogEntry[]>;
 }
+
+const toView = (r: { id: string; def: string; qty: number; dur: number; place: string }): ItemView => ({ id: r.id, def: r.def, qty: r.qty, dur: r.dur, place: r.place });
 
 /** The most the world pays in one go (anything bigger is a bug, refused). */
 export const MAX_REWARD = 10_000;
@@ -187,6 +208,114 @@ export class SqlAccountStore implements AccountStore {
       await tx.insert(economyLog).values({ accountId, coinsDelta: amount, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason });
       return coins;
     });
+  }
+
+  // ---------- items ----------
+  async inventory(accountId: string): Promise<ItemView[]> {
+    const rows = await this.db.select().from(items).where(eq(items.accountId, accountId));
+    return rows.map(toView);
+  }
+
+  async starterKit(accountId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      if (!a || a.kit) return false;
+      for (const k of STARTER_KIT) {
+        const id = randomUUID();
+        await tx.insert(items).values({ id, accountId, def: k.def, qty: k.qty, dur: ITEMS[k.def]?.durability ?? 0, place: k.place });
+        await tx.insert(itemLog).values({ accountId, itemId: id, def: k.def, qtyDelta: k.qty, reason: "starter_kit" });
+      }
+      await tx.update(accounts).set({ kit: 1 }).where(eq(accounts.id, accountId));
+      return true;
+    });
+  }
+
+  async grantItems(accountId: string, grants: Grant[], reason: string) {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      if (!a) return { given: [], lost: grants };
+      const have = (await tx.select().from(items).where(eq(items.accountId, accountId))).map(toView);
+      const plan = planGrant(have, grants);
+      const given: Grant[] = [];
+      for (const g of plan.grow) {
+        await tx.update(items).set({ qty: g.qty }).where(and(eq(items.id, g.id), eq(items.accountId, accountId)));
+        await tx.insert(itemLog).values({ accountId, itemId: g.id, def: g.def, qtyDelta: g.add, reason });
+        given.push({ def: g.def, qty: g.add });
+      }
+      for (const c of plan.create) {
+        const id = randomUUID();
+        await tx.insert(items).values({ id, accountId, def: c.def, qty: c.qty, dur: c.dur, place: c.place });
+        await tx.insert(itemLog).values({ accountId, itemId: id, def: c.def, qtyDelta: c.qty, reason });
+        given.push({ def: c.def, qty: c.qty });
+      }
+      return { given, lost: plan.lost };
+    });
+  }
+
+  async moveItem(accountId: string, itemId: string, to: number | EquipSlot): Promise<MoveResult> {
+    return this.db.transaction(async (tx) => {
+      await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const have = (await tx.select().from(items).where(eq(items.accountId, accountId))).map(toView);
+      const plan = planMove(have, itemId, to);
+      for (const c of plan.changes) {
+        const row = have.find((i) => i.id === c.id)!;
+        if (c.delete) {
+          await tx.delete(items).where(and(eq(items.id, c.id), eq(items.accountId, accountId)));
+          await tx.insert(itemLog).values({ accountId, itemId: c.id, def: row.def, qtyDelta: -row.qty, reason: "merged" });
+          continue;
+        }
+        const set: { place?: string; qty?: number } = {};
+        if (c.place !== undefined) set.place = c.place;
+        if (c.qty !== undefined) set.qty = c.qty;
+        await tx.update(items).set(set).where(and(eq(items.id, c.id), eq(items.accountId, accountId)));
+        if (c.qty !== undefined) await tx.insert(itemLog).values({ accountId, itemId: c.id, def: row.def, qtyDelta: c.qty - row.qty, reason: "merged" });
+      }
+      return plan.result;
+    });
+  }
+
+  async discardItem(accountId: string, itemId: string, qty: number): Promise<DiscardResult> {
+    if (!Number.isInteger(qty) || qty <= 0) return "too many";
+    return this.db.transaction(async (tx) => {
+      await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const [row] = await tx.select().from(items).where(and(eq(items.id, itemId), eq(items.accountId, accountId))).for("update");
+      if (!row) return "missing";
+      if (qty > row.qty) return "too many";
+      if (qty === row.qty) await tx.delete(items).where(eq(items.id, itemId));
+      else await tx.update(items).set({ qty: row.qty - qty }).where(eq(items.id, itemId));
+      await tx.insert(itemLog).values({ accountId, itemId, def: row.def, qtyDelta: -qty, reason: "discarded" });
+      return "ok";
+    });
+  }
+
+  async repairItem(accountId: string, itemId: string): Promise<RepairResult> {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const [row] = await tx.select().from(items).where(and(eq(items.id, itemId), eq(items.accountId, accountId))).for("update");
+      const def = row ? ITEMS[row.def] : undefined;
+      if (!a || !row || !def) return { result: "missing" as const, cost: 0 };
+      const cost = repairCost(def, row.dur);
+      if (cost <= 0) return { result: "fine" as const, cost: 0 };
+      if (a.coins < cost) return { result: "poor" as const, cost };
+      await tx.update(accounts).set({ coins: a.coins - cost }).where(eq(accounts.id, accountId));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: -cost, chestDelta: 0, coinsAfter: a.coins - cost, chestAfter: a.chestCoins, reason: `repair:${row.def}` });
+      await tx.update(items).set({ dur: def.durability ?? 0 }).where(eq(items.id, itemId));
+      return { result: "ok" as const, cost };
+    });
+  }
+
+  async wearItems(accountId: string, wear: Record<string, number>) {
+    for (const [id, dur] of Object.entries(wear)) {
+      if (!Number.isInteger(dur) || dur < 0) continue;
+      await this.db
+        .update(items)
+        .set({ dur: sql`LEAST(${items.dur}, ${dur})` })
+        .where(and(eq(items.id, id), eq(items.accountId, accountId)));
+    }
+  }
+
+  async itemLog(accountId: string): Promise<ItemLogEntry[]> {
+    return this.db.select().from(itemLog).where(eq(itemLog.accountId, accountId)).orderBy(itemLog.id);
   }
 
   async deathLoss(victimId: string, share: number, killerId: string | null): Promise<number> {
@@ -327,7 +456,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0,
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -405,6 +534,108 @@ export class MemoryAccountStore implements AccountStore {
     a.coins += amount;
     this.addLog(a, amount, 0, reason);
     return a.coins;
+  }
+
+  // ---------- items (synchronous inside each call, so atomic in Node) ----------
+  private readonly items = new Map<string, ItemView & { accountId: string }>();
+  private readonly ilog: ItemLogEntry[] = [];
+  private nextItemLog = 1;
+
+  private logItem(accountId: string, itemId: string, def: string, qtyDelta: number, reason: string) {
+    this.ilog.push({ id: this.nextItemLog++, accountId, itemId, def, qtyDelta, reason, createdAt: new Date() });
+  }
+
+  private owned(accountId: string): ItemView[] {
+    return [...this.items.values()].filter((i) => i.accountId === accountId).map(toView);
+  }
+
+  async inventory(accountId: string) {
+    return this.owned(accountId);
+  }
+
+  async starterKit(accountId: string) {
+    const a = this.accounts.get(accountId);
+    if (!a || a.kit) return false;
+    a.kit = 1;
+    for (const k of STARTER_KIT) {
+      const id = randomUUID();
+      this.items.set(id, { id, accountId, def: k.def, qty: k.qty, dur: ITEMS[k.def]?.durability ?? 0, place: k.place });
+      this.logItem(accountId, id, k.def, k.qty, "starter_kit");
+    }
+    return true;
+  }
+
+  async grantItems(accountId: string, grants: Grant[], reason: string) {
+    if (!this.accounts.has(accountId)) return { given: [], lost: grants };
+    const plan = planGrant(this.owned(accountId), grants);
+    const given: Grant[] = [];
+    for (const g of plan.grow) {
+      this.items.get(g.id)!.qty = g.qty;
+      this.logItem(accountId, g.id, g.def, g.add, reason);
+      given.push({ def: g.def, qty: g.add });
+    }
+    for (const c of plan.create) {
+      const id = randomUUID();
+      this.items.set(id, { id, accountId, ...c });
+      this.logItem(accountId, id, c.def, c.qty, reason);
+      given.push({ def: c.def, qty: c.qty });
+    }
+    return { given, lost: plan.lost };
+  }
+
+  async moveItem(accountId: string, itemId: string, to: number | EquipSlot) {
+    const have = this.owned(accountId);
+    const plan = planMove(have, itemId, to);
+    for (const c of plan.changes) {
+      const row = this.items.get(c.id)!;
+      if (c.delete) {
+        this.items.delete(c.id);
+        this.logItem(accountId, c.id, row.def, -row.qty, "merged");
+        continue;
+      }
+      if (c.place !== undefined) row.place = c.place;
+      if (c.qty !== undefined) {
+        this.logItem(accountId, c.id, row.def, c.qty - row.qty, "merged");
+        row.qty = c.qty;
+      }
+    }
+    return plan.result;
+  }
+
+  async discardItem(accountId: string, itemId: string, qty: number): Promise<DiscardResult> {
+    if (!Number.isInteger(qty) || qty <= 0) return "too many";
+    const row = this.items.get(itemId);
+    if (!row || row.accountId !== accountId) return "missing";
+    if (qty > row.qty) return "too many";
+    if (qty === row.qty) this.items.delete(itemId);
+    else row.qty -= qty;
+    this.logItem(accountId, itemId, row.def, -qty, "discarded");
+    return "ok";
+  }
+
+  async repairItem(accountId: string, itemId: string): Promise<RepairResult> {
+    const a = this.accounts.get(accountId);
+    const row = this.items.get(itemId);
+    const def = row ? ITEMS[row.def] : undefined;
+    if (!a || !row || row.accountId !== accountId || !def) return { result: "missing", cost: 0 };
+    const cost = repairCost(def, row.dur);
+    if (cost <= 0) return { result: "fine", cost: 0 };
+    if (a.coins < cost) return { result: "poor", cost };
+    a.coins -= cost;
+    this.addLog(a, -cost, 0, `repair:${row.def}`);
+    row.dur = def.durability ?? 0;
+    return { result: "ok", cost };
+  }
+
+  async wearItems(accountId: string, wear: Record<string, number>) {
+    for (const [id, dur] of Object.entries(wear)) {
+      const row = this.items.get(id);
+      if (row && row.accountId === accountId && Number.isInteger(dur) && dur >= 0) row.dur = Math.min(row.dur, dur);
+    }
+  }
+
+  async itemLog(accountId: string) {
+    return this.ilog.filter((e) => e.accountId === accountId).map((e) => ({ ...e }));
   }
 
   async deathLoss(victimId: string, share: number, killerId: string | null) {

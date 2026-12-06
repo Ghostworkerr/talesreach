@@ -226,6 +226,11 @@ m.point("sparring_1", "sparring", 70, 69);
 // A weapon rack (task 2.4): borrow a sword and shield, a bow or a fire staff (drawn by the game; solid).
 m.point("weapon_rack_1", "weapon_rack", 66, 64);
 m.solid(66, 64);
+// An anvil by the inn (task 2.7): mend worn gear here (drawn by the game; solid).
+for (const layer of ["decor", "furniture", "above"]) m.put(layer, 57, 66, 0);
+m.clear(57, 66);
+m.point("anvil_1", "anvil", 57, 66);
+m.solid(57, 66);
 // Monster places (task 2.6), drawn by the game: gravestones, tents, campfires, a goblin totem.
 // (Which monsters live where, how many and when is a secret kept on the server.)
 const prop = (name, type, x, y, solid = true) => {

@@ -437,3 +437,42 @@
 .skill-row .move { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #e6d6b4; color: #8a7a5a; }
 .skill-row .move.got { background: #c58f5c; color: #fff; }
 .skill-row .move small { opacity: 0.8; }
+
+/* Bags and equipment (task 2.7) */
+.bag-btn { right: calc(122px + var(--safe-right)); }
+.bag-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; border-radius: 9px; background: #d2503c; color: #fff; font: 700 12px/18px system-ui, sans-serif; text-align: center; animation: pop-in 200ms ease-out; }
+.bag-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); right: calc(10px + var(--safe-right));
+  width: min(400px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; font-size: 13px;
+}
+.bag-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.bag-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.bag-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.bag-panel .note { color: var(--ink-soft); font-size: 12px; margin: 4px 0; }
+.bag-panel .equip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bag-panel .bag { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.bag-panel .slot {
+  position: relative; aspect-ratio: 1; min-height: 44px; width: 100%; border: 2px solid #b08b5e; border-radius: 8px;
+  background: #efe2c6; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;
+}
+.bag-panel .slot.empty { background: #e4d4b2; }
+.bag-panel .eq .slot { background: #dcc9a2; border-color: #8a6542; }
+.bag-panel .slot .lbl { font-size: 10px; color: #8a7a5a; }
+.bag-panel .slot .ic { font-size: 22px; line-height: 1; }
+.bag-panel .slot .qty { position: absolute; right: 3px; bottom: 1px; font: 700 11px system-ui, sans-serif; color: #3b2a1a; text-shadow: 0 0 2px #fff; }
+.bag-panel .slot .dur { position: absolute; left: 4px; right: 4px; bottom: 3px; height: 3px; background: rgba(0,0,0,0.2); border-radius: 2px; overflow: hidden; }
+.bag-panel .slot .dur i { display: block; height: 100%; background: #6fae4a; }
+.bag-panel .slot .dur i.low { background: #d2503c; }
+.bag-panel .slot.sel { outline: 3px solid var(--focus); outline-offset: 1px; transform: scale(1.05); }
+.bag-panel .slot.broken .ic { filter: grayscale(1) opacity(0.6); }
+.bag-panel .slot.broken::after { content: "✖"; position: absolute; top: 1px; right: 3px; color: #d2503c; font-size: 11px; }
+.bag-panel .slot.fresh { animation: item-in 500ms ease-out; }
+@keyframes item-in { 0% { transform: scale(0.3); background: #fff3c4; } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.bag-panel .detail .card { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 8px; background: #f6ecd6; border-radius: 8px; }
+.bag-panel .detail .big { font-size: 30px; }
+.bag-panel .detail p { margin: 2px 0; }
+.bag-panel .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.btn.small { min-height: 40px; padding: 4px 12px; font-size: 13px; }
+.bag-panel .btn.danger { color: #fff; text-shadow: 0 1px 1px #000; }
+.btn.small[disabled] { opacity: 0.5; }
+.fly-item { position: absolute; z-index: 50; pointer-events: none; font-size: 26px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
