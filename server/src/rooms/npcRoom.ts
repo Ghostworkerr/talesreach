@@ -3,7 +3,8 @@ import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, 
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { NPC_DEFS, NpcBrain } from "../world/npcs.js";
-import { bardDialog, innkeeperDialog, serverDialog, traderDialog, type Dialog, type TalkContext } from "../world/dialogue.js";
+import { bardDialog, innkeeperDialog, memoryLine, serverDialog, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
+import type { Recall } from "../world/memory.js";
 import { NpcState, type WorldState } from "./WorldState.js";
 
 interface RoomHooks {
@@ -18,6 +19,12 @@ interface RoomHooks {
   reject(client: Client, reason: string): void;
   /** Send to everyone in the room. */
   broadcast(type: string, msg: unknown): void;
+  /** What this NPC remembers about the player (task 2.10). */
+  recall?(sessionId: string, npc: string): Recall;
+  /** Remember that they've met. */
+  met?(sessionId: string, npc: string): void;
+  /** Quest options this NPC adds (offers and hand-ins). */
+  questOptions?(sessionId: string, npc: string): DialogOption[];
 }
 
 /** The inn staff: their routines run here; everyone sees them through the room state. */
@@ -82,16 +89,27 @@ export class Npcs {
     const key = `${account.id}:${id}`;
     const talks = this.talks.get(key) ?? 0;
     this.talks.set(key, talks + 1);
+    const memory = this.room.recall?.(client.sessionId, id);
     const ctx: TalkContext = {
       playerName: account.name,
       time: worldTime(Date.now()),
       activity: npc.activity,
-      talks,
+      // Someone they've met before isn't introduced to again.
+      talks: memory?.met ? Math.max(1, talks) : talks,
       rented: id === "innkeeper" ? await this.room.isRented(account.id) : false,
     };
     const make: Record<string, (name: string, c: TalkContext) => Dialog> = { innkeeper: innkeeperDialog, server: serverDialog, bard: bardDialog, trader: traderDialog };
     const dialog = make[id]?.(npc.def.name, ctx);
-    if (dialog) client.send("dialog", dialog);
+    if (!dialog) return;
+    // The first chat of a visit: a word about what they remember (task 2.10).
+    if (talks === 0 && memory) {
+      const line = memoryLine(id, memory, Date.now());
+      if (line) dialog.text = `${line} ${dialog.text}`;
+    }
+    const quests = this.room.questOptions?.(client.sessionId, id) ?? [];
+    if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
+    this.room.met?.(client.sessionId, id);
+    client.send("dialog", dialog);
   }
 
   /** Tip the bard to play a song: costs a coin, changes the inn's music for everyone. */

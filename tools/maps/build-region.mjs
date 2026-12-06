@@ -293,5 +293,10 @@ m.point("trader_stall_1", "npc_spot", 65, 80);
 m.point("trader_stall_2", "npc_spot", 68, 80);
 m.point("trader_rest", "npc_spot", 69, 82);
 
+// The quest board on the market square (task 2.10): jobs and the Watch's bounties (drawn by the game; solid).
+for (const layer of ["decor", "furniture", "above"]) m.put(layer, 57, 80, 0);
+m.point("quest_board_1", "quest_board", 57, 80);
+m.solid(57, 80);
+
 writeMap(m, OUT, "The Crossroads");
 console.log(`wrote ${OUT} (${W}x${H}, ${m.objects.length} objects)`);

@@ -238,6 +238,8 @@ export interface CombatHooks {
   gearChanged?(sessionId: string): void;
   /** Items a monster dropped for this player (inventory, task 2.7). */
   onLoot?(sessionId: string, accountId: string, items: string[]): void;
+  /** A monster fell; everyone who hurt it gets credit (quests, task 2.10). */
+  onKill?(kind: MonsterKind, sessionIds: string[]): void;
   /** Turn wandering monsters off (some tests). */
   noMonsters?: boolean;
 }
@@ -365,6 +367,11 @@ export class Combat {
   }
 
   /** When this player was last hurt (a hit spoils cooking). */
+  /** How full each monster area is right now (the quest board posts hunts where they're thriving). */
+  areaStatus(): { id: string; kind: MonsterKind; alive: number; count: number; when: string }[] {
+    return this.areas.map((a) => ({ id: a.def.id, kind: a.def.kind, alive: a.alive.size, count: a.def.count, when: a.def.when }));
+  }
+
   lastHitAt(sessionId: string): number {
     return this.players.get(sessionId)?.lastHitAt ?? 0;
   }
@@ -1773,6 +1780,7 @@ export class Combat {
     if (b.area.def.when === "always" || (b.area.def.when === "night") === this.night(now)) {
       b.area.waits.push(now + b.area.def.respawnMs / Math.max(0.25, spawnRate()));
     }
+    this.room.onKill?.(def.kind, [...b.threat.keys()]);
     let top: string | null = null;
     for (const [sid, dmg] of b.threat) if (!top || dmg > (b.threat.get(top) ?? 0)) top = sid;
     const accountId = top ? b.accounts.get(top) : undefined;

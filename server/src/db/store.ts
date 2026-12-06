@@ -99,6 +99,9 @@ export interface AccountStore {
   /** Saved hunger/thirst/warmth (or null for a fresh, full character). */
   needs(accountId: string): Promise<Needs | null>;
   saveNeeds(accountId: string, needs: Needs): Promise<void>;
+  /** Quest journal + NPC memory as saved JSON ("" if none yet). The quest code checks it on load. */
+  journal(accountId: string): Promise<string>;
+  saveJournal(accountId: string, json: string): Promise<void>;
   /** Take/give items and coins in one transaction (crafting, gathering, shops). Logged. */
   exchange(accountId: string, req: ExchangeRequest): Promise<ExchangeResult>;
   /** Coins earned selling to NPC shops since then (the daily cap). */
@@ -408,6 +411,15 @@ export class SqlAccountStore implements AccountStore {
     await this.db.update(accounts).set({ needs: JSON.stringify(needs) }).where(eq(accounts.id, accountId));
   }
 
+  async journal(accountId: string): Promise<string> {
+    const [a] = await this.db.select({ journal: accounts.journal }).from(accounts).where(eq(accounts.id, accountId));
+    return a?.journal ?? "";
+  }
+
+  async saveJournal(accountId: string, json: string) {
+    await this.db.update(accounts).set({ journal: json }).where(eq(accounts.id, accountId));
+  }
+
   async deathLoss(victimId: string, share: number, killerId: string | null): Promise<number> {
     if (!(share > 0) || share > 1 || killerId === victimId) return 0;
     return this.db.transaction(async (tx) => {
@@ -546,7 +558,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -791,6 +803,15 @@ export class MemoryAccountStore implements AccountStore {
   async saveNeeds(accountId: string, needs: Needs) {
     const a = this.accounts.get(accountId);
     if (a) a.needs = JSON.stringify(needs);
+  }
+
+  async journal(accountId: string) {
+    return this.accounts.get(accountId)?.journal ?? "";
+  }
+
+  async saveJournal(accountId: string, json: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.journal = json;
   }
 
   async deathLoss(victimId: string, share: number, killerId: string | null) {

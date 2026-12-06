@@ -1,10 +1,11 @@
 import { ROOM_PRICE, SONG_PRICE, BARD_SONGS, type WorldTime } from "@talesreach/shared";
 import type { Routine } from "./npcs.js";
+import type { Recall } from "./memory.js";
 
 /**
  * Simple, hand-written dialogue for the inn staff. Lines depend on the time of
  * day, what the NPC is doing, and how many times you've chatted this visit.
- * (NPC memory of big events arrives in task 2.10.)
+ * NPC memory (task 2.10) adds a line about what they remember — see `memoryLine`.
  */
 export interface DialogOption {
   id: string;
@@ -133,3 +134,27 @@ const TRADER_TIPS = [
   "Don't flood me with pelts all at once — the more I have, the less I pay.",
   "Fish bite at the village pond if you're patient.",
 ];
+
+/** What each NPC says about something you did for them ("helped" memories). */
+const HELPED_LINES: Record<string, (note: string) => string> = {
+  innkeeper: (n) => `There's my hero! I still tell everyone about “${n}”.`,
+  server: (n) => `Hey, it's you! Thanks again for “${n}” — Marta's been nicer to me since.`,
+  bard: (n) => `My favourite listener! Your part in “${n}” made it into my newest verse.`,
+  trader: (n) => `My best supplier! Still grateful for “${n}”.`,
+};
+const BACK_LINES: Record<string, string[]> = {
+  innkeeper: ["Look who's back!", "Good to see you again, love."],
+  server: ["Oh, it's you again! Hello!", "Back for more of Marta's stew?"],
+  bard: ["Ah, a familiar face in the crowd!", "Welcome back, friend of song."],
+  trader: ["My regular! Welcome back.", "Ah, I remember you — good to see you."],
+};
+
+/**
+ * A line chosen from what this NPC remembers (no live AI): fresh thanks if you helped them in the
+ * last day, warm recognition if they know you, nothing for strangers.
+ */
+export function memoryLine(npc: string, memory: Recall, now: number): string {
+  if (memory.helped.length && now - memory.helpedAt < 86_400_000) return HELPED_LINES[npc]?.(memory.helped[0]!) ?? "";
+  if (memory.helped.length || memory.met || memory.traded) return pick(BACK_LINES[npc] ?? [""], Math.floor(now / 3_600_000));
+  return "";
+}

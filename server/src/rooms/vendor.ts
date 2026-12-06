@@ -11,6 +11,8 @@ export interface VendorHooks {
   nearNpc(client: Client, npc: string): boolean;
   sendWallet(client: Client): Promise<unknown>;
   refreshInventory(sessionId: string): Promise<ItemView[]>;
+  /** They traded with this vendor's NPC (NPC memory, task 2.10). */
+  traded?(sessionId: string, npc: string): void;
 }
 
 /** Start of today (UTC) — the daily selling cap resets then. */
@@ -38,6 +40,11 @@ export class Vendors {
 
   private addSupply(vendor: VendorId, def: string, units: number, now: number) {
     this.supply.set(`${vendor}:${def}`, { units: this.supplyOf(vendor, def, now) + units, at: now });
+  }
+
+  /** Has nobody sold this vendor any of that lately? (The board posts deliveries for those.) */
+  isShortOf(vendor: VendorId, def: string, now = Date.now()): boolean {
+    return this.supplyOf(vendor, def, now) === 0;
   }
 
   /** What the vendor pays for one more of this kind right now. */
@@ -91,6 +98,7 @@ export class Vendors {
       const result = await getAccountStore().exchange(account.id, { give: [{ def: msg.def, qty: msg.qty }], coins: -total, reason: `buy:${msg.def}` });
       if (result !== "ok") return this.h.reject(client, result === "poor" ? "not enough coins" : result === "full" ? "bags full" : result);
       client.send("bought", { def: msg.def, qty: msg.qty, total });
+      this.h.traded?.(sid, v.npc);
       client.send("sound", { name: "coins" });
       await this.h.sendWallet(client);
       const items = await this.h.refreshInventory(sid);
@@ -125,6 +133,7 @@ export class Vendors {
       if (result !== "ok") return this.h.reject(client, result);
       this.addSupply(msg.vendor, item.def, qty, now);
       client.send("sold", { def: item.def, qty, total, capped: qty < msg.qty });
+      this.h.traded?.(sid, v.npc);
       client.send("sound", { name: "coins2" });
       await this.h.sendWallet(client);
       const items = await this.h.refreshInventory(sid);

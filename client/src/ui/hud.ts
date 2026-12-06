@@ -97,6 +97,10 @@ export class Hud {
     }
   }
 
+  /** Other panels can take dialog options (quests, task 2.10): return true if handled. */
+  onChoice: ((id: string, speaker: string) => boolean) | null = null;
+  private speaker = "";
+
   private useAction() {
     if (!this.actionTarget) return;
     audio.play("click", { volume: 0.5 });
@@ -106,6 +110,7 @@ export class Hud {
   // ------------------------------------------------------------- dialog
   private showDialog(d: DialogMsg) {
     this.closeDialog();
+    this.speaker = d.speaker;
     const box = el("div", "dialog panel");
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-label", d.speaker);
@@ -131,6 +136,7 @@ export class Hud {
   private choose(id: string) {
     audio.play("click", { volume: 0.5 });
     this.closeDialog();
+    if (this.onChoice?.(id, this.speaker)) return;
     if (id === "rentRoom") this.room.send("rentRoom", {});
     else if (id.startsWith("rest:")) this.room.send("rest", { point: id.slice(5) });
     else if (id === "chest") this.openChest();

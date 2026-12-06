@@ -25,6 +25,7 @@ let clients: Map<string, FakeClient>;
 let accounts: Map<string, Account>;
 let events: { type: string; msg: Record<string, unknown> }[];
 let loot: { sid: string; items: string[] }[];
+let kills: { kind: string; sids: string[] }[] = [];
 let night: boolean;
 let T: number;
 let rnd: () => number;
@@ -43,6 +44,7 @@ function makeCombat() {
       sendWallet: async () => undefined,
       isNight: () => night,
       onLoot: (sid, _acc, items) => loot.push({ sid, items }),
+      onKill: (kind, sids) => kills.push({ kind, sids }),
     },
     () => rnd(),
   );
@@ -56,6 +58,7 @@ beforeEach(async () => {
   accounts = new Map();
   events = [];
   loot = [];
+  kills = [];
   night = true;
   T = 1_000_000;
   // A fixed sequence of "random" numbers so fights play out the same every time.
@@ -297,6 +300,8 @@ describe("monsters in the world", () => {
     const log = await store.economyLog(a.account.id);
     if (coins > 0) expect(log.at(-1)).toMatchObject({ coinsDelta: coins, reason: "loot:wild_boar" });
     expect(loot.every((l) => l.sid === "a")).toBe(true);
+    // Quests hear about it (task 2.10): everyone who fought it gets the kill.
+    expect(kills).toEqual([{ kind: "wild_boar", sids: ["a"] }]);
     // Hunting practice for bringing down a beast.
     expect(combat.skillsOf("a")?.hunting ?? 0).toBeGreaterThan(0);
     // The body fades, and a new boar comes after the wait.

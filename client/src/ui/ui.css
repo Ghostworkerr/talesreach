@@ -531,3 +531,53 @@
 .shop-panel .tabs { display: flex; gap: 4px; margin: 2px 0 6px; }
 .shop-panel .tab { flex: 1; min-height: 36px; border: 2px solid #b08b5e; border-radius: 6px; background: #fbf3e2; color: var(--wood); font: 600 14px system-ui, sans-serif; cursor: pointer; }
 .shop-panel .tab.on { background: #c58f5c; color: #fff; }
+
+/* Quests (task 2.10): log, tracker, board, offers, banners. */
+.quest-btn { right: calc(178px + var(--safe-right)); }
+.quest-log, .board-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); right: calc(10px + var(--safe-right));
+  width: min(420px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; font-size: 13px;
+}
+.board-panel { left: 50%; right: auto; transform: translateX(-50%); }
+.quest-log .head, .board-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.quest-log h2, .board-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.quest-log .close, .board-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.quest-log .note, .board-panel .note { color: var(--ink-soft); font-size: 12px; margin: 4px 0; }
+.quest-log .quest { border-bottom: 1px solid #d9c7a0; padding: 6px 2px; }
+.quest-log .quest.done { background: rgba(159, 232, 112, 0.15); border-radius: 6px; }
+.quest-log .qhead { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.quest-log .qtext { margin: 3px 0; color: var(--ink-soft); font-size: 12px; }
+.quest-log ul, .quest-offer ul { margin: 2px 0; padding-left: 4px; list-style: none; }
+.quest-log li.ok, .quest-log .ok, .quest-tracker .ok { color: #35501c; font-weight: 600; }
+.qfoot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; }
+.reward { font-size: 12px; color: var(--wood); font-weight: 600; }
+.board-panel .tabs { display: flex; gap: 4px; margin: 2px 0 6px; }
+.board-panel .tab { flex: 1; min-height: 36px; border: 2px solid #b08b5e; border-radius: 6px; background: #fbf3e2; color: var(--wood); font: 600 14px system-ui, sans-serif; cursor: pointer; }
+.board-panel .tab.on { background: #c58f5c; color: #fff; }
+.notice { background: #fbf3e2; border: 1px solid #d9c7a0; border-radius: 4px; padding: 6px 8px; margin: 6px 2px; box-shadow: 1px 2px 0 rgba(0,0,0,0.12); }
+.notice:nth-child(odd) { transform: rotate(-0.6deg); }
+.notice:nth-child(even) { transform: rotate(0.5deg); }
+.notice.bounty { border-color: #a0463a; }
+.notice p { margin: 3px 0; font-size: 12px; color: var(--ink-soft); }
+.quest-tracker {
+  position: absolute; top: calc(66px + var(--safe-top)); right: calc(10px + var(--safe-right)); max-width: 230px;
+  display: grid; gap: 4px; pointer-events: auto; cursor: pointer; font-size: 11px; color: var(--light);
+}
+.quest-tracker .tq { background: rgba(27, 22, 17, 0.62); border-radius: 8px; padding: 4px 8px; display: grid; gap: 1px; }
+.quest-tracker .tq b { color: #ffe3a3; font-size: 12px; }
+.quest-tracker .tq.done b { color: #b9f08c; }
+.quest-tracker .ok { color: #b9f08c; }
+.quest-offer ul li { font-size: 13px; }
+.quest-offer .reward { margin: 4px 0; }
+.quest-banner {
+  position: absolute; left: 50%; top: calc(70px + var(--safe-top)); transform: translateX(-50%); pointer-events: none; text-align: center;
+  min-width: 240px; max-width: calc(100vw - 40px); padding: 10px 26px; border-radius: 6px;
+  background: linear-gradient(#f6e7c4, #e8d2a2); color: #3a2410; border: 2px solid #8a6542; box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+}
+.quest-banner small { display: block; font: 600 11px system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #8a5a2c; }
+.quest-banner strong { display: block; font: 700 20px/1.2 Georgia, serif; }
+.quest-banner p { margin: 4px 0 0; font-size: 13px; }
+.quest-banner.done { border-color: #c79a2e; }
+.quest-banner .spark { position: absolute; left: 50%; top: 50%; font-style: normal; color: #ffd84a; pointer-events: none; }
+.quest-tracker { z-index: 2; }
+.skills-panel, .bag-panel, .quest-log, .craft-panel, .shop-panel, .board-panel { z-index: 3; }

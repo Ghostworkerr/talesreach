@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.9** is finished, tested (244 tests) and on `main`.
-**Next task: 2.10 (quest board + 5 hand-written quests, NPC memory, NPC bounty board)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.10** is finished, tested (257 tests) and on `main`.
+**Next task: 2.11 (rented farm plot with 4 crops, watering, seasons)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -181,6 +181,25 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   "Pick berries"/"🎣 Fish"/"🔥 Cook at the fire"/"Anvil (smith & mend)" on the action button.
   The client now removes NPCs that leave view (needed once NPCs live on more than one map).
 
+- Quests (from 2.10): rules in `shared/src/quests.ts` (`QUESTS` — 5 hand-written: marta_rats,
+  tobin_stew, lark_grove, bram_iron, marta_graves (needs marta_rats); objectives kill / bring /
+  visit; `MONSTER_NAMES`/`MONSTER_PLURALS`, `objectiveText`, `MAX_ACTIVE_QUESTS` 5, `BOARD_RANGE`;
+  schemas `boardOpen`, `questAccept`, `questTurnIn`, `questAbandon`, `questLog` — ids only). Server
+  `server/src/rooms/quests.ts` (`Quests`): per-player journal (active quests with progress, done
+  list, bounty waits, NPC memories) saved as JSON in `accounts.journal` (checked with Zod on load);
+  kills come from the combat `onKill` hook (everyone in the monster's threat list); visits are
+  checked once a second; hand-in is one `store.exchange` (takes the brought items, gives reward
+  items + coins, reason `quest:<id>`). Board jobs are server-only in `server/src/world/questBoard.ts`
+  (`writeJobs`: hunts for monster kinds whose areas are ≥60 % full via `combat.areaStatus()`,
+  deliveries for things Bram has had none sold of lately via `vendors.isShortOf`; refreshed every
+  20 min) plus four Watch `BOUNTIES` (wait 8–20 h after claiming). The board is map point
+  `quest_board_1` (57,80), `interact` routes to it. NPC memory v1 in `server/src/world/memory.ts`
+  (met / helped / traded with weights; weight 1 fades in 3 days, 2 in 14, 3 never) and
+  `dialogue.ts` `memoryLine`; `npcRoom.talk` adds the memory line and quest options
+  (`quest:<id>` → client offer card, `turnin:<id>` → `questTurnIn`). Client:
+  `client/src/ui/questPanel.ts` (📖 log, J key; tracker top-right; board panel; offer card; banners
+  with sparkles) and `client/src/questView.ts` ("!"/"?" over NPCs, star burst on finishing).
+
 ## Known issue: "The world is waking up…" takes a long time
 The game server is on Render's **free** plan, which puts it to sleep after ~15 minutes with no
 players. The first visit after that waits while it starts (usually 30–60 s, sometimes up to ~2 min
@@ -221,7 +240,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.7 Inventory + equipment | done | bags (24) + 4 gear slots, unique item ids, item log, armour, durability + anvil repairs, loot into bags, starter kit |
 | 2.8 Survival | done | hunger/thirst/warmth with gentle effects, eating, well + ponds, cooking at fires, camping kit (tent + fire + wake point), needs saved |
 | 2.9 Gathering + crafting + vendor | done | herbs/berries/mushrooms/logs/ore regrow, fishing, cooking + smelting + smithing recipes with skill levels, Bram's stall (buy/sell, daily cap, falling prices) |
-| 2.10–2.12 | not started | next: 2.10 quest board + quests |
+| 2.10 Quests + board + NPC memory | done | 5 hand-written quests, job board that follows the world, 4 Watch bounties, NPCs remember you, quest log/tracker/markers |
+| 2.11–2.12 | not started | next: 2.11 farm plot |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -260,3 +280,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-06: 2.7 done — bags and equipment. Every item now exists once with its own id and every change is logged. New 🎒 Bags screen (I key): 24 spaces plus Weapon/Head/Body/Feet slots; tap to look, move, wear, take off or throw away. New characters get a traveller's coat, worn boots and three loaves of bread. Armour makes hits hurt less; weapons and armour wear out in real fights and break at zero, and the new anvil by the inn mends them for coins. Monster drops (pelts, tusks, fangs, the Stag's antler...) now fly into your bags. 209 tests.
 - 2026-12-06: 2.8 done — survival. Three small bars under your health: hunger, thirst and warmth. They run down slowly while you play (and pause while you're away); going without makes you slower and stops you healing, but never kills you, and being well fed makes you heal faster. Eat from your bag (new Eat button), drink at the new well on the market square or at any pond (a Drink button appears — F on PC), and keep warm by fires, indoors or in your coat; night, rain and snow make you cold (you shiver and your breath steams). Everyone now carries a camping kit: pitch a tent with a fire out in the wilds to warm up, cook raw meat into roast meat, and wake there if you fall. 229 tests.
 - 2026-12-06: 2.9 done — gathering, crafting and a shop. Around the Crossroads you can now pick herbs, berries and mushrooms, chop fallen logs and mine iron rocks (they look picked-over when used up and grow back), and fish at any pond. Cook at any fire (a panel lists recipes, like mushroom stew) and use the anvil to smelt ore into iron and forge an iron helm or sword once your Smithing is high enough — beginners sometimes botch it and lose a little. Bram the trader has a stall on the market square: buy bread, apples, camping kits, logs and basic gear, and sell him what you find (he pays less for things he already has lots of, and only so much per day). Animations for picking, chopping, mining, casting a line, reeling in and hammering at the anvil. 244 tests.
+- 2026-12-06: 2.10 done — quests. People now have work for you: a gold "!" floats over anyone with a quest. Marta wants the barley rats dealt with (and later the graveyard ghouls), Tobin needs mushrooms and herbs for a stew, Lark wants you to visit the Ancient Grove for her ballad, and Bram needs iron bars. A quest board on the market square posts jobs that follow the world (hunts for whatever monsters are out in force, deliveries for what Bram has run out of) and the Watch's bounties on the troll, the Hollow Stag, goblin shamans and bandits. A 📖 quest log (J), a little tracker at the top right, a "?" over people waiting for you, and a banner with sparkles when you finish. NPCs now remember you: they greet you as a friend after you've met, and thank you for what you did for them. 257 tests.

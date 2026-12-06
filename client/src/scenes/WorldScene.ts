@@ -15,6 +15,7 @@ import {
   zoneAt,
   type Appearance,
   INTERACT_RANGE,
+  BOARD_RANGE,
   WORLD_DAY_MS,
   worldTime,
   type GameMap,
@@ -47,6 +48,8 @@ import { SurvivalView } from "../survivalView";
 import { GatherView } from "../gatherView";
 import { CraftPanel } from "../ui/craftPanel";
 import { ShopPanel } from "../ui/shopPanel";
+import { QuestPanel } from "../ui/questPanel";
+import { QuestView } from "../questView";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -156,6 +159,7 @@ export class WorldScene extends Phaser.Scene {
   private combatUi: CombatUi | null = null;
   private survival: SurvivalView | null = null;
   private gather: GatherView | null = null;
+  private questView: QuestView | null = null;
 
   constructor() {
     super("world");
@@ -208,6 +212,7 @@ export class WorldScene extends Phaser.Scene {
     this.combat?.clearMobs();
     this.survival?.clear();
     this.gather?.clear();
+    this.questView?.clear();
   }
 
   /** The server moved us through a door: fade out, show the other map, fade in. */
@@ -431,6 +436,23 @@ export class WorldScene extends Phaser.Scene {
         });
         new CraftPanel(uiRoot, room, { items: () => bag.contents, openBag: () => bag.show() });
         new ShopPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
+        const quests = new QuestPanel(uiRoot, room, { items: () => bag.contents, toast: (text) => combatUi.toast(text) });
+        if (this.hud)
+          this.hud.onChoice = (id, speaker) => {
+            if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
+            else if (id.startsWith("turnin:")) room.send("questTurnIn", { id: id.slice(7) });
+            else return false;
+            return true;
+          };
+        this.questView = new QuestView(this, {
+          room,
+          npc: (id) => {
+            const a = this.npcs.get(id);
+            return a ? { x: a.view.root.x, y: a.view.root.y } : undefined;
+          },
+          avatar: (id) => this.avatars.get(id)?.view,
+          markers: () => quests.markers(),
+        });
         this.combat = new CombatView(this, {
           room,
           map: () => this.map,
@@ -584,6 +606,7 @@ export class WorldScene extends Phaser.Scene {
     this.combat?.update(deltaMs);
     this.survival?.update(deltaMs);
     this.gather?.update(deltaMs);
+    this.questView?.update(deltaMs);
     this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
     this.updateZone();
     this.updateWorld(deltaMs);
@@ -799,6 +822,11 @@ export class WorldScene extends Phaser.Scene {
         if (p.type === "weapon_rack" || p.type === "anvil") {
           const d = Math.hypot(p.x - me.x, p.y - me.y);
           if (d <= INTERACT_RANGE && (!best || d < best.d)) best = { name: p.name, label: p.type === "anvil" ? "Anvil (smith & mend)" : "Weapon rack", d };
+          continue;
+        }
+        if (p.type === "quest_board") {
+          const d = Math.hypot(p.x - me.x, p.y - me.y);
+          if (d <= BOARD_RANGE - 2 && (!best || d < best.d)) best = { name: p.name, label: "📌 Quest board", d };
           continue;
         }
         if (p.type === "water") {

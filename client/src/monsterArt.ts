@@ -218,6 +218,22 @@ export function drawWell(scene: Phaser.Scene, x: number, y: number) {
   return g.setPosition(x, y).setDepth(y);
 }
 
+/** The quest board: two posts, a little roof, and notices pinned all over it (task 2.10). */
+export function drawQuestBoard(scene: Phaser.Scene, x: number, y: number) {
+  const g = scene.add.graphics();
+  g.fillStyle(0x000000, 0.25).fillEllipse(0, 1, 22, 5);
+  g.fillStyle(0x5a3b22, 1).fillRect(-9, -20, 2, 20).fillRect(7, -20, 2, 20); // posts
+  g.fillStyle(0x8a6a42, 1).fillRect(-10, -19, 20, 12); // board
+  g.fillStyle(0x6e5030, 1).fillRect(-10, -19, 20, 1).fillRect(-10, -8, 20, 1);
+  g.fillStyle(0x7a3226, 1).fillTriangle(-12, -19, 12, -19, 0, -25); // roof
+  // Notices: parchment, one wanted poster with a red seal.
+  g.fillStyle(0xf1e4c4, 1).fillRect(-8, -17, 5, 6).fillRect(-2, -18, 4, 5).fillRect(3, -16, 5, 6);
+  g.fillStyle(0xe8d0a0, 1).fillRect(-1, -12, 4, 3);
+  g.fillStyle(0x8c8270, 1).fillRect(-7, -15, 3, 0.6).fillRect(-7, -13.5, 3, 0.6).fillRect(4, -14, 3, 0.6).fillRect(4, -12.5, 3, 0.6);
+  g.fillStyle(0xc0392b, 1).fillCircle(5.5, -11.2, 0.9).fillCircle(0, -17.6, 0.6).fillCircle(-5.5, -16.6, 0.6);
+  return g.setPosition(x, y).setDepth(y);
+}
+
 /** A goblin totem: a stack of carved, painted heads with feathers. */
 export function drawTotem(scene: Phaser.Scene, x: number, y: number) {
   const g = scene.add.graphics();

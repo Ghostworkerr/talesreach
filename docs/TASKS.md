@@ -54,7 +54,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 2.7 Inventory, equipment, durability, repairs; items with unique IDs; economy log.
 - [x] 2.8 Survival: hunger, thirst, warmth, campfire cooking, camping.
 - [x] 2.9 Gathering + basic crafting (cooking, smithing) and one vendor NPC.
-- [ ] 2.10 Quest board with generated jobs + 5 hand-written quests; NPC memory v1;
+- [x] 2.10 Quest board with generated jobs + 5 hand-written quests; NPC memory v1;
       NPC bounty board.
 - [ ] 2.11 Rented farm plot with 4 crops, watering, seasons.
 - [ ] 2.12 Low-data mode, quality setting, "world is waking up" screen, load test with

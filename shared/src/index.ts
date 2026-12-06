@@ -17,3 +17,4 @@ export * from "./weapons.js";
 export * from "./items.js";
 export * from "./survival.js";
 export * from "./crafting.js";
+export * from "./quests.js";

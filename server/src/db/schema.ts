@@ -29,6 +29,8 @@ export const accounts = pgTable("accounts", {
   kit: integer("kit").notNull().default(0),
   /** Hunger, thirst and warmth as JSON (task 2.8); "" = full. They pause while logged out. */
   needs: text("needs").notNull().default(""),
+  /** Quests taken and done, bounty cooldowns and what NPCs remember about you, as JSON (task 2.10). */
+  journal: text("journal").notNull().default(""),
 });
 
 /**
@@ -162,6 +164,7 @@ export const CREATE_TABLES = [
   sql`CREATE INDEX IF NOT EXISTS economy_log_account_idx ON economy_log(account_id, id)`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS kit integer NOT NULL DEFAULT 0`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS needs text NOT NULL DEFAULT ''`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS journal text NOT NULL DEFAULT ''`,
   sql`CREATE TABLE IF NOT EXISTS items (
     id text PRIMARY KEY,
     account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
