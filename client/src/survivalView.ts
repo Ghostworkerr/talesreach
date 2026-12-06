@@ -382,6 +382,38 @@ export class SurvivalView {
       view.crouch(800);
       this.scene.time.delayedCall(250, () => view.lunge(3, 0, 120));
       if (mine) audio.play("cloth", { volume: 0.25, detune: 400 });
+    } else if (action === "sitting") {
+      // Settling onto a chair: a little creak and a puff of dust from the cushion.
+      view.bob(1, 1, 180);
+      this.dust(view.feet.x, view.feet.y + 1);
+      if (mine) audio.play("cloth", { volume: 0.3, detune: -500 });
+    } else if (action === "lying") {
+      // Into bed: a sigh, then little "z"s float up for as long as they stay lying down.
+      if (mine) audio.play("cloth", { volume: 0.35, detune: -900 });
+      const tick = this.scene.time.addEvent({
+        delay: 1400,
+        loop: true,
+        callback: () => {
+          const v = this.host.avatar(id);
+          if (!v || this.feels.get(id)?.action !== "lying") return tick.remove();
+          const z = this.scene.add.text(v.feet.x + 4, v.feet.y - 10, "z", { fontFamily: "Georgia, serif", fontSize: "7px", color: "#e8f0ff", resolution: 4 }).setOrigin(0.5).setDepth(200_000);
+          this.scene.tweens.add({ targets: z, x: z.x + 6, y: z.y - 12, alpha: 0, scale: 1.6, duration: 1600, ease: "Sine.easeOut", onComplete: () => z.destroy() });
+        },
+      });
+    } else if (action === "sittingFire") {
+      // Sitting by the fire: hands held out, warm sparks drifting up while they stay.
+      view.bob(1, 1, 200);
+      if (mine) audio.play("cloth", { volume: 0.25, detune: -300 });
+      const tick = this.scene.time.addEvent({
+        delay: 900,
+        loop: true,
+        callback: () => {
+          const v = this.host.avatar(id);
+          if (!v || this.feels.get(id)?.action !== "sittingFire") return tick.remove();
+          const s = this.scene.add.circle(v.feet.x + (Math.random() - 0.5) * 8, v.feet.y - 8, 1, 0xffb347, 0.9).setDepth(v.feet.y + 40);
+          this.scene.tweens.add({ targets: s, y: s.y - 10, alpha: 0, duration: 800, onComplete: () => s.destroy() });
+        },
+      });
     } else if (action === "praying") {
       // Kneeling at the altar (task 3.6a): head bowed, a slow breath, motes of light drifting up.
       view.crouch(2100);

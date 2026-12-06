@@ -1,6 +1,7 @@
 import type { Client } from "@colyseus/core";
 import {
   COMBO_WINDOW_MS,
+  isPose,
   CHILL_WINDUP,
   DEATH_COIN_SHARE,
   DODGE,
@@ -358,6 +359,12 @@ export class Combat {
     f.busyUntil = now + ms;
     this.act(p, action);
     return true;
+  }
+
+  /** Stand up from a chair, bed or fireside (only if still sitting or lying). */
+  clearPose(sessionId: string) {
+    const p = this.player(sessionId);
+    if (p && isPose(p.action)) this.act(p, "");
   }
 
   /** Everyday skills (cooking, camping) get practice from the survival code. */

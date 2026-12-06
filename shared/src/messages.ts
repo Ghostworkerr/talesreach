@@ -11,6 +11,7 @@ import {
 } from "./market.js";
 import { JobAnswerMessage, JobQuitMessage, JobStartMessage } from "./jobs.js";
 import { ReputationRequestMessage } from "./reputation.js";
+import { SitMessage } from "./seats.js";
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
 import { ArrestChoiceMessage, BountyPostMessage, BreakRockMessage, MostWantedMessage, PardonMessage, PickpocketMessage } from "./crime.js";
@@ -94,6 +95,8 @@ export const ClientMessageSchemas = {
   houseWake: EmptyMessage,
   houseAbandon: EmptyMessage,
   houseInfo: EmptyMessage,
+  sit: SitMessage,
+  stand: EmptyMessage,
   lowerSkill: LowerSkillMessage,
   inventory: InventoryRequestMessage,
   moveItem: MoveItemMessage,

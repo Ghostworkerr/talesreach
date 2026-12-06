@@ -63,7 +63,7 @@ import { JobPanel } from "../ui/jobPanel";
 import { LawPanel } from "../ui/lawPanel";
 import { GuildPanel } from "../ui/guildPanel";
 import { HousePanel } from "../ui/housePanel";
-import type { WardSign } from "@talesreach/shared";
+import { FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -160,6 +160,8 @@ export class WorldScene extends Phaser.Scene {
   housePanel: HousePanel | null = null;
   /** Who owns which cottage on the ward street (task 3.6b), and the labels drawn for them. */
   private wardSigns: WardSign[] = [];
+  /** Tapped a chair, bed or campfire that's a walk away: sit once we get there. */
+  private pendingSit: { target: string; x: number; y: number; range: number } | null = null;
   private houseLabels: Phaser.GameObjects.GameObject[] = [];
   private room: Room | null = null;
   private avatars = new Map<string, Avatar>();
@@ -300,7 +302,10 @@ export class WorldScene extends Phaser.Scene {
         const st = id ? this.room?.state.players.get(id) : undefined;
         this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0, guildTag: st.guildTag ?? "" } : undefined);
       }
-      else this.walkTo(p);
+      else if (!this.trySit(p)) {
+        this.pendingSit = null;
+        this.walkTo(p);
+      }
     });
   }
 
@@ -356,6 +361,54 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Tap-to-move: plan a route around walls and furniture, and show where we're going. */
+  /** Tapped a chair, stool, pew, bed or campfire? Sit (or lie) on it, walking over first if needed. */
+  private trySit(at: Vec2): boolean {
+    const room = this.room;
+    const me = this.predictor?.position;
+    if (!room || !me) return false;
+    let seat: { target: string; x: number; y: number; range: number } | null = null;
+    for (const pt of this.map.points) {
+      const isSeat = (SEAT_TYPES as readonly string[]).includes(pt.type);
+      if (!isSeat && pt.type !== "campfire") continue;
+      // A bed is two tiles tall (the point is its head).
+      const dy = pt.type === "bed" ? Math.min(Math.abs(at.y - pt.y), Math.abs(at.y - pt.y - 16)) : Math.abs(at.y - pt.y);
+      if (Math.abs(at.x - pt.x) <= 8 && dy <= 8) {
+        seat = { target: pt.name, x: pt.x, y: pt.y, range: isSeat ? SIT_RANGE : FIRE_SIT_RANGE };
+        break;
+      }
+    }
+    if (!seat) {
+      room.state.camps?.forEach((c: { map: string; x: number; y: number }, id: string) => {
+        if (!seat && c.map === this.world?.name && Math.hypot(at.x - (c.x + 8), at.y - (c.y + 14)) <= 10) seat = { target: id, x: c.x + 8, y: c.y + 14, range: FIRE_SIT_RANGE };
+      });
+    }
+    if (!seat) return false;
+    const s: { target: string; x: number; y: number; range: number } = seat;
+    this.showMarker({ x: s.x, y: s.y });
+    if (Math.hypot(me.x - s.x, me.y - s.y) <= s.range - 6) {
+      room.send("sit", { target: s.target });
+      this.pendingSit = null;
+      this.path = [];
+    } else {
+      this.pendingSit = s;
+      this.walkTo({ x: s.x, y: s.y + (s.range === FIRE_SIT_RANGE ? 14 : 0) });
+    }
+    return true;
+  }
+
+  /** Arrived next to the seat we were walking to: sit down. */
+  private checkPendingSit() {
+    const s = this.pendingSit;
+    const me = this.predictor?.position;
+    if (!s || !me) return;
+    const close = Math.hypot(me.x - s.x, me.y - s.y) <= s.range - 8;
+    // Close enough (or the walk ended): stop and sit down.
+    if (!close && this.path.length > 0) return;
+    this.pendingSit = null;
+    this.path = [];
+    if (close || Math.hypot(me.x - s.x, me.y - s.y) <= s.range - 2) this.room?.send("sit", { target: s.target });
+  }
+
   private walkTo(target: Vec2) {
     if (!this.predictor) return;
     const route = findPath(this.map.grid, this.predictor.position, target);
@@ -733,6 +786,7 @@ export class WorldScene extends Phaser.Scene {
     }
     if (this.travelling) return;
     this.stepInput(room, deltaMs);
+    this.checkPendingSit();
     this.draw(room, deltaMs);
     this.combat?.update(deltaMs);
     this.survival?.update(deltaMs);
@@ -753,6 +807,7 @@ export class WorldScene extends Phaser.Scene {
     const manual = ui.moveInput?.direction() ?? { x: 0, y: 0 };
     if (manual.x !== 0 || manual.y !== 0) {
       this.path = [];
+      this.pendingSit = null;
       return manual;
     }
     const me = this.predictor?.position;

@@ -463,7 +463,10 @@ export class CombatView {
       fx.shield = undefined;
       this.scene.tweens.add({ targets: s, alpha: 0, scale: 0.6, duration: 120, onComplete: () => s.destroy() });
     }
-    view.setLying(action === "downed");
+    view.setLying(action === "downed" || action === "lying");
+    // Chairs, pews and campfires (owner request): sit down, turned toward the fire.
+    view.setSitting(action === "sitting" || action === "sittingFire");
+    if (action === "sittingFire") view.faceFor(p.faceX / 100);
     if (first) return;
     if (action.startsWith("attack") || action.startsWith("special")) {
       const move = moveFor(p.weapon, action);

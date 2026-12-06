@@ -10,6 +10,7 @@ import {
   VIEW_RANGE_LEAVE,
   WORLD_MAPS,
   doorAt,
+  FIRE_SIT_RANGE, POSE_REST, SEAT_TYPES, SIT_RANGE, isPose, seatSpot, type Pose,
   type GameMap,
   MAX_MESSAGES_PER_SECOND,
   MAX_QUEUED_INPUTS,
@@ -377,6 +378,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.reps.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => void this.law.saveDirty(), NEEDS_SAVE_MS);
     this.clock.setInterval(() => this.law.update(), 500);
+    this.clock.setInterval(() => this.restSeated(), 1000);
     this.clock.setInterval(() => void this.housing.update().catch(() => undefined), 5000);
     this.clock.setInterval(() => this.quests.update(), 1000);
     this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
@@ -405,6 +407,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("guildMotd", (client, msg) => void this.guilds.motd(client, msg).catch(() => undefined));
     this.handle("guildInfo", (client) => void this.guilds.sendInfo(client).catch(() => undefined));
     this.handle("pray", (client) => this.pray(client));
+    this.handle("sit", (client, msg) => this.sit(client, msg.target));
+    this.handle("stand", (client) => this.standUp(client.sessionId));
     this.handle("houseBuy", (client, msg) => void this.housing.buy(client, msg).catch(() => undefined));
     this.handle("houseAccess", (client, msg) => void this.housing.access(client, msg).catch(() => undefined));
     this.handle("houseDeposit", (client, msg) => void this.housing.coins(client, msg.coins, true).catch(() => undefined));
@@ -525,6 +529,69 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     return !!client && !!this.npcs?.isNear(client, npc);
   }
 
+  /** Who is sitting or lying where (seat key → so two people never share one chair). */
+  private readonly seated = new Map<string, { key: string; pose: Pose; hp: number }>();
+
+  /**
+   * Sit on a chair, stool or pew, lie on a bed, or sit by a campfire (owner request). The client
+   * names the seat; the server checks it exists on your map, is close, and is free, then puts you on it.
+   */
+  private sit(client: Client, target: string) {
+    const sid = client.sessionId;
+    const p = this.state.players.get(sid);
+    const map = p && this.maps[p.map];
+    if (!p || !map) return;
+    if (this.law.held(sid)) return this.reject(client, "held");
+    const point = map.points.find((pt) => pt.name === target);
+    const camp = this.state.camps.get(target);
+    let pose: Pose;
+    let spot: { x: number; y: number; faceX: number; faceY: number };
+    let key: string;
+    if (point && (SEAT_TYPES as readonly string[]).includes(point.type)) {
+      if (Math.hypot(point.x - p.x, point.y - p.y) > SIT_RANGE) return this.reject(client, "too far");
+      const s = seatSpot(point.type, point.x, point.y);
+      pose = point.type === "bed" ? "lying" : "sitting";
+      spot = { x: s.x, y: s.y, faceX: 0, faceY: s.faceY };
+      key = `${this.housing.where(sid, p.map)}:${target}`;
+      for (const [other, seat] of this.seated) if (other !== sid && seat.key === key) return this.reject(client, "seat taken");
+    } else {
+      const fire = point?.type === "campfire" ? point : camp && camp.map === p.map ? { x: camp.x + 8, y: camp.y + 14 } : undefined;
+      if (!fire) return this.reject(client, "no seat");
+      const d = Math.hypot(fire.x - p.x, fire.y - p.y);
+      if (d > FIRE_SIT_RANGE) return this.reject(client, "too far");
+      pose = "sittingFire";
+      spot = { x: p.x, y: p.y, faceX: d ? Math.round(((fire.x - p.x) / d) * 100) : 0, faceY: d ? Math.round(((fire.y - p.y) / d) * 100) : 100 };
+      key = `${sid}:fire`; // any number can sit round a fire
+    }
+    if (!this.combat?.perform(sid, pose, 350)) return this.reject(client, "busy");
+    Object.assign(p, { x: spot.x, y: spot.y, faceX: spot.faceX, faceY: spot.faceY });
+    this.queues.set(sid, []);
+    this.seated.set(sid, { key, pose, hp: p.hp });
+  }
+
+  private standUp(sid: string) {
+    if (!this.seated.delete(sid)) return;
+    this.combat?.clearPose(sid);
+  }
+
+  /** Once a second: resting mends a little; getting hit or doing anything else stands you up. */
+  private restSeated() {
+    for (const [sid, seat] of [...this.seated]) {
+      const p = this.state.players.get(sid);
+      if (!p || !isPose(p.action) || p.action !== seat.pose) {
+        this.seated.delete(sid);
+        continue;
+      }
+      if (p.hp < seat.hp) {
+        this.standUp(sid);
+        continue;
+      }
+      const r = POSE_REST[seat.pose];
+      this.combat?.restore(sid, r.hp, r.stamina);
+      seat.hp = p.hp;
+    }
+  }
+
   /** Last blessing per account (task 3.6a): once every BLESSING_COOLDOWN_MS, even across log-ins. */
   private readonly blessedAt = new Map<string, number>();
 
@@ -616,6 +683,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.social.remove(client.sessionId);
     this.guilds.leave(client.sessionId);
     this.housing.leave(client.sessionId);
+    this.seated.delete(client.sessionId);
     if (account) void this.saveSkillsOf(client.sessionId, account.id);
     if (account) void this.inventory.saveWear(client.sessionId, account.id).catch(() => undefined);
     this.crafting.cancel(client.sessionId);
@@ -647,6 +715,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.players.forEach((player, sessionId) => {
       const input = this.queues.get(sessionId)?.shift();
       if (!input) return;
+      // Any step gets you up off a chair or out of bed.
+      if ((input.x !== 0 || input.y !== 0) && this.seated.has(sessionId)) this.standUp(sessionId);
       // Downed, stunned, rolling or mid-swing: the step is used up but you don't walk.
       if ((this.combat && !this.combat.canMove(sessionId, now)) || this.law.held(sessionId)) {
         player.ack = input.seq;
@@ -720,6 +790,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.combat?.onTravel(sessionId);
     this.crafting.cancel(sessionId);
     this.housing.arrived(sessionId, mapName);
+    this.standUp(sessionId);
     const client = this.clients.find((c) => c.sessionId === sessionId);
     if (client) {
       client.send("travel", { map: mapName, x: spot.x, y: spot.y, ack: player.ack });

@@ -205,7 +205,7 @@ room({
     r.m.point("campfire_home", "campfire", 5, 5);
     r.put("furniture", 14, 4, rpg(T.bedHead), true);
     r.put("furniture", 14, 5, rpg(T.bedFoot), true);
-    r.m.point("home_bed", "bed", 13, 5);
+    r.m.point("home_bed", "home_bed", 13, 5);
     r.put("furniture", 12, 4, rpg(T.dresser), true);
     r.m.point("strongbox", "strongbox", 8, 4);
     r.m.solid(8, 4);

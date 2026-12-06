@@ -96,8 +96,10 @@ export class CharacterView {
   private sideways = true;
   /** Extra offset from actions (lunges, knockback); tweened back to zero. */
   private readonly actionOffset = { x: 0, y: 0 };
-  /** Lying on the ground (downed). */
+  /** Lying on the ground (downed) or in bed. */
   private lying = false;
+  /** Sitting on a chair or by a fire. */
+  private sitting = false;
   /** A roll or lunge sets the facing for a moment, whatever the movement says. */
   private faceLockUntil = 0;
   /** What's in hand (drawn in code at the right hand; a shield on the left arm). */
@@ -217,6 +219,20 @@ export class CharacterView {
     this.scene.tweens.killTweensOf(this.flipper);
     this.flipper.setAngle(0);
     this.scene.tweens.add({ targets: this.flipper, angle: 360 * dir, duration: ms, ease: "Sine.easeInOut", onComplete: () => this.flipper.setAngle(0) });
+  }
+
+  /** Sit down (on a chair, by a fire) or stand up: knees bend, the body settles a little lower. */
+  setSitting(on: boolean) {
+    if (on === this.sitting) return;
+    this.sitting = on;
+    this.scene.tweens.killTweensOf(this.flipper);
+    this.scene.tweens.add({ targets: this.flipper, scaleY: on ? 0.8 : 1, y: on ? 3 : 0, duration: on ? 260 : 200, ease: on ? "Back.easeOut" : "Quad.easeOut" });
+    this.shadow.setScale(on ? 1.2 : 1, 1);
+  }
+
+  /** Face left or right and stay that way (sitting turns you toward the table or fire). */
+  faceFor(dx: number) {
+    if (Math.abs(dx) >= 0.05) this.flipper.setScale(dx < 0 ? -1 : 1, this.flipper.scaleY);
   }
 
   /** Fall over (downed) or get back up. */
