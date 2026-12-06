@@ -3,6 +3,8 @@
  * each level needs a little more practice than the last, and a total cap forces
  * you to specialise. Shared so the client can show the same numbers the server uses.
  */
+import { z } from "zod";
+
 export const SKILL_GROUPS = {
   Combat: ["swords", "axes", "spears", "daggers", "bows", "shields", "unarmed", "heavyArmour", "lightArmour"],
   Magic: ["fire", "frost", "storm", "restoration", "warding"],
@@ -72,3 +74,52 @@ export function skillTotal(xp: Partial<Record<SkillId, number>>): number {
 /** Titles for skill milestones (25 / 50 / 75 / 100). */
 export const MILESTONES = [25, 50, 75, 100] as const;
 export const RANKS = ["Apprentice", "Journeyman", "Expert", "Master"] as const;
+
+/** What a master of each skill is called (titles read "Journeyman Archer", "Master Smith"). */
+export const SKILL_NOUNS: Record<SkillId, string> = {
+  swords: "Swordfighter", axes: "Axe-wielder", spears: "Spearfighter", daggers: "Knife-fighter", bows: "Archer",
+  shields: "Shieldbearer", unarmed: "Brawler", heavyArmour: "Ironclad", lightArmour: "Skirmisher",
+  fire: "Pyromancer", frost: "Frostcaller", storm: "Stormcaller", restoration: "Healer", warding: "Warden",
+  foraging: "Forager", hunting: "Hunter", fishing: "Angler", cooking: "Cook", camping: "Wayfarer", riding: "Rider",
+  smithing: "Smith", tailoring: "Tailor", carpentry: "Carpenter", alchemy: "Alchemist", brewing: "Brewer",
+  farming: "Farmer", husbandry: "Herder", trading: "Trader", persuasion: "Diplomat", stealth: "Shadow", leadership: "Captain",
+};
+
+/** A title id is "<skill>:<rank 0-3>"; its text is e.g. "Journeyman Archer". */
+export function titleText(id: string): string {
+  const [skill, rank] = id.split(":");
+  const noun = SKILL_NOUNS[skill as SkillId];
+  const r = RANKS[Number(rank)];
+  return noun && r ? `${r} ${noun}` : "";
+}
+
+/** Every title earned with this much practice (one per milestone reached in each skill). */
+export function earnedTitles(xp: Partial<Record<SkillId, number>>): string[] {
+  const out: string[] = [];
+  for (const skill of SKILLS) {
+    const level = levelFromXp(xp[skill] ?? 0);
+    MILESTONES.forEach((m, i) => {
+      if (level >= m) out.push(`${skill}:${i}`);
+    });
+  }
+  return out;
+}
+
+/** The milestone (index into MILESTONES) just crossed going from `before` to `after`, if any. */
+export function milestoneCrossed(before: number, after: number): number {
+  for (let i = MILESTONES.length - 1; i >= 0; i--) if (before < MILESTONES[i]! && after >= MILESTONES[i]!) return i;
+  return -1;
+}
+
+/** Skill beats gear: each level of the weapon's skill adds 0.5% damage (level 100: +49.5%). */
+export function skillDamageBonus(level: number): number {
+  return 1 + (Math.max(1, Math.min(SKILL_MAX, level)) - 1) * 0.005;
+}
+
+const SkillIdSchema = z.enum(SKILLS as [SkillId, ...SkillId[]]);
+/** "skills": ask for your skill sheet (the server answers with a "skills" message). */
+export const SkillsRequestMessage = z.object({}).strict();
+/** "setTitle": wear a title you have earned ("" for none). */
+export const SetTitleMessage = z.object({ title: z.union([z.literal(""), z.string().regex(/^[a-zA-Z]{2,16}:[0-3]$/)]) }).strict();
+/** "lowerSkill": let a skill drop one level, to make room under the total cap. */
+export const LowerSkillMessage = z.object({ skill: SkillIdSchema }).strict();

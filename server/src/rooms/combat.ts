@@ -25,6 +25,13 @@ import {
   isBlockedTile,
   levelFromXp,
   skillTotal,
+  skillDamageBonus,
+  earnedTitles,
+  milestoneCrossed,
+  titleText,
+  xpForLevel,
+  SKILLS,
+  RANKS,
   addStatus,
   aimDirection,
   canHurtPlayer,
@@ -77,6 +84,8 @@ interface PlayerFighter extends Fighter {
   skills: Partial<Record<SkillId, number>>;
   /** When each special move can be used again. */
   cooldowns: Record<string, number>;
+  /** The title worn ("<skill>:<rank>") or "". */
+  titleId: string;
   dodge: { until: number; invulnerableUntil: number; dir: Vec } | null;
   dodgeReadyAt: number;
   guardOn: boolean;
@@ -154,6 +163,10 @@ export interface CombatHooks {
   wake(sessionId: string): Promise<void>;
   /** Tell a client its coins changed. */
   sendWallet(client: Client): Promise<unknown>;
+  /** A player's skills changed (the room saves them soon). */
+  skillsChanged?(sessionId: string): void;
+  /** A player chose a title (the room saves it). */
+  titleChanged?(sessionId: string, title: string): void;
 }
 
 const toHundredths = (v: number) => Math.max(-100, Math.min(100, Math.round(v * 100)));
@@ -203,7 +216,7 @@ export class Combat {
       id: sessionId, mob: false, hp: MAX_HP, maxHp: MAX_HP, statuses: [], resist: {}, lastHitAt: 0,
       stamina: MAX_STAMINA, lastSpend: 0, combo: 0, comboUntil: 0, busyUntil: 0, pending: null,
       dodge: null, dodgeReadyAt: 0, guardOn: false, guardSince: 0, downedUntil: 0, downedAt: 0, downedDanger: "safe",
-      lastAttacker: null, revive: null, weapon: "unarmed", skills: {}, cooldowns: {},
+      lastAttacker: null, revive: null, weapon: "unarmed", skills: {}, cooldowns: {}, titleId: "",
     });
     p.weapon = "unarmed";
     Object.assign(p, { hp: MAX_HP, maxHp: MAX_HP, stamina: MAX_STAMINA, action: "", statuses: "", downedUntil: 0 });
@@ -345,6 +358,75 @@ export class Combat {
     this.practise(sid, f, skill, move.cooldownMs ? XP_PER_SPECIAL : XP_PER_HIT, training);
   }
 
+  /** Load a player's saved skills (unknown names and bad numbers are dropped) and their title. */
+  loadSkills(sid: string, xp: Record<string, number>, title: string) {
+    const f = this.players.get(sid);
+    const p = this.player(sid);
+    if (!f || !p) return;
+    const clean: Partial<Record<SkillId, number>> = {};
+    for (const skill of SKILLS) {
+      const v = xp[skill];
+      if (typeof v === "number" && Number.isFinite(v) && v > 0) clean[skill] = Math.min(v, xpForLevel(100));
+    }
+    f.skills = clean;
+    p.title = earnedTitles(clean).includes(title) ? titleText(title) : "";
+    f.titleId = p.title ? title : "";
+  }
+
+  /** The skill sheet: every skill's practice, the titles you have earned and the one you wear. */
+  sendSkills(sid: string) {
+    const f = this.players.get(sid);
+    const client = this.room.client(sid);
+    if (!f || !client) return;
+    client.send("skills", { xp: f.skills, title: f.titleId, titles: earnedTitles(f.skills) });
+  }
+
+  skillSheet(client: Client) {
+    this.sendSkills(client.sessionId);
+  }
+
+  /** Wear a title you have earned (or none). */
+  setTitle(client: Client, msg: ClientMessage<"setTitle">) {
+    const f = this.players.get(client.sessionId);
+    const p = this.player(client.sessionId);
+    if (!f || !p) return;
+    if (msg.title && !earnedTitles(f.skills).includes(msg.title)) return this.room.reject(client, "not earned");
+    f.titleId = msg.title;
+    p.title = msg.title ? titleText(msg.title) : "";
+    this.room.titleChanged?.(client.sessionId, msg.title);
+    this.sendSkills(client.sessionId);
+  }
+
+  /** Let a skill drop one level (makes room under the total cap). */
+  lowerSkill(client: Client, msg: ClientMessage<"lowerSkill">) {
+    const f = this.players.get(client.sessionId);
+    const p = this.player(client.sessionId);
+    if (!f || !p) return;
+    const level = this.level(f, msg.skill);
+    if (level <= 1) return this.room.reject(client, "already lowest");
+    f.skills[msg.skill] = xpForLevel(level - 1);
+    this.room.skillsChanged?.(client.sessionId);
+    // A title from a milestone you've dropped below is taken off.
+    if (f.titleId && !earnedTitles(f.skills).includes(f.titleId)) {
+      f.titleId = "";
+      p.title = "";
+      this.room.titleChanged?.(client.sessionId, "");
+    }
+    this.sendSkills(client.sessionId);
+    this.sendWeapon(client.sessionId);
+  }
+
+  /** For saving: a player's skill practice. */
+  skillsOf(sid: string): Partial<Record<SkillId, number>> | undefined {
+    return this.players.get(sid)?.skills;
+  }
+
+  /** How hard a move hits with your skill behind it (skill beats gear). */
+  private power(f: PlayerFighter, move: Move): number {
+    const skill = move.skill ?? MOVE_SKILL.get(move.id) ?? WEAPONS[f.weapon].skill;
+    return move.damage * skillDamageBonus(this.level(f, skill));
+  }
+
   private level(f: PlayerFighter, skill: SkillId): number {
     return levelFromXp(f.skills[skill] ?? 0);
   }
@@ -352,11 +434,18 @@ export class Combat {
   /** Practise a skill by using it. Straw targets teach only the basics; the total cap stops all gains. */
   private practise(sid: string, f: PlayerFighter, skill: SkillId, amount: number, training: boolean) {
     const before = this.level(f, skill);
-    if (training && before >= TRAINING_CAP) return;
+    if (before >= 100 || (training && before >= TRAINING_CAP)) return;
     if (skillTotal(f.skills) >= SKILL_TOTAL_CAP) return;
     f.skills[skill] = (f.skills[skill] ?? 0) + amount;
+    this.room.skillsChanged?.(sid);
     const after = this.level(f, skill);
     const p = this.player(sid);
+    const milestone = milestoneCrossed(before, after);
+    if (milestone >= 0 && p) {
+      const title = titleText(`${skill}:${milestone}`);
+      this.room.client(sid)?.send("notice", { text: `Milestone! ${SKILL_NAMES[skill]} ${after} — you can now call yourself "${title}" (choose it in your skills 📜).` });
+      this.room.notifyNear(p.map, p.x, p.y, "milestone", { id: sid, skill, rank: RANKS[milestone], title });
+    }
     if (after > before && p) {
       this.room.notifyNear(p.map, p.x, p.y, "levelUp", { id: sid, skill, name: SKILL_NAMES[skill], level: after });
       const client = this.room.client(sid);
@@ -516,7 +605,7 @@ export class Combat {
       if (m.state.map !== p.map || m.knockedUntil > now) continue;
       if (!inArc(p, hit.aim, m.state, move.reach + 6, arc)) continue;
       landed = true;
-      this.hurtMob(m, move.damage, move.type, f, now, this.rollStatus(move), sid, move);
+      this.hurtMob(m, this.power(f, move), move.type, f, now, this.rollStatus(move), sid, move);
     }
     const myZone = dangerAt(map, p.x, p.y);
     for (const [tsid, t] of this.players) {
@@ -527,7 +616,7 @@ export class Combat {
       if (!canHurtPlayer(myZone, dangerAt(map, tp.x, tp.y))) continue;
       landed = true;
       this.trainOnHit(sid, f, move, false);
-      this.hurtPlayer(tsid, t, tp, move.damage, move.type, { sid, f, p }, now, this.rollStatus(move));
+      this.hurtPlayer(tsid, t, tp, this.power(f, move), move.type, { sid, f, p }, now, this.rollStatus(move));
     }
     this.room.notifyNear(p.map, p.x, p.y, "swing", { id: sid, step: hit.index, move: move.id, landed });
   }
@@ -611,9 +700,10 @@ export class Combat {
     return null;
   }
 
-  private projectileHit(pr: Projectile, target: { mob?: MobFighter; sid?: string }, now: number, damage = pr.move.damage) {
+  private projectileHit(pr: Projectile, target: { mob?: MobFighter; sid?: string }, now: number) {
     const f = this.players.get(pr.owner);
     if (!f) return;
+    const damage = this.power(f, pr.move);
     if (target.mob) {
       pr.hit.add(target.mob.id);
       this.hurtMob(target.mob, damage, pr.move.type, f, now, this.rollStatus(pr.move), pr.owner, pr.move);
@@ -676,7 +766,10 @@ export class Combat {
       this.room.notifyNear(tp.map, tp.x, tp.y, "dodged", { id: sid });
       return "dodged";
     }
-    const guard = WEAPONS[t.weapon].guard;
+    const base0 = WEAPONS[t.weapon].guard;
+    // A shield gets better with the Shields skill (up to 40% less damage through, cheaper blocks).
+    const shieldSkill = t.weapon === "sword" ? this.level(t, "shields") : 1;
+    const guard = { ...base0, damageTaken: base0.damageTaken * (1 - (shieldSkill - 1) * 0.004), staminaPerDamage: base0.staminaPerDamage * (1 - (shieldSkill - 1) * 0.003) };
     const facingIt = inArc(tp, this.facing(tp), from, 9999, guard.arc);
     if (t.guardOn && facingIt) {
       if (now - t.guardSince <= GUARD.parryWindowMs) {
@@ -693,6 +786,7 @@ export class Combat {
           if (bp) this.act(bp, "stunned");
         }
         this.room.notifyNear(tp.map, tp.x, tp.y, "parry", { id: sid, by: by.sid ?? by.mob?.id });
+        if (t.weapon === "sword") this.practise(sid, t, "shields", 3, !!by.mob && TRAINING_KINDS.has(by.mob.kind));
         return "parried";
       }
       const cost = base * guard.staminaPerDamage;
@@ -701,6 +795,7 @@ export class Combat {
         t.lastSpend = now;
         const amount = computeDamage(base, { type, resist: t.resist, guarded: true, guardFactor: guard.damageTaken, weatherFire: this.room.weatherFire(tp.map) });
         this.applyPlayerDamage(sid, t, tp, amount, type, by, now, null, true);
+        if (t.weapon === "sword") this.practise(sid, t, "shields", 1, !!by.mob && TRAINING_KINDS.has(by.mob.kind));
         return "guarded";
       }
       // Out of stamina: the guard breaks.

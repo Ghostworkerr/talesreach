@@ -23,24 +23,25 @@ afterAll(async () => {
 });
 
 interface P {
+  token: string;
   room: Room;
   rejected: string[];
   hits: { id: string; amount: number; mob: boolean }[];
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function newPlayer(): Promise<P> {
-  const res = await fetch(`http://127.0.0.1:${PORT}/api/guest`, {
+async function newPlayer(existingToken?: string): Promise<P> {
+  const res = existingToken ? null : await fetch(`http://127.0.0.1:${PORT}/api/guest`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ dob: "1990-05-17" }),
   });
-  const { token } = (await res.json()) as { token: string };
+  const token = existingToken ?? ((await res!.json()) as { token: string }).token;
   const room = await new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(WORLD_ROOM, { token });
-  const p: P = { room, rejected: [], hits: [] };
+  const p: P = { token, room, rejected: [], hits: [] };
   room.onMessage("rejected", (m: { reason: string }) => p.rejected.push(m.reason));
   room.onMessage("hit", (m: P["hits"][number]) => p.hits.push(m));
-  for (const t of ["wallet", "sound", "notice", "dialog", "chat", "travel", "swing", "dodged", "parry", "downed", "revived", "weapon", "shot", "shotEnd", "levelUp"]) room.onMessage(t, () => undefined);
+  for (const t of ["wallet", "sound", "notice", "dialog", "chat", "travel", "swing", "dodged", "parry", "downed", "revived", "weapon", "shot", "shotEnd", "levelUp", "skills", "milestone"]) room.onMessage(t, () => undefined);
   await wait(150);
   return p;
 }
@@ -184,5 +185,31 @@ describe("combat messages (task 2.3)", () => {
     const mine = (p.room.state as { players: { get(id: string): { weapon: string } | undefined } }).players.get(p.room.sessionId);
     expect(mine?.weapon).toBe("bow");
     await p.room.leave();
+  });
+
+  it("skills are saved: practise, leave, come back — still there; fake titles and skills are refused", async () => {
+    const p = await newPlayer();
+    const dummy = serverRoom(p).state.mobs.get("dummy_2")!;
+    placeOutside(p, dummy.x - 14, dummy.y);
+    for (let i = 0; i < 3; i++) {
+      p.room.send("attack", { aim: { x: 1, y: 0 } });
+      await wait(450);
+    }
+    const practised = serverRoom(p).combat!.skillsOf(p.room.sessionId)!.unarmed!;
+    expect(practised).toBeGreaterThan(0);
+    p.room.send("setTitle", { title: "unarmed:3" }); // Master Brawler? Not yet.
+    p.room.send("setTitle", { title: "Emperor" });
+    p.room.send("lowerSkill", { skill: "farming" });
+    p.room.send("lowerSkill", { skill: "everything" });
+    await wait(300);
+    expect(p.rejected).toEqual(["not earned", "invalid payload", "already lowest", "invalid payload"]);
+    expect(serverPlayer(p).title).toBe("");
+    await p.room.leave();
+    await wait(300);
+    const again = await newPlayer(p.token);
+    const sheet = new Promise<{ xp: Record<string, number> }>((done) => again.room.onMessage("skills", done));
+    again.room.send("skills", {});
+    expect((await sheet).xp.unarmed).toBe(practised);
+    await again.room.leave();
   });
 });

@@ -393,3 +393,29 @@
   font-size: 13px; max-width: calc(100vw - 40px); animation: pop-in 160ms ease-out;
 }
 .combat-toast.leaving { opacity: 0; transition: opacity 400ms ease-in; }
+
+/* Skills panel (task 2.5) */
+.skills-btn { right: calc(66px + var(--safe-right)); }
+.skills-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); right: calc(10px + var(--safe-right));
+  width: min(420px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto;
+  font-size: 13px;
+}
+.skills-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.skills-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.skills-panel h3 { margin: 10px 0 4px; font: 700 14px Georgia, serif; color: var(--wood); border-bottom: 1px solid #c9b894; }
+.skills-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.skills-panel .total { margin: 2px 0 6px; }
+.skills-panel .note { color: var(--ink-soft); font-size: 12px; }
+.skills-panel .title-row { display: flex; gap: 8px; align-items: center; font-weight: 700; color: var(--wood); }
+.skills-panel select { flex: 1; min-height: 36px; font: 14px system-ui, sans-serif; background: #fbf3e2; border: 2px solid #b08b5e; border-radius: 6px; }
+.skill-row { display: grid; grid-template-columns: 1fr 28px 90px 30px; gap: 6px; align-items: center; padding: 2px 0; color: var(--ink-soft); }
+.skill-row.trained { color: var(--ink); font-weight: 600; }
+.skill-row .lvl { text-align: right; font-variant-numeric: tabular-nums; }
+.skill-row .bar { height: 6px; background: #d9c7a0; border-radius: 3px; overflow: hidden; }
+.skill-row .bar i { display: block; height: 100%; background: linear-gradient(90deg, #c58f5c, #8a5a2c); }
+.skill-row .lower { min-width: 30px; min-height: 30px; border: 1px solid #b08b5e; border-radius: 6px; background: #fbf3e2; color: var(--wood); cursor: pointer; }
+.skill-row .moves { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px 8px; }
+.skill-row .move { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #e6d6b4; color: #8a7a5a; }
+.skill-row .move.got { background: #c58f5c; color: #fff; }
+.skill-row .move small { opacity: 0.8; }

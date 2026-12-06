@@ -110,3 +110,16 @@ describe.each(engines)("economy: %s", (_name, open) => {
     expect((await s.wallet(account.id)).restPoint).toBe("room_a");
   });
 });
+
+describe.each(engines)("skills: %s", (_name, open) => {
+  it("skill practice and the chosen title are saved and loaded; junk is dropped", async () => {
+    const s = (await open()).store;
+    const { account } = await s.createGuest("1990-01-02");
+    expect(await s.skills(account.id)).toEqual({ xp: {}, title: "" });
+    await s.saveSkills(account.id, { swords: 120, bows: 3.5 });
+    await s.setTitle(account.id, "swords:0");
+    expect(await s.skills(account.id)).toEqual({ xp: { swords: 120, bows: 3.5 }, title: "swords:0" });
+    await s.saveSkills(account.id, { swords: -5, bows: Number.NaN, fire: 10 } as Record<string, number>);
+    expect((await s.skills(account.id)).xp).toEqual({ fire: 10 });
+  });
+});

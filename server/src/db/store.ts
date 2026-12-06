@@ -64,6 +64,10 @@ export interface AccountStore {
    * If `killerId` is given (lawless PvP) they receive it. Returns the amount lost.
    */
   deathLoss(victimId: string, share: number, killerId: string | null): Promise<number>;
+  /** Saved skill practice ({skillId: xp}) and the chosen title. */
+  skills(accountId: string): Promise<{ xp: Record<string, number>; title: string }>;
+  saveSkills(accountId: string, xp: Record<string, number>): Promise<void>;
+  setTitle(accountId: string, title: string): Promise<void>;
 }
 
 const toWallet = (a: Account): Wallet => ({
@@ -141,6 +145,19 @@ export class SqlAccountStore implements AccountStore {
 
   async setRestPoint(accountId: string, point: string | null) {
     await this.db.update(accounts).set({ restPoint: point }).where(eq(accounts.id, accountId));
+  }
+
+  async skills(accountId: string) {
+    const [a] = await this.db.select({ skills: accounts.skills, title: accounts.title }).from(accounts).where(eq(accounts.id, accountId));
+    return { xp: parseSkills(a?.skills), title: a?.title ?? "" };
+  }
+
+  async saveSkills(accountId: string, xp: Record<string, number>) {
+    await this.db.update(accounts).set({ skills: JSON.stringify(xp) }).where(eq(accounts.id, accountId));
+  }
+
+  async setTitle(accountId: string, title: string) {
+    await this.db.update(accounts).set({ title }).where(eq(accounts.id, accountId));
   }
 
   async spend(accountId: string, amount: number, reason: string): Promise<CoinResult> {
@@ -293,7 +310,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null,
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -338,6 +355,21 @@ export class MemoryAccountStore implements AccountStore {
   async setRestPoint(accountId: string, point: string | null) {
     const a = this.accounts.get(accountId);
     if (a) a.restPoint = point;
+  }
+
+  async skills(accountId: string) {
+    const a = this.accounts.get(accountId);
+    return { xp: parseSkills(a?.skills), title: a?.title ?? "" };
+  }
+
+  async saveSkills(accountId: string, xp: Record<string, number>) {
+    const a = this.accounts.get(accountId);
+    if (a) a.skills = JSON.stringify(xp);
+  }
+
+  async setTitle(accountId: string, title: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.title = title;
   }
 
   async spend(accountId: string, amount: number, reason: string): Promise<CoinResult> {
@@ -473,4 +505,19 @@ export async function openStore(
     return { store, persistent: false };
   }
   return { store: new MemoryAccountStore(), persistent: false };
+}
+
+/** Saved skills JSON → {skill: xp}, dropping anything that isn't a finite non-negative number. */
+function parseSkills(json: string | undefined): Record<string, number> {
+  try {
+    const raw = JSON.parse(json ?? "{}") as unknown;
+    if (!raw || typeof raw !== "object") return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
 }

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ChestMessage, InteractMessage, RestMessage, SongRequestMessage } from "./economy.js";
 import { AttackMessage, DodgeMessage, GuardMessage, ReviveMessage } from "./combat.js";
 import { EquipMessage, SpecialMessage } from "./weapons.js";
+import { LowerSkillMessage, SetTitleMessage, SkillsRequestMessage } from "./skills.js";
 import { BlockMessage, ChatMessage, EmptyMessage, PartyInviteMessage, PartyRespondMessage, ReportMessage } from "./chat.js";
 
 /**
@@ -53,6 +54,9 @@ export const ClientMessageSchemas = {
   respawn: EmptyMessage,
   equip: EquipMessage,
   special: SpecialMessage,
+  skills: SkillsRequestMessage,
+  setTitle: SetTitleMessage,
+  lowerSkill: LowerSkillMessage,
 } as const;
 
 export type ClientMessageType = keyof typeof ClientMessageSchemas;

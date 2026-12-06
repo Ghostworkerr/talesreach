@@ -49,7 +49,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 2.3 Combat core: stamina, attack combos, dodge, block/parry, telegraphs, damage types,
       status effects, downed/revive, death rules by zone. Abuse tests for every combat message.
 - [x] 2.4 Weapons: sword+shield, bow, staff with skills unlocked by use.
-- [ ] 2.5 Skill system (use-based, cap, milestones, titles) for combat + survival skills.
+- [x] 2.5 Skill system (use-based, cap, milestones, titles) for combat + survival skills.
 - [ ] 2.6 Monsters from GAME_SPEC §5 with behaviours, spawns, drops; the Hollow Stag mini-boss.
 - [ ] 2.7 Inventory, equipment, durability, repairs; items with unique IDs; economy log.
 - [ ] 2.8 Survival: hunger, thirst, warmth, campfire cooking, camping.

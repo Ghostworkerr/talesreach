@@ -41,10 +41,12 @@ import { CharacterView, snap } from "../character";
 import { audio, type AmbienceLayer, type Mood, type Surface } from "../audio";
 import { CombatView, type FighterView, type MobView } from "../combatView";
 import { CombatUi } from "../ui/combatUi";
+import { SkillsPanel } from "../ui/skillsPanel";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
   name: string;
+  title?: string;
   pid: string;
   colour: number;
   x: number;
@@ -92,6 +94,8 @@ interface Avatar {
   bubble?: Phaser.GameObjects.Container;
   /** Which look the view is showing (players can change it later). */
   look: string;
+  /** Title shown above the name (from skill milestones). */
+  title: string;
   label: Phaser.GameObjects.Text;
   interp: Interpolator;
 }
@@ -385,6 +389,7 @@ export class WorldScene extends Phaser.Scene {
           respawn: () => this.combat?.respawn(),
         });
         this.combatUi = combatUi;
+        new SkillsPanel(uiRoot, room);
         this.combat = new CombatView(this, {
           room,
           map: () => this.map,
@@ -489,6 +494,10 @@ export class WorldScene extends Phaser.Scene {
         this.correction.y -= fix.y;
       } else {
         a.interp.add(now, { x: p.x, y: p.y });
+      }
+      if ((p.title ?? "") !== a.title) {
+        a.title = p.title ?? "";
+        a.label.setText(nameLine(p.name, a.title, isMe));
       }
       const look = dollKey(p);
       if (look !== a.look) {
@@ -773,18 +782,26 @@ export class WorldScene extends Phaser.Scene {
   private createAvatar(p: PlayerView, isMe: boolean): Avatar {
     const view = new CharacterView(this, dollTexture(this, p), p.x, p.y, isMe, isMe ? () => audio.footstep(this.surface) : undefined);
     const label = this.add
-      .text(p.x, p.y - PLAYER_RADIUS - 4, isMe ? `${p.name} (you)` : p.name, {
+      .text(p.x, p.y - PLAYER_RADIUS - 4, nameLine(p.name, "", isMe), {
         fontFamily: "system-ui, sans-serif",
         fontSize: "11px",
         color: "#f3e6c8",
         stroke: "#000000",
         strokeThickness: 3,
+        align: "center",
       })
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.labels)
       .setResolution(WORLD_ZOOM);
-    return { view, pid: p.pid, name: p.name, look: dollKey(p), label, interp: new Interpolator(100) };
+    return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", label, interp: new Interpolator(100) };
   }
+}
+
+/** A player's name label: their title (if any) above the name. */
+function nameLine(name: string, title: string, isMe: boolean): string {
+  const n = isMe ? `${name} (you)` : name;
+  return title ? `« ${title} »
+${n}` : n;
 }
 
 /** Development builds only: `?weather=storm` shows that weather (visuals only; the server still decides). */

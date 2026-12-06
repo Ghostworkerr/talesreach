@@ -20,8 +20,8 @@ next. Updated after every task.
 - Repo: https://github.com/Ghostworkerr/talesreach
 
 ## HANDOFF — read this if you are a new Claude Code session picking up the work
-Everything up to and including **task 2.4** is finished, tested (166 tests) and on `main`.
-**Next task: 2.5 (skill system)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
+Everything up to and including **task 2.5** is finished, tested (178 tests) and on `main`.
+**Next task: 2.6 (monsters + the Hollow Stag)** in `docs/TASKS.md`. Phase 1 gate still waits for the owner's playtest;
 the owner asked for work to continue past gates.
 
 **How the world is built now (from 2.1):**
@@ -69,8 +69,16 @@ the owner asked for work to continue past gates.
   (only within reach of a map point of type `weapon_rack` — one in the training yard), `special`
   {slot, aim}, `openRack` dialog via `interact`; projectiles simulated server-side each tick (`shot` /
   `shotEnd` events; walls stop them; pierce/volley/explode). Skill XP is kept **in memory on the
-  fighter** (`f.skills`) and sent to the owner with the `weapon` message — **task 2.5 must save it to
-  the database, load it on join, and add the skills panel, milestones and titles.**
+  fighter** (`f.skills`) and sent to the owner with the `weapon` message.
+- Skills (from 2.5): saved as JSON in `accounts.skills` (+ `accounts.title`), loaded on join
+  (`combat.loadSkills`, junk dropped), saved every 20 s when changed, on leave and on room dispose.
+  Messages `skills` (sheet request), `setTitle` (earned titles only), `lowerSkill` (one level down).
+  Milestones 25/50/75/100 → titles "Apprentice/Journeyman/Expert/Master <noun>" (`titleText`), shown
+  above the name (`PlayerState.title`). Skill beats gear: +0.5% damage per weapon-skill level; the
+  Shields skill (trained by blocking/parrying with the sword) makes the shield block more for less
+  stamina. Client: 📜 button / L key opens `client/src/ui/skillsPanel.ts`. Survival/craft skills
+  exist in the list; tasks 2.8–2.11 should call the same practice idea (`practise` in combat.ts — move
+  it to its own module when a second system needs it).
   Client: weapons drawn in code in the hand (`CharacterView.setWeapon/swingWeapon`), projectiles
   with trails, nova rings, charge glow, weapon racks drawn from map points, special buttons with
   lock + cooldown sweep (keys 1/2), weapon badge with skill level + XP bar under the health bar.
@@ -131,7 +139,8 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 | 2.2 Weather | done | server-rolled weather, rain/fog/storm/snow visuals and sounds, fog shortens sight |
 | 2.3 Combat core | done | stamina, combo, dodge, guard/parry, telegraphs, damage types, statuses, downed/revive, zone death rules, training yard |
 | 2.4 Weapons | done | sword+shield, bow, fire staff (+fists): combos, 8 specials unlocked by skill level, arrows/spells, weapon rack |
-| 2.5–2.12 | not started | next: 2.5 skill system |
+| 2.5 Skill system | done | 31 skills saved per account, use-based levels, total cap, training cap, milestones + titles, skills panel, lowering |
+| 2.6–2.12 | not started | next: 2.6 monsters |
 
 ## Waiting for the owner
 - **Database (so saves survive server restarts):** create a free Neon Postgres database and put its
@@ -165,3 +174,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-11-23: 2.2 done — server-owned weather for the region (clear, cloudy, rain, storm, fog; snow ready for mountains), rolled every 15–30 minutes with season odds and blended in over 20 s. Rain with splashes, drifting fog that closes in, storm gloom with lightning + delayed thunder (same flashes for everyone), rain and wind sounds (muffled indoors), splashing footsteps on wet ground, weather icon by the clock. Fog and storms really shorten sight: the server stops sending people beyond the shorter range. Thunder and wind sounds made in code (CC0). 124 tests.
 - 2026-12-06: 2.3 done — combat. Stamina bar (attacks, rolls and blocking spend it), a 3-punch combo (jab, cross, haymaker that stuns), roll with a moment of invulnerability, guard (hold) that softens frontal hits and a parry if you guard right before a hit lands. Enemies show red danger markers before they strike. 8 damage types and 6 status effects (bleed, burn, chill, stun, poison, weakened); fire is weaker in the rain. At 0 health you're knocked down for 30 s: a friend can help you up, or you wake at the inn (or your rented bed). Land is safe (town, farms: nothing lost), dangerous (wilds: drop 10% of carried coins) or lawless (Fenmarsh: players can fight, the winner takes 15%). Training yard east of the inn with 3 straw dummies and a sparring scarecrow. Phone buttons ⚔️💨🛡️, PC keys J/Space/Shift or click an enemy. Animations for everything: swings, lunges, rolls, shields, hit flashes, damage numbers, straw bursts, parry sparks, toppling dummies, stun stars, lying down. 150 tests (including abuse tests for every combat message).
 - 2026-12-06: 2.4 done — weapons. A weapon rack in the training yard lends a sword & shield, a hunting bow or a fire staff (or go back to fists). Each has its own combo (sword: slash, backslash, bleeding thrust; bow: arrows that fly and can miss; staff: firebolts that set foes burning, weaker in rain) and two special moves that unlock as its skill rises with use (level 5 and 15): Shield Bash, Whirlwind, Power Shot (pierces), Volley (5 arrows), Frost Nova, Fireball (bursts), Leg Sweep, Iron Fist. Special buttons show a lock until learned and a cooldown sweep after use. Skills level up with a golden "Bows 3!" and a jingle; straw targets teach only up to level 10. A shield blocks far better than bare hands. Animations: weapons drawn in hand, slashes, thrusts, spins, shield bash, bow draw, staff raise, glowing charge-ups, flying arrows/firebolts with ember trails, bursts and frost rings. 166 tests.
+- 2026-12-06: 2.5 done — the skill system. All 31 skills from the spec (combat, magic, survival, craft, land, social) go from 1 to 100 by use, each level needing a bit more practice; a total cap of 1,200 makes you specialise, and you can let a skill drop a level to make room. Skills are saved with your account. Milestones at 25/50/75/100 give titles like "Journeyman Archer" that you can show above your name (with a golden burst and fanfare when you earn one). Higher weapon skill hits harder (skill beats gear); blocking with a shield trains Shields and makes it block better. New 📜 Skills panel (L key) shows levels, progress bars, which special moves each skill unlocks, the total, and title choice. 178 tests.

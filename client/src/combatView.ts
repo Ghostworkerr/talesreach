@@ -146,6 +146,18 @@ export class CombatView {
     room.onMessage("shot", (m: { id: number; by: string; x: number; y: number; dx: number; dy: number; speed: number; range: number; look: string }) => this.onShot(m));
     room.onMessage("shotEnd", (m: { id: number; x: number; y: number; burst: number }) => this.onShotEnd(m));
     room.onMessage("levelUp", (m: { id: string; name: string; level: number }) => this.onLevelUp(m));
+    room.onMessage("milestone", (m: { id: string; title: string }) => {
+      this.floatText(m.id, `« ${m.title} »`, "#fff3c4", 12);
+      const view = this.host.avatar(m.id);
+      if (view) {
+        this.sparkles(view.feet.x, view.feet.y - 8, 0xffe3a3, 24);
+        this.dustRing(view.feet.x, view.feet.y);
+      }
+      if (m.id === this.host.room.sessionId) {
+        audio.play("jingleWelcome", { volume: 0.5 });
+        this.scene.cameras.main.flash(250, 255, 236, 180, false);
+      }
+    });
     room.onMessage("weapon", (m: { weapon: WeaponId; skill: string; level: number; xp: number; specials: { id: string; unlocked: boolean; readyAt: number }[] }) =>
       this.ui.setWeapon(m, () => this.host.serverNow()),
     );

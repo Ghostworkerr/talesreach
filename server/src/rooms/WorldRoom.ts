@@ -30,6 +30,9 @@ import { Inn } from "./inn.js";
 import { Npcs } from "./npcRoom.js";
 import { Combat } from "./combat.js";
 
+/** How often changed skills are written to the database. */
+const SKILL_SAVE_MS = 20_000;
+
 /** How long a dropped player's character waits for them to reconnect. */
 const RECONNECT_SECONDS = 30;
 
@@ -87,6 +90,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   private npcs: Npcs | null = null;
   /** Fighting: attacks, dodges, guard/parry, statuses, downed/revive (created once the state exists). */
   combat: Combat | null = null;
+  /** Players whose skills changed since the last save. */
+  private readonly skillsDirty = new Set<string>();
 
   override onCreate() {
     this.state = new WorldState();
@@ -112,7 +117,14 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
       wake: (sid) => this.wakeUp(sid),
       sendWallet: (client) => this.inn.sendWallet(client),
+      skillsChanged: (sid) => this.skillsDirty.add(sid),
+      titleChanged: (sid, title) => {
+        const account = this.accountBySession.get(sid);
+        if (account) void getAccountStore().setTitle(account.id, title).catch(() => undefined);
+      },
     });
+    // Skill practice is saved every little while (and when you leave), not on every hit.
+    this.clock.setInterval(() => void this.saveSkills(), SKILL_SAVE_MS);
 
     this.handle("attack", (client, msg) => this.combat?.attack(client, msg));
     this.handle("dodge", (client, msg) => this.combat?.dodge(client, msg));
@@ -121,6 +133,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("respawn", (client) => void this.combat?.respawn(client));
     this.handle("equip", (client, msg) => this.combat?.equip(client, msg));
     this.handle("special", (client, msg) => this.combat?.special(client, msg));
+    this.handle("skills", (client) => this.combat?.skillSheet(client));
+    this.handle("setTitle", (client, msg) => this.combat?.setTitle(client, msg));
+    this.handle("lowerSkill", (client, msg) => this.combat?.lowerSkill(client, msg));
 
     this.handle("ping", (client, msg) => {
       client.send("pong", { n: msg.n });
@@ -200,6 +215,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     player.pid = await this.social.add(client, account, player.name);
     this.state.players.set(client.sessionId, player);
     this.combat?.addPlayer(client.sessionId, player);
+    const saved = await getAccountStore().skills(account.id);
+    this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
     // The client sets up its combat handlers right after joining: tell it about its weapon then.
     this.clock.setTimeout(() => this.combat?.sendWeapon(client.sessionId), 1000);
     this.queues.set(client.sessionId, []);
@@ -234,6 +251,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.accountBySession.delete(client.sessionId);
     if (account && this.sessionsByAccount.get(account.id) === client.sessionId) this.sessionsByAccount.delete(account.id);
     this.social.remove(client.sessionId);
+    if (account) void this.saveSkillsOf(client.sessionId, account.id);
     this.combat?.removePlayer(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.queues.delete(client.sessionId);
@@ -335,6 +353,27 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.players.forEach((p) => apply(p, p === me || sees(p)));
     this.state.npcs.forEach((n) => apply(n, sees(n)));
     this.state.mobs.forEach((m) => apply(m, sees(m)));
+  }
+
+  /** The room is closing (server restart): save what changed. */
+  override async onDispose() {
+    await this.saveSkills();
+  }
+
+  /** Save skill practice for everyone whose skills changed since the last save. */
+  async saveSkills() {
+    const sids = [...this.skillsDirty];
+    for (const sid of sids) {
+      const account = this.accountBySession.get(sid);
+      if (account) await this.saveSkillsOf(sid, account.id);
+    }
+  }
+
+  private async saveSkillsOf(sid: string, accountId: string) {
+    if (!this.skillsDirty.has(sid)) return;
+    const xp = this.combat?.skillsOf(sid);
+    this.skillsDirty.delete(sid);
+    if (xp) await getAccountStore().saveSkills(accountId, { ...xp } as Record<string, number>).catch(() => this.skillsDirty.add(sid));
   }
 
   /** Register a handler that only ever sees messages that passed the shared Zod schema. */

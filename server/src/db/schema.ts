@@ -21,6 +21,10 @@ export const accounts = pgTable("accounts", {
   roomUntil: timestamp("room_until", { withTimezone: true }),
   /** Which bed the player last rested in (they wake there while the room is rented). */
   restPoint: text("rest_point"),
+  /** Skill practice as JSON {skillId: xp} (levels are worked out from it; see shared/src/skills.ts). */
+  skills: text("skills").notNull().default("{}"),
+  /** The title shown above the player's name (earned from skill milestones), or "". */
+  title: text("title").notNull().default(""),
 });
 
 /** Append-only record of every coin change (CLAUDE.md security rules). Never updated or deleted. */
@@ -112,6 +116,8 @@ export const CREATE_TABLES = [
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS chest_coins integer NOT NULL DEFAULT 0`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS room_until timestamptz`,
   sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rest_point text`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS skills text NOT NULL DEFAULT '{}'`,
+  sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS title text NOT NULL DEFAULT ''`,
   sql`CREATE TABLE IF NOT EXISTS economy_log (
     id serial PRIMARY KEY,
     account_id text NOT NULL,

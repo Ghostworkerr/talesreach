@@ -37,6 +37,8 @@ export class PlayerState extends Schema {
   @type("float64") downedUntil = 0;
   /** The weapon in hand (everyone sees it): unarmed, sword, bow, staff. */
   @type("string") weapon = "unarmed";
+  /** Title earned from a skill milestone, shown above the name (e.g. "Journeyman Archer"). */
+  @type("string") title = "";
 }
 
 /** Something to fight (training dummies, the sparring scarecrow; monsters in task 2.6). */
