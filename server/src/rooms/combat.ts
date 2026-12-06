@@ -65,7 +65,7 @@ import {
   type Resistances,
   type StatusName,
   type Vec, ATTACK_MOVE_FACTOR } from "@talesreach/shared";
-import { getAccountStore } from "../services.js";
+import { getAccountStore, news } from "../services.js";
 import type { Account } from "../db/store.js";
 import { MobState, type PlayerState, type WorldState } from "./WorldState.js";
 import { MONSTERS, SPAWNS, isFullMoon, spawnRate, type MonsterAttack, type MonsterDef, type MonsterKind, type SpawnArea } from "../world/monsters.js";
@@ -682,6 +682,9 @@ export class Combat {
       const title = titleText(`${skill}:${milestone}`);
       this.room.client(sid)?.send("notice", { text: `Milestone! ${SKILL_NAMES[skill]} ${after} — you can now call yourself "${title}" (choose it in your skills 📜).` });
       this.room.notifyNear(p.map, p.x, p.y, "milestone", { id: sid, skill, rank: RANKS[milestone], title });
+      // The Herald (task 3.8): the first in the realm to reach each rank of each skill.
+      const account = this.room.account(sid);
+      if (account) void news().first(`skill:${skill}:${milestone}`, [{ name: p.name, dob: account.dob }], (a) => `🏅 First in the realm: ${a} became the first ${title} (${SKILL_NAMES[skill]} ${after}).`);
     }
     if (after > before && p) {
       this.room.notifyNear(p.map, p.x, p.y, "levelUp", { id: sid, skill, name: SKILL_NAMES[skill], level: after });

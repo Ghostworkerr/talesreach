@@ -5,7 +5,7 @@ import {
   ageGroup, checkName, childStage, crestCode,
   type ClientMessage, type FamilyView, type HouseholdView,
 } from "@talesreach/shared";
-import { getAccountStore } from "../services.js";
+import { getAccountStore, news } from "../services.js";
 import type { Account } from "../db/store.js";
 import { CHILD_HELP, orphansOn } from "../world/family.js";
 import type { PlayerState } from "./WorldState.js";
@@ -220,6 +220,7 @@ export class Family {
     if (d.renamed && this.now() - d.renamed < FAMILY_RENAME_MS) return this.h.reject(client, "renamed lately");
     const paid = await getAccountStore().spend(account.id, FAMILY_NAME_FEE, "family_name");
     if (paid !== "ok") return this.h.reject(client, "not enough coins");
+    if (!d.name) void news().post("family", [{ name: this.h.player(sid)?.name ?? account.name, dob: account.dob }], (a) => `🛡️ ${a} founded a new family line: the ${c.name} family.`);
     d.name = c.name;
     d.crest ??= DEFAULT_CREST;
     d.renamed = this.now();

@@ -14,3 +14,6 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+      # Optional (task 3.8): post Herald news to a Discord channel. See docs/DISCORD.md.
+      - key: DISCORD_WEBHOOK_URL
+        sync: false

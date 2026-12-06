@@ -2,7 +2,7 @@
 // Pages and maps always try the network first (so updates arrive at once); hashed code files
 // are cached forever; art and sound are served from cache and refreshed in the background.
 // Requests to the game server (another domain) are never touched.
-const CACHE = "talesreach-v1";
+const CACHE = "talesreach-v2";
 const PRECACHE = ["/", "/play/", "/style.css", "/site.js", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

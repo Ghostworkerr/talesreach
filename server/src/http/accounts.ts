@@ -18,7 +18,7 @@ export const DEFAULT_LIMITS = { general: 30, login: 8 };
 export type RateLimits = typeof DEFAULT_LIMITS;
 const MAX_TRACKED_IPS = 10_000;
 
-function limiter(perMinute: number) {
+export function limiter(perMinute: number) {
   const buckets = new Map<string, RateLimiter>();
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip ?? "unknown";

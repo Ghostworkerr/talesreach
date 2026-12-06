@@ -4,7 +4,7 @@ import {
   ageGroup, bondAllowed, longEnough,
   type BondKind, type ClientMessage, type FriendsView,
 } from "@talesreach/shared";
-import { getAccountStore } from "../services.js";
+import { getAccountStore, news } from "../services.js";
 import { publicId, type Account, type BondRecord } from "../db/store.js";
 import type { PlayerState } from "./WorldState.js";
 
@@ -224,6 +224,7 @@ export class Bonds {
       if (pc) await this.h.sendWallet(pc);
       this.h.notifyNear(sid, "weddingScene", { id: peer.sessionId, partner: sid, name: myName, players: true });
       this.h.broadcast("notice", { text: `💒 ${peer.name} and ${myName} were married today at the chapel! Bells ring across the valley.` });
+      void news().post("wedding", [{ name: peer.name, dob: peer.account.dob }, { name: myName, dob: me.dob }], (a, b) => `💒 ${a} and ${b} were married at the chapel. Bells rang across the valley.`);
     } else {
       for (const [s, other] of [[sid, peer.name], [peer.sessionId, myName]] as const) this.h.client(s)?.send("bondEvent", { kind, name: other });
       this.h.notifyNear(sid, "bondGlow", { a: sid, b: peer.sessionId, kind });

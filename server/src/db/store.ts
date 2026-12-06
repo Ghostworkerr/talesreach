@@ -7,7 +7,7 @@ import {
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type GuildRank, type HouseAccess, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, bonds, bounties, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, bonds, bounties, firsts, news, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
   type ListingRecord, type Offer, type OrderRecord, type PlanResult, type TradePlan,
@@ -64,6 +64,12 @@ export function newSaveCode(): string {
 }
 
 /** A friend (task 3.7b), from one side. */
+export interface NewsRecord {
+  at: number;
+  kind: string;
+  text: string;
+}
+
 export interface BondRecord {
   otherId: string;
   otherName: string;
@@ -176,6 +182,13 @@ export interface AccountStore {
   /** Friendship and marriage with villagers (JSON, "" = none yet; task 3.7a). */
   romance(accountId: string): Promise<string>;
   saveRomance(accountId: string, json: string): Promise<void>;
+  /** Task 3.8: the Herald's world news (append-only), newest first. */
+  addNews(kind: string, text: string): Promise<void>;
+  news(limit: number): Promise<NewsRecord[]>;
+  /** Claim a "first in the realm" once; true only for the very first claim. */
+  claimFirst(key: string): Promise<boolean>;
+  /** The biggest player bounties (for the public Most Wanted page). */
+  topBounties(limit: number): Promise<{ accountId: string; name: string; dob: string; coins: number }[]>;
   /** Task 3.7c: family name, crest and adopted children (JSON the server checks on load). */
   family(accountId: string): Promise<string>;
   saveFamily(accountId: string, json: string): Promise<void>;
@@ -867,6 +880,31 @@ export class SqlAccountStore implements AccountStore {
 
   async saveFamily(accountId: string, json: string) {
     await this.db.update(accounts).set({ family: json.slice(0, 10_000) }).where(eq(accounts.id, accountId));
+  }
+
+  async addNews(kind: string, text: string) {
+    await this.db.insert(news).values({ kind: kind.slice(0, 20), text: text.slice(0, 300) });
+  }
+
+  async news(limit: number): Promise<NewsRecord[]> {
+    const rows = await this.db.select().from(news).orderBy(desc(news.id)).limit(Math.min(Math.max(1, limit), 200));
+    return rows.map((r) => ({ at: r.at.getTime(), kind: r.kind, text: r.text }));
+  }
+
+  async claimFirst(key: string) {
+    const rows = await this.db.insert(firsts).values({ key: key.slice(0, 80) }).onConflictDoNothing().returning({ key: firsts.key });
+    return rows.length > 0;
+  }
+
+  async topBounties(limit: number) {
+    const rows = await this.db
+      .select({ accountId: bounties.targetId, name: accounts.name, dob: accounts.dob, coins: sql<number>`sum(${bounties.coins})::int` })
+      .from(bounties)
+      .innerJoin(accounts, eq(accounts.id, bounties.targetId))
+      .groupBy(bounties.targetId, accounts.name, accounts.dob)
+      .orderBy(desc(sql`sum(${bounties.coins})`))
+      .limit(Math.min(Math.max(1, limit), 100));
+    return rows.map((r) => ({ ...r, coins: Number(r.coins) }));
   }
 
   async giveAway(accountId: string, itemId: string, reason: string) {
@@ -2047,6 +2085,36 @@ export class MemoryAccountStore implements AccountStore {
   async saveFamily(accountId: string, json: string) {
     const a = this.accounts.get(accountId);
     if (a) a.family = json.slice(0, 10_000);
+  }
+
+  private readonly newsRows: NewsRecord[] = [];
+  private readonly firstKeys = new Set<string>();
+
+  async addNews(kind: string, text: string) {
+    this.newsRows.push({ at: Date.now(), kind: kind.slice(0, 20), text: text.slice(0, 300) });
+  }
+
+  async news(limit: number) {
+    return this.newsRows.slice(-Math.min(Math.max(1, limit), 200)).reverse();
+  }
+
+  async claimFirst(key: string) {
+    const k = key.slice(0, 80);
+    if (this.firstKeys.has(k)) return false;
+    this.firstKeys.add(k);
+    return true;
+  }
+
+  async topBounties(limit: number) {
+    const totals = new Map<string, number>();
+    for (const r of this.bountyRows) totals.set(r.targetId, (totals.get(r.targetId) ?? 0) + r.coins);
+    return [...totals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, Math.min(Math.max(1, limit), 100))
+      .flatMap(([id, coins]) => {
+        const a = this.accounts.get(id);
+        return a ? [{ accountId: id, name: a.name, dob: a.dob, coins }] : [];
+      });
   }
 
   async giveAway(accountId: string, itemId: string, reason: string) {

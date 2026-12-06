@@ -3,7 +3,7 @@ import {
   GUILD_CHEST_RANGE, GUILD_HALL_MAP, GUILD_UPGRADES, OFFICER_DAILY_WITHDRAW, canManageHall, canTakeFromChest, chestSizeFor, hallStations, weeklyUpkeep, withdrawLimit,
   type ClientMessage, type GameMap, type GuildHallView, type GuildRank,
 } from "@talesreach/shared";
-import { getAccountStore } from "../services.js";
+import { getAccountStore, news } from "../services.js";
 import type { Account, GuildHallRecord } from "../db/store.js";
 import type { PlayerState } from "./WorldState.js";
 
@@ -193,6 +193,7 @@ export class GuildHall {
     const r = await getAccountStore().buyGuildHall(guildId, account.id, `[${this.h.tagOf(guildId)}] Guild vault`, this.now());
     if (r !== "ok") return this.h.reject(client, r === "poor" ? "treasury short" : r === "has one" ? "has a hall" : "not in a guild");
     this.tellGuild(guildId, "🏰 Your guild has a hall! Find the Guild Hall door at the head of the Hearthside Ward lane.");
+    void news().post("hall", [], () => `🏰 The guild [${this.h.tagOf(guildId)}] raised a guild hall in the Hearthside Ward.`);
     await this.broadcast(guildId);
   }
 

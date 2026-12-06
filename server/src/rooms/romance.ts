@@ -4,7 +4,7 @@ import {
   ageGroup, clampFriendship, hearts, isVillager,
   type ClientMessage, type HeartsView, type RomanceStatus, type VillagerId,
 } from "@talesreach/shared";
-import { getAccountStore } from "../services.js";
+import { getAccountStore, news } from "../services.js";
 import type { Account } from "../db/store.js";
 import type { DialogOption } from "../world/dialogue.js";
 import { COURTING_HELLO, SPOUSE_HELLO, TASTES, spouseNote, tasteOf } from "../world/romance.js";
@@ -254,6 +254,7 @@ export class Romance {
       const look = this.h.npc(npc);
       this.h.notifyNear(sid, "weddingScene", { id: sid, npc, name, frame: look?.frame ?? 0 });
       this.h.broadcast("notice", { text: `💒 ${me} and ${name} were wed today at the chapel! Bells ring across the valley.` });
+      void news().post("wedding", [{ name: me, dob: account.dob }], (a) => `💒 ${a} and ${name} were wed at the chapel. Sister Ama says she has never seen a happier couple.`);
       return this.sendView(client);
     }
 

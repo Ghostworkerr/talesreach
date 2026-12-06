@@ -58,8 +58,10 @@ async function player(dob = "1990-01-01", tokenOverride?: string): Promise<Playe
     room.onMessage(type, (msg: Record<string, unknown>) => inbox.push({ type, msg }));
   }
   room.onMessage("pong", () => undefined);
-  await wait(150);
-  const me = (room.state as { players: { get(id: string): { pid: string; name: string } } }).players.get(room.sessionId);
+  // Wait for our own player to arrive in the synced state (slower when the whole suite runs).
+  const mine = () => (room.state as { players?: { get(id: string): { pid: string; name: string } | undefined } }).players?.get(room.sessionId);
+  for (let i = 0; i < 40 && !mine(); i++) await wait(50);
+  const me = mine()!;
   return { room, token, pid: me.pid, name: me.name, inbox };
 }
 const chats = (p: Player) => p.inbox.filter((m) => m.type === "chat").map((m) => m.msg.text as string);

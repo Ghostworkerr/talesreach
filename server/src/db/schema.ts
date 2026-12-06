@@ -209,6 +209,19 @@ export const blocks = pgTable(
 );
 
 /** Friends and bonds between players (task 3.7b). One row per pair, a < b. */
+/** The Herald (task 3.8): append-only world news, written by the server from templates. */
+export const news = pgTable("news", {
+  id: serial("id").primaryKey(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  kind: text("kind").notNull(),
+  text: text("text").notNull(),
+});
+/** "First in the realm" achievements: each key can be claimed once. */
+export const firsts = pgTable("firsts", {
+  key: text("key").primaryKey(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const bonds = pgTable(
   "bonds",
   {
@@ -398,6 +411,16 @@ export const CREATE_TABLES = [
     PRIMARY KEY (a, b)
   )`,
   sql`CREATE INDEX IF NOT EXISTS bonds_b_idx ON bonds(b)`,
+  sql`CREATE TABLE IF NOT EXISTS news (
+    id serial PRIMARY KEY,
+    at timestamptz NOT NULL DEFAULT now(),
+    kind text NOT NULL,
+    text text NOT NULL
+  )`,
+  sql`CREATE TABLE IF NOT EXISTS firsts (
+    key text PRIMARY KEY,
+    at timestamptz NOT NULL DEFAULT now()
+  )`,
   sql`CREATE TABLE IF NOT EXISTS houses (
     plot integer PRIMARY KEY,
     owner_id text NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,

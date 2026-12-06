@@ -5,7 +5,7 @@ import {
   TOWN_BOUNTY_PER_STAR, WANTED_FADE_MS, dangerAt, fineFor, jailMsFor, pardonCost, pickpocketChance,
   type ClientMessage, type DangerLevel, type GameMap, type WantedEntry,
 } from "@talesreach/shared";
-import { getAccountStore } from "../services.js";
+import { getAccountStore, news } from "../services.js";
 import type { Account } from "../db/store.js";
 import { GUARD_IDS } from "../world/npcs.js";
 import type { Reputations } from "./reputation.js";
@@ -58,6 +58,8 @@ interface Record_ {
 }
 
 const fresh = (): Record_ => ({ stars: 0, lastCrimeAt: 0, jailUntil: 0, arrestUntil: 0, lastRockAt: 0, kills: {}, tried: {} });
+/** Bounties this big (posted or claimed) make the Herald (task 3.8). */
+const BIG_BOUNTY = 100;
 
 function parseLaw(json: string): Record_ {
   const r = fresh();
@@ -343,6 +345,9 @@ export class Law {
           await this.h.sendWallet(kc);
         }
         this.h.reps.apply(killer, { standing: { crossroads: 15, adventurers: 10 }, fame: 3 }, "bounty");
+        if (town + players >= BIG_BOUNTY) {
+          void news().post("justice", [{ name: this.h.player(victim)?.name ?? victimAccount.name, dob: victimAccount.dob }, { name: this.h.player(killer)?.name ?? killerAccount.name, dob: killerAccount.dob }], (v, k) => `⛓️ The outlaw ${v} was brought to justice by ${k}, who claimed ${town + players} coins.`);
+        }
       }
       this.jail(victim);
       return;
@@ -374,9 +379,25 @@ export class Law {
     const r = await getAccountStore().postBounty(account.id, target.id, msg.coins);
     if (r !== "ok") return this.h.reject(client, r === "self" ? "not on yourself" : r === "poor" ? "not enough coins" : "unknown player");
     client.send("notice", { text: `You put ${msg.coins} coins on ${peer.name}'s head.` });
+    if (msg.coins >= BIG_BOUNTY) void news().post("bounty", [{ name: peer.name, dob: target.dob }], (t) => `💰 A bounty of ${msg.coins} coins was posted on ${t}. See the Most Wanted posters.`);
     client.send("sound", { name: "coins" });
     await this.h.sendWallet(client);
     await this.mostWanted(client);
+  }
+
+  /** Everyone online who's Wanted or infamous (for the public Most Wanted page, task 3.8). */
+  publicWanted(): { accountId: string; pid: string; name: string; dob: string; stars: number; infamy: number; bounty: number }[] {
+    const out = [];
+    for (const sid of this.h.sessions()) {
+      const p = this.h.player(sid);
+      const a = this.h.account(sid);
+      if (!p || !a) continue;
+      const stars = this.wanted(sid);
+      const infamy = this.h.reps.of(sid).infamy;
+      if (stars <= 0 && infamy < BOUNTY_MIN_INFAMY) continue;
+      out.push({ accountId: a.id, pid: p.pid, name: p.name, dob: a.dob, stars, infamy, bounty: stars * TOWN_BOUNTY_PER_STAR });
+    }
+    return out;
   }
 
   async mostWanted(client: Client) {

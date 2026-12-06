@@ -108,3 +108,29 @@ th { font-family: Georgia, serif; }
 @media (prefers-reduced-motion: reduce) {
   .button { transition: none; }
 }
+
+/* ---- The Herald and Most Wanted (task 3.8) ---- */
+.masthead { text-align: center; border-bottom: 3px double var(--line); margin-bottom: 16px; }
+.masthead h1 { font: 700 clamp(30px, 7vw, 54px) Georgia, "Times New Roman", serif; margin: 4px 0; letter-spacing: 0.02em; }
+.kicker { margin: 4px 0; font: italic 14px Georgia, serif; color: var(--ink-soft); }
+.herald .day { font: 700 18px Georgia, serif; border-bottom: 1px solid var(--line); margin: 22px 0 8px; }
+.news { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.news li { display: grid; grid-template-columns: 4.2em 1fr; gap: 10px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; font-family: Georgia, serif; font-size: 17px; }
+.news time { color: var(--ink-soft); font-size: 14px; padding-top: 2px; }
+.news .news-first { border-color: #c9a227; }
+.news .news-justice, .news .news-bounty { border-color: #a0281e; }
+.news .news-wedding { border-color: #e86b9a; }
+.waking { font-style: italic; color: var(--ink-soft); }
+.posters { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; margin: 16px 0; }
+.poster { background: #e8d4a8; color: #3a2614; border: 6px solid #6e4a2c; border-radius: 4px; padding: 14px 12px; text-align: center; font-family: Georgia, serif; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25); transform: rotate(-0.6deg); }
+.poster:nth-child(2n) { transform: rotate(0.8deg); }
+.poster.highlight { outline: 4px solid #ffd76a; }
+.poster p { margin: 4px 0; }
+.poster .title { font-size: 34px; font-weight: 700; letter-spacing: 0.06em; }
+.poster .name { font-size: 22px; font-weight: 700; word-break: break-word; }
+.poster .stars { color: #a0281e; font-size: 22px; min-height: 1.3em; }
+.poster .reward { font-weight: 700; }
+.poster .seen { font-size: 13px; font-style: italic; }
+.poster .button.small { margin-top: 8px; font-size: 14px; padding: 6px 10px; }
+.note { color: var(--ink-soft); font-size: 14px; }
+.posters > .waking { grid-column: 1 / -1; }

@@ -4,7 +4,7 @@ import {
   maskProfanity, stripContactInfo, tidyChat,
   type ClientMessage, type GuildRank, type GuildView,
 } from "@talesreach/shared";
-import { getAccountStore } from "../services.js";
+import { getAccountStore, news } from "../services.js";
 import { publicId, type Account, type GuildRecord } from "../db/store.js";
 import type { PlayerState } from "./WorldState.js";
 
@@ -109,6 +109,7 @@ export class Guilds {
     this.enter(sid, result.guild, "leader");
     await this.h.sendWallet(client);
     client.send("guildFounded", { name, tag });
+    void news().post("guild", [{ name: this.h.player(sid)?.name ?? account.name, dob: account.dob }], (a) => `⚔️ A new guild was founded: ${name} [${tag}], led by ${a}.`);
     this.h.notifyNear(sid, "guildCheer", { id: sid });
     await this.refresh(result.guild.id);
   }

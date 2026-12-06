@@ -86,7 +86,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
       (both 18+, friends 7+ days): shared house and chest, buff near each other, divorce.
 - [x] 3.7c Adoption from the chapel orphanage; children who grow and help; family name and crest.
       Safety tests for every age rule.
-- [ ] 3.8 The Herald + Most Wanted public pages; Discord bot.
+- [x] 3.8 The Herald + Most Wanted public pages; Discord bot.
 - [ ] 3.9 Cosmetic shop + supporter pass via Xsolla. **[OWNER]** sign up with Xsolla
       (and optionally Paystack) and add payout details when asked.
 - **Gate:** two weeks with zero dupes in the economy log; 100 players online at once.
