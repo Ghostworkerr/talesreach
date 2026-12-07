@@ -155,6 +155,19 @@ const SNOW_COLOUR = `#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
 #endif`;
 
 /**
+ * Crisp tile pixels without jagged stairs ("sharp bilinear"): each texel is drawn as a solid
+ * block and only the one screen pixel where two texels meet is blended. Plain smooth filtering
+ * (what we had) made the whole 3D world look blurry up close.
+ */
+const SHARP_MAP = `#ifdef USE_MAP
+  vec2 tSz = vec2(textureSize(map, 0));
+  vec2 tUv = vMapUv * tSz;
+  vec2 tSeam = floor(tUv + 0.5);
+  tUv = tSeam + clamp((tUv - tSeam) / max(fwidth(tUv), vec2(1e-4)), -0.5, 0.5);
+  diffuseColor *= texture2D(map, tUv / tSz);
+#endif`;
+
+/**
  * Never let a wall, roof or tree hide you, but never open anything that isn't hiding you either.
  * Indoors the whole front wall opens like a dolls' house. Outdoors only what lies on the line from
  * you to the camera turns see-through: a round window with a soft dotted rim.
@@ -215,7 +228,8 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night 
       .replace("#include <common>", `#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;\nuniform float uNight;${SHORE_PARS}`)
       .replace("void main() {", `void main() {\n  ${test}${shoreCut}`)
       .replace("#include <color_fragment>", SNOW_COLOUR + shoreDamp)
-      .replace("#include <opaque_fragment>", `#include <opaque_fragment>${grade}`);
+      .replace("#include <opaque_fragment>", `#include <opaque_fragment>${grade}`)
+      .replace("#include <map_fragment>", SHARP_MAP);
   };
   mat.customProgramCacheKey = () => (overhead ? "cut-over" : "cut") + (night ? "-n" : "") + (shore ? "-s" : "");
   return mat;
@@ -415,6 +429,8 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 export class View3D {
   readonly canvas: HTMLCanvasElement;
+  /** Driven by the game's own frame loop (tick) instead of a timer of its own. */
+  external = false;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
@@ -563,12 +579,18 @@ export class View3D {
     this.camera.updateProjectionMatrix();
   };
 
+  /** Fade the 3D picture to black (doors) or back. */
+  fade(dark: boolean, ms: number) {
+    this.canvas.style.transition = `filter ${ms}ms linear`;
+    this.canvas.style.filter = dark ? "brightness(0)" : "";
+  }
+
   show(on: boolean) {
     this.canvas.hidden = !on;
     if (on && !this.running) {
       this.running = true;
       this.lastT = performance.now();
-      requestAnimationFrame(this.frame);
+      if (!this.external) requestAnimationFrame(this.frame);
     }
     if (!on) this.running = false;
     this.measured = { fps: 0, frames: 0, since: 0, shownFor: 0 };
@@ -607,9 +629,9 @@ export class View3D {
       gradeGrass(ctx, c.width, rpg!.height);
       const tex = new THREE.CanvasTexture(c);
       tex.flipY = false;
-      // Smooth magnification: the 2D tiles' pixel steps (path and shore edges) blend instead of showing stairs.
+      // Linear filtering plus the "sharp bilinear" lookup in the shader (SHARP_MAP): crisp pixels, smooth seams.
       tex.magFilter = THREE.LinearFilter;
-      tex.minFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.LinearFilter;
       tex.generateMipmaps = false;
       tex.colorSpace = THREE.SRGBColorSpace;
       this.atlas = { tex, w: c.width, h: c.height, rpgH: rpg!.height };
@@ -1573,9 +1595,17 @@ export class View3D {
   }
 
   // ------------------------------------------------------------------ every frame
+  /**
+   * Draw one frame now. The game calls this right after it has moved everyone (instead of the 3D
+   * view running its own separate timer): two loops out of step made walking judder and drag.
+   */
+  tick(t = performance.now()) {
+    if (this.running && this.external) this.frame(t);
+  }
+
   private readonly frame = (t: number) => {
     if (!this.running) return;
-    requestAnimationFrame(this.frame);
+    if (!this.external) requestAnimationFrame(this.frame);
     // Frame-rate cap: skip drawing until it's time (a little early is fine).
     if (this.fpsCap > 0 && t - this.lastDraw < 1000 / this.fpsCap - 2) return;
     this.lastDraw = t;

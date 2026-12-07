@@ -395,15 +395,26 @@ export class WorldScene extends Phaser.Scene {
     this.drawChildren();
   }
 
+  /**
+   * Fade the world to black (or back). Waits on a plain timer, never on the 2D camera's event:
+   * in 3D the 2D camera is hidden and never finishes its fade, which used to leave you stuck
+   * (unable to move) after walking through a door.
+   */
+  private fadeWorld(dark: boolean, ms: number): Promise<void> {
+    const cam = this.cameras.main;
+    // (Forced, so a fade left half-done by the hidden 3D-mode camera can't block the next one.)
+    if (this.view3d?.visible) cam.resetFX();
+    else if (dark) cam.fade(ms, 0, 0, 0, true);
+    else cam.fadeFrom(ms, 0, 0, 0, true);
+    this.view3d?.fade(dark, ms);
+    return new Promise((done) => setTimeout(done, ms + 20));
+  }
+
   /** The server moved us through a door: fade out, show the other map, fade in. */
   private async travel(msg: { map: string; x: number; y: number; ack: number }) {
     this.travelling = true;
     this.path = [];
-    const cam = this.cameras.main;
-    await new Promise<void>((done) => {
-      cam.fadeOut(160, 0, 0, 0);
-      cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => done());
-    });
+    await this.fadeWorld(true, 160);
     try {
       await this.switchMap(msg.map, msg);
     } finally {
@@ -411,7 +422,7 @@ export class WorldScene extends Phaser.Scene {
       this.correction = { x: 0, y: 0 };
       const me = this.room ? this.avatars.get(this.room.sessionId) : undefined;
       if (me && this.predictor) me.view.root.setPosition(this.predictor.position.x, this.predictor.position.y);
-      cam.fadeIn(260, 0, 0, 0);
+      void this.fadeWorld(false, 260);
       this.travelling = false;
     }
   }
@@ -1080,15 +1091,12 @@ export class WorldScene extends Phaser.Scene {
     ];
     await playCutscene(root, steps, { pan: (x, y, ms) => cam.pan(x, y, ms, "Sine.easeInOut") });
     // Through the door: fade, and you're inside.
-    await new Promise<void>((done) => {
-      cam.fadeOut(300, 0, 0, 0);
-      cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => done());
-    });
+    await this.fadeWorld(true, 300);
     audio.play("doorOpen", { volume: 0.6 });
     await this.switchMap(START_MAP).catch(() => undefined);
     const hall = this.map.points.find((p) => p.name === "inn_entry") ?? at(19, 15);
     cam.centerOn(hall.x, hall.y);
-    cam.fadeIn(400, 0, 0, 0);
+    void this.fadeWorld(false, 400);
     audio.setMood("tavern");
     await playCutscene(root, [
       { pan: { x: hall.x, y: hall.y - 80 }, ms: 2500 },
@@ -1977,6 +1985,8 @@ export class WorldScene extends Phaser.Scene {
    * 3D upgrade step 2: show the 3D beta view where it's ready (the inn for now), else the 2D view.
    * The 2D scene keeps running underneath either way (input, panels, sounds).
    */
+  private tick3dHooked = false;
+
   private sync3d() {
     const want = prefs.get().view === "3d";
     const map = this.world?.name ?? "";
@@ -1995,6 +2005,10 @@ export class WorldScene extends Phaser.Scene {
         .then(({ View3D, BETA_MAPS }) => {
           const parent = this.game.canvas.parentElement ?? document.body;
           this.view3d = new View3D(parent, () => this.snapshot3d(), prefs.get());
+          // Draw the 3D picture in step with the game: right after everyone has moved this frame.
+          this.view3d.external = true;
+          if (!this.tick3dHooked) this.events.on(Phaser.Scenes.Events.POST_UPDATE, () => this.view3d?.tick());
+          this.tick3dHooked = true;
           (this.view3d as View3D & { beta?: string[] }).beta = BETA_MAPS;
           prefs.onChange((p) => this.view3d?.setPrefs(p));
         })
