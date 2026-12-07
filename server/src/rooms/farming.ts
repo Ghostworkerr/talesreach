@@ -21,6 +21,7 @@ import {
   type WeatherKind,
 } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
+import { treasury } from "../treasury.js";
 import type { Account } from "../db/store.js";
 import type { Grant } from "../db/inventory.js";
 import { HARVEST_MS, PLANT_MS, PLANT_XP, WATER_TIME_MS, WATER_XP, YIELDS } from "../world/farming.js";
@@ -201,6 +202,7 @@ export class Farming {
       const store = getAccountStore();
       const result = await store.rentPlot(account.id, plot.id, account.name, policy.plotRent, until, now);
       if (result !== "ok") return this.h.reject(client, result === "poor" ? "not enough coins" : result === "has" ? "one plot only" : "taken");
+      void treasury().income(policy.plotRent, "plot", account.id).catch(() => undefined);
       if (!yours) plot.tiles = emptyTiles();
       Object.assign(plot, { accountId: account.id, ownerName: account.name, until, dirty: false });
       this.publish(plot, now);

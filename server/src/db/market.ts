@@ -211,6 +211,8 @@ export function planFill(order: OrderRow, sellerId: string, sellerItems: ItemVie
 
 export interface ListingRecord extends ListingRow {
   sellerName: string;
+  /** The player stall it's sold at ("" = the Trading Post). */
+  stall: string;
   def: string;
   qty: number;
   dur: number;
@@ -224,7 +226,8 @@ export interface OrderRecord extends OrderRow {
 export function marketViewOf(listings: ListingRecord[], orders: OrderRecord[], parcels: ItemView[], accountId: string, now: number): MarketView {
   return {
     listings: listings
-      .filter((l) => l.sellerId === accountId || l.expiresAt > now)
+      // Goods on a player's stall are sold only at that stall (the seller still sees them here).
+      .filter((l) => l.sellerId === accountId || (l.expiresAt > now && !l.stall))
       .slice(0, 120)
       .map((l) => ({ id: l.id, seller: l.sellerName, def: l.def, qty: l.qty, dur: l.dur, quality: l.quality, price: l.price, expires: l.expiresAt, mine: l.sellerId === accountId })),
     orders: orders

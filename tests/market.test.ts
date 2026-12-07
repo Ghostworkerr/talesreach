@@ -191,7 +191,7 @@ describe.each(engines)("trading store: %s", (_name, open) => {
     await s.grantItems(b.id, [{ def: "iron_ore", qty: 7 }], "test");
     const sb = await coins(s, b.id);
     const r = await s.fillOrder(b.id, order.id, 4, NOW);
-    expect(r).toEqual({ result: "ok", n: 4, coins: sellerGets(24) });
+    expect(r).toEqual({ result: "ok", n: 4, coins: sellerGets(24), tax: salesTax(24) });
     expect(await coins(s, b.id)).toBe(sb + sellerGets(24));
     expect((await s.inventory(b.id)).find((i) => i.def === "iron_ore")!.qty).toBe(3);
     expect((await s.marketView(a.id, NOW)).parcels).toEqual([expect.objectContaining({ def: "iron_ore", qty: 4 })]);

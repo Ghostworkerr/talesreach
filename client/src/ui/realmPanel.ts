@@ -1,5 +1,6 @@
 import type { Room } from "@colyseus/sdk";
 import {
+  GRANT_MAX, GRANT_NOTE_MAX, PEACE_COST, RAIDER_BOUNTY, WAR_CHEST, WAR_HERO_KILLS, WAR_PLUNDER, WAR_REPARATIONS, treasuryReason,
   CHALLENGE_FEE, CLAIM_FAME, CLAIM_FEE, DECLINE_FAME, KNIGHT_MAX, OFFICE_ICONS, POLICIES, PROCLAMATION_MAX, REBEL_FEE, REBEL_MIN, STAND_FEE, STYLES, setPolicies,
   type OfficeId, type PolicyId, type RealmView,
 } from "@talesreach/shared";
@@ -40,6 +41,11 @@ const REFUSALS: Record<string, string> = {
   "challenge under way": "A trial of arms is already pending.",
   "no challenge": "There's no challenge to answer.",
   "champion not found": "Your champion must be a knight who's online.",
+  "treasury too poor": "The treasury can't afford that.",
+  "grant limit": "That's more than you may grant today.",
+  "not yourself": "A monarch may not grant coins to themself.",
+  "at war": "The Vale is already at war.",
+  "at peace": "The Vale is at peace.",
 };
 /** Why the succession buttons are missing. */
 const WHY: Record<string, string> = {
@@ -109,7 +115,7 @@ export class RealmPanel {
       audio.play("jingleQuest", { volume: 0.45 });
     });
     room.onMessage("realmBanner", (m: { kind: string; text: string }) => {
-      const titles: Record<string, string> = { election: "🗳️ The Vale votes", rebellion: "🚩 Rebellion!", challenged: "🧤 You are challenged", trial: "⚔️ Trial of arms", voted: "🗳️ Vote cast" };
+      const titles: Record<string, string> = { election: "🗳️ The Vale votes", rebellion: "🚩 Rebellion!", challenged: "🧤 You are challenged", trial: "⚔️ Trial of arms", voted: "🗳️ Vote cast", grant: "💰 A royal grant", war: "⚔️ War!", victory: "🏆 Victory!", peace: "🕊️ The war is over" };
       if (m.kind === "voted") host.toast(m.text);
       else this.banner(titles[m.kind] ?? "👑 The realm", m.text);
       audio.play(m.kind === "voted" ? "click" : "jingleQuest", { volume: 0.5 });
@@ -201,7 +207,7 @@ export class RealmPanel {
         ? `<p class="note">Offices of the realm are for adult accounts — but the laws below affect everyone.</p>`
         : "";
     const decrees = v.decrees.map((d) => `<li><time>${new Date(d.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</time> ${esc(d.text)}</li>`).join("");
-    this.panel.innerHTML = `${head}${claim}<ul class="offices">${offices}</ul>${mineLine}${this.successionHtml(v)}
+    this.panel.innerHTML = `${head}${claim}<ul class="offices">${offices}</ul>${mineLine}${this.successionHtml(v)}${this.treasuryHtml(v)}
       <h3>📜 Laws in force</h3><ul class="policies">${policies}</ul>
       <h3>⚔️ Knights of the Vale</h3>${knights}
       <h3>🗞️ Recent decrees</h3><ul class="decrees">${decrees || "<li class='note'>Nothing yet.</li>"}</ul>`;
@@ -273,6 +279,22 @@ export class RealmPanel {
         this.room.send("answerChallenge", fight && champion ? { fight, champion } : { fight });
       }),
     );
+    this.panel.querySelector<HTMLFormElement>(".grant")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target as HTMLFormElement);
+      const pid = pick("grant");
+      const coins = Math.floor(Number(f.get("coins")));
+      const note = String(f.get("note") ?? "").slice(0, GRANT_NOTE_MAX);
+      if (!pid) return this.host.toast("Choose who to grant coins to.");
+      if (!(coins >= 1 && coins <= GRANT_MAX)) return this.host.toast(`Grant 1–${GRANT_MAX} coins.`);
+      if (confirm(`Grant ${coins} coins from the treasury?`)) this.room.send("grant", { pid, coins, note });
+    });
+    this.panel.querySelector("[data-war]")?.addEventListener("click", () => {
+      if (confirm(`Declare war on the Thornmarch? It costs ${WAR_CHEST} coins from the treasury.`)) this.room.send("declareWar", {});
+    });
+    this.panel.querySelector("[data-peace]")?.addEventListener("click", () => {
+      if (confirm(`Sue for peace? The treasury pays ${PEACE_COST} coins.`)) this.room.send("suePeace", {});
+    });
     this.panel.querySelector<HTMLFormElement>(".proclaim")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const text = (new FormData(e.target as HTMLFormElement).get("t") as string).trim();
@@ -334,6 +356,37 @@ export class RealmPanel {
       if (acts.length) parts.push(`<p class="succ-acts">${acts.join(" ")}</p>`);
     }
     return parts.length ? `<h3>⚖️ Succession</h3>${parts.join("")}` : "";
+  }
+
+  /** The treasury and the war with the Thornmarch (task 4.3). */
+  private treasuryHtml(v: RealmView): string {
+    const t = v.treasury;
+    const w = v.war;
+    const isMonarch = v.mine.office === "monarch";
+    const log = t.log
+      .slice(0, 8)
+      .map((l) => `<li><time>${new Date(l.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</time> ${esc(treasuryReason(l.reason))} <b class="${l.delta >= 0 ? "in" : "out"}">${l.delta >= 0 ? "+" : ""}${l.delta}</b></li>`)
+      .join("");
+    const grant = isMonarch
+      ? `<form class="grant"><select data-pick="grant"><option value="">Grant to…</option>${v.candidates.map((c) => `<option value="${esc(c.pid)}">${esc(c.name)}</option>`).join("")}</select>
+          <input type="number" name="coins" min="1" max="${Math.min(GRANT_MAX, t.grantLeft)}" value="${Math.min(50, t.grantLeft)}" aria-label="Coins">
+          <input name="note" maxlength="${GRANT_NOTE_MAX}" placeholder="For services to the realm" aria-label="Reason">
+          <button class="btn small" ${t.grantLeft > 0 ? "" : "disabled"}>💰 Grant</button></form>
+          <p class="note">You may grant up to ${t.grantLeft} more coins today (never to yourself). Every grant is announced.</p>`
+      : "";
+    const left = Math.max(0, w.endsAt - Date.now());
+    const pct = Math.min(100, Math.round((100 * w.score) / Math.max(1, w.target)));
+    const war = w.endsAt
+      ? `<div class="succ war"><p>${w.banner} <b>At war with ${esc(w.foe)}!</b> ${Math.ceil(left / 3_600_000)}h left. Down raiders on the eastern road and Millbrook's west road.</p>
+          <div class="tug war-bar" aria-label="${w.score} of ${w.target} raiders downed"><span class="reb" style="width:${pct}%">⚔️ ${w.score}</span><span class="loy">${w.target} 🏆</span></div>
+          <p class="note">You've downed ${w.myKills}. ${w.myKills >= WAR_HERO_KILLS ? "You're a hero of this war!" : `${WAR_HERO_KILLS} makes you a hero of the war.`} The crown pays 🪙 ${RAIDER_BOUNTY} a raider while the treasury lasts.</p>
+          ${isMonarch ? `<button class="btn small" data-peace>🕊️ Sue for peace (🪙 ${PEACE_COST} from the treasury)</button>` : ""}</div>`
+      : `<p class="note">${w.banner} The Vale is at peace with ${esc(w.foe)}.${w.nextAt > Date.now() ? ` War can't be declared again for ${Math.ceil((w.nextAt - Date.now()) / 3_600_000)}h.` : ""}</p>
+         ${isMonarch && !(w.nextAt > Date.now()) ? `<button class="btn small danger" data-war ${t.coins >= WAR_CHEST ? "" : "disabled"}>${w.banner} Declare war (🪙 ${WAR_CHEST} war chest)</button> <span class="note">Win: 🪙 ${WAR_PLUNDER} plunder. Lose: up to 🪙 ${WAR_REPARATIONS} reparations.</span>` : ""}`;
+    return `<h3>💰 The royal treasury: 🪙 ${t.coins}</h3>
+      <p class="note">Half of every tax, toll, rent and fee comes here.</p>
+      ${grant}<ul class="decrees treasury-log">${log || "<li class='note'>Nothing yet.</li>"}</ul>
+      <h3>⚔️ War</h3>${war}`;
   }
 
   private banner(title: string, text: string) {

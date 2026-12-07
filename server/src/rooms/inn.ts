@@ -1,6 +1,7 @@
 import type { Client } from "@colyseus/core";
 import { INTERACT_RANGE, policy, type ClientMessage, type GameMap, type MapPoint, type Wallet } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
+import { treasury } from "../treasury.js";
 import type { Account } from "../db/store.js";
 
 /** What a dialog option does when chosen (the client sends the matching message). */
@@ -99,6 +100,7 @@ export class Inn {
     if (!this.nearInnkeeper(client)) return this.room.reject(client, "too far");
     const result = await getAccountStore().rentRoom(account.id, policy.roomPrice, Date.now());
     if (result !== "ok") return this.room.reject(client, "not enough coins");
+    void treasury().income(policy.roomPrice, "room", account.id).catch(() => undefined);
     client.send("notice", { text: `You rented a room for ${policy.roomPrice} coins. Rest in your bed to wake up there.` });
     client.send("sound", { name: "coins" });
     await this.sendWallet(client);

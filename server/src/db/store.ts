@@ -4,10 +4,10 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import {
   GUILD_HALL_PRICE, GUILD_HALL_WEEK_MS, GUILD_TREASURY_MAX, GUILD_UPGRADES, GUILD_UPGRADE_IDS, chestSizeFor, guildVaultId, isGuildChestPlace, weeklyUpkeep, withdrawLimit,
   type GuildLogLine, type GuildUpgradeId, type BondKind,
-  ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
+  ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, salesTax, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type GuildRank, type HouseAccess, type ItemView, type MarketView, type Needs, type Wallet,
 } from "@talesreach/shared";
-import { CREATE_TABLES, accounts, blocks, bonds, bounties, firsts, meta, news, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions } from "./schema.js";
+import { CREATE_TABLES, accounts, blocks, bonds, bounties, firsts, meta, news, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions, treasury, treasuryLog } from "./schema.js";
 import {
   MARKET_PLACE, PARCEL_PLACE, isHeld, marketViewOf, planBuy, planCollect, planFill, planList, planTrade,
   type ListingRecord, type Offer, type OrderRecord, type PlanResult, type TradePlan,
@@ -91,6 +91,12 @@ export interface PlotRecord {
 export type RentResult = "ok" | "taken" | "has" | "poor";
 export type TradeResult = "ok" | "missing" | "full" | "poor";
 export type ListResult = "ok" | "missing" | "poor" | "too many";
+/** Listing on a player's stall (task 4.3). */
+export interface StallListing {
+  id: string;
+  until: number;
+  slots: number;
+}
 export type BuyResult = "ok" | "gone" | "own" | "poor" | "full" | "changed";
 export type FillResult = "ok" | "gone" | "own" | "missing";
 export type PostResult = "ok" | "poor" | "too many";
@@ -274,16 +280,31 @@ export interface AccountStore {
   /** Swap two players' offers (whole stacks + coins). All or nothing. */
   trade(a: { id: string; offer: Offer }, b: { id: string; offer: Offer }): Promise<TradeResult>;
   marketView(accountId: string, now: number): Promise<MarketView>;
-  /** Put an item from your bags up for sale (pays the listing fee). */
-  listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number): Promise<ListResult>;
-  /** Buy a listing at `price` (refused as "changed" if that isn't its price). */
-  buyListing(buyerId: string, listingId: number, price: number, now: number): Promise<BuyResult>;
+  /**
+   * Put an item from your bags up for sale (pays the listing fee). With `stall` it goes on your
+   * stall instead (task 4.3): no fee, it lasts until the lease ends, at most `slots` there.
+   */
+  listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number, stall?: StallListing): Promise<ListResult>;
+  /** Buy a listing at `price` (refused as "changed" if that isn't its price) — at the Trading Post, or at `stall`. */
+  buyListing(buyerId: string, listingId: number, price: number, now: number, stall?: string): Promise<BuyResult>;
+  /** What's on a stall (task 4.3). */
+  stallListings(stall: string): Promise<ListingRecord[]>;
+  /** The lease ended: everything on the stall waits at the Trading Post for its owner. */
+  expireStall(stall: string, now: number): Promise<void>;
+  /** The realm's treasury and its latest log lines (task 4.3). */
+  treasury(realm: string, limit: number): Promise<{ coins: number; log: { at: number; delta: number; reason: string; accountId: string }[] }>;
+  /** Add (or, if it can afford it, take) coins; logged. Returns the new balance, or null if too poor. */
+  treasuryAdd(realm: string, delta: number, reason: string, accountId?: string): Promise<number | null>;
+  /** Pay a player from the treasury in one transaction (both sides logged). */
+  treasuryPay(realm: string, accountId: string, coins: number, reason: string): Promise<"ok" | "poor" | "missing">;
+  /** Coins paid out for reasons starting with `prefix` since then. */
+  treasuryOut(realm: string, prefix: string, sinceMs: number): Promise<number>;
   /** Take your listing back into your bags. */
   cancelListing(accountId: string, listingId: number): Promise<"ok" | "gone" | "full">;
   /** Post a "wanted" order: qty × price coins are held by the post, plus the fee. */
   postOrder(accountId: string, buyerName: string, def: string, qty: number, price: number, now: number): Promise<PostResult>;
   /** Hand over up to `qty` for an order; they wait for the buyer as a parcel. */
-  fillOrder(sellerId: string, orderId: number, qty: number, now: number): Promise<{ result: FillResult; n: number; coins: number }>;
+  fillOrder(sellerId: string, orderId: number, qty: number, now: number): Promise<{ result: FillResult; n: number; coins: number; tax?: number }>;
   /** Stop your order: the held coins come back. */
   cancelOrder(accountId: string, orderId: number): Promise<"ok" | "gone">;
   /** Parcels at the post into your bags, as many as fit. */
@@ -305,7 +326,7 @@ const toView = (r: { id: string; def: string; qty: number; dur: number; place: s
 };
 
 const listingRecord = (l: typeof marketListings.$inferSelect): ListingRecord => ({
-  id: l.id, sellerId: l.sellerId, sellerName: l.sellerName, itemId: l.itemId, def: l.def, qty: l.qty, dur: l.dur, quality: l.quality, price: l.price, expiresAt: l.expiresAt.getTime(),
+  id: l.id, sellerId: l.sellerId, sellerName: l.sellerName, itemId: l.itemId, def: l.def, qty: l.qty, dur: l.dur, quality: l.quality, price: l.price, expiresAt: l.expiresAt.getTime(), stall: l.stall,
 });
 const orderRecord = (o: typeof marketOrders.$inferSelect): OrderRecord => ({
   id: o.id, buyerId: o.buyerId, buyerName: o.buyerName, def: o.def, qty: o.qty, price: o.price, expiresAt: o.expiresAt.getTime(),
@@ -649,31 +670,35 @@ export class SqlAccountStore implements AccountStore {
     return marketViewOf(ls.map(listingRecord), os.map(orderRecord), parcels.map(toView), accountId, now);
   }
 
-  async listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number): Promise<ListResult> {
+  async listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number, stall?: StallListing): Promise<ListResult> {
     return this.db.transaction(async (tx) => {
       const accts = await this.lockAccounts(tx, [accountId]);
       const a = accts.get(accountId);
       if (!a) return "missing";
-      const mine = await tx.select({ id: marketListings.id }).from(marketListings).where(eq(marketListings.sellerId, accountId));
-      if (mine.length >= MAX_LISTINGS) return "too many";
+      const where = stall ? eq(marketListings.stall, stall.id) : and(eq(marketListings.sellerId, accountId), eq(marketListings.stall, ""));
+      const mine = await tx.select({ id: marketListings.id }).from(marketListings).where(where);
+      if (mine.length >= (stall ? stall.slots : MAX_LISTINGS)) return "too many";
       const have = await this.ownedLocked(tx, accountId);
-      const r = planList(accountId, a.coins, have, itemId, listingFee(price));
+      const r = planList(accountId, a.coins, have, itemId, stall ? 0 : listingFee(price));
       if (!("plan" in r)) return r.result;
       const item = have.find((i) => i.id === itemId)!;
       await this.applyPlan(tx, r.plan, accts);
-      await tx.insert(marketListings).values({ sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, quality: item.quality ?? 1, price, expiresAt: new Date(now + LISTING_MS) });
+      await tx.insert(marketListings).values({
+        sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, quality: item.quality ?? 1, price,
+        expiresAt: new Date(stall ? stall.until : now + LISTING_MS), stall: stall?.id ?? "",
+      });
       return "ok";
     });
   }
 
-  async buyListing(buyerId: string, listingId: number, price: number, now: number): Promise<BuyResult> {
+  async buyListing(buyerId: string, listingId: number, price: number, now: number, stall = ""): Promise<BuyResult> {
     return this.db.transaction(async (tx) => {
       const [first] = await tx.select().from(marketListings).where(eq(marketListings.id, listingId));
       if (!first) return "gone";
       const accts = await this.lockAccounts(tx, [buyerId, first.sellerId]);
       const [l] = await tx.select().from(marketListings).where(eq(marketListings.id, listingId)).for("update");
       const buyer = accts.get(buyerId);
-      if (!l || !buyer || !accts.has(l.sellerId)) return "gone";
+      if (!l || !buyer || !accts.has(l.sellerId) || l.stall !== stall) return "gone";
       if (l.price !== price) return "changed";
       const [row] = await tx.select().from(items).where(eq(items.id, l.itemId)).for("update");
       const item = row ? { ...toView(row), accountId: row.accountId } : undefined;
@@ -696,6 +721,58 @@ export class SqlAccountStore implements AccountStore {
       await tx.delete(marketListings).where(eq(marketListings.id, listingId));
       return "ok";
     });
+  }
+
+  async stallListings(stall: string) {
+    const ls = await this.db.select().from(marketListings).where(eq(marketListings.stall, stall)).orderBy(marketListings.id);
+    return ls.map(listingRecord);
+  }
+
+  async expireStall(stall: string, now: number) {
+    await this.db.update(marketListings).set({ expiresAt: new Date(now) }).where(and(eq(marketListings.stall, stall), sql`${marketListings.expiresAt} > ${new Date(now).toISOString()}`));
+  }
+
+  async treasury(realm: string, limit: number) {
+    const [t] = await this.db.select().from(treasury).where(eq(treasury.realm, realm));
+    const log = await this.db.select().from(treasuryLog).where(eq(treasuryLog.realm, realm)).orderBy(desc(treasuryLog.id)).limit(limit);
+    return { coins: t?.coins ?? 0, log: log.map((l) => ({ at: l.createdAt.getTime(), delta: l.delta, reason: l.reason, accountId: l.accountId })) };
+  }
+
+  async treasuryAdd(realm: string, delta: number, reason: string, accountId = "") {
+    if (!Number.isInteger(delta) || delta === 0) return null;
+    return this.db.transaction(async (tx) => {
+      await tx.insert(treasury).values({ realm, coins: 0 }).onConflictDoNothing();
+      const [t] = await tx.select().from(treasury).where(eq(treasury.realm, realm)).for("update");
+      const after = (t?.coins ?? 0) + delta;
+      if (after < 0) return null;
+      await tx.update(treasury).set({ coins: after }).where(eq(treasury.realm, realm));
+      await tx.insert(treasuryLog).values({ realm, accountId, delta, after, reason: reason.slice(0, 80) });
+      return after;
+    });
+  }
+
+  async treasuryPay(realm: string, accountId: string, coins: number, reason: string): Promise<"ok" | "poor" | "missing"> {
+    if (!Number.isInteger(coins) || coins <= 0) return "poor";
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      if (!a) return "missing";
+      await tx.insert(treasury).values({ realm, coins: 0 }).onConflictDoNothing();
+      const [t] = await tx.select().from(treasury).where(eq(treasury.realm, realm)).for("update");
+      if (!t || t.coins < coins) return "poor";
+      await tx.update(treasury).set({ coins: t.coins - coins }).where(eq(treasury.realm, realm));
+      await tx.insert(treasuryLog).values({ realm, accountId, delta: -coins, after: t.coins - coins, reason: reason.slice(0, 80) });
+      await tx.update(accounts).set({ coins: a.coins + coins }).where(eq(accounts.id, accountId));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: coins, chestDelta: 0, coinsAfter: a.coins + coins, chestAfter: a.chestCoins, reason: `treasury:${reason}`.slice(0, 80) });
+      return "ok";
+    });
+  }
+
+  async treasuryOut(realm: string, prefix: string, sinceMs: number) {
+    const [r] = await this.db
+      .select({ n: sql<number>`coalesce(sum(-${treasuryLog.delta}), 0)` })
+      .from(treasuryLog)
+      .where(and(eq(treasuryLog.realm, realm), sql`${treasuryLog.delta} < 0`, sql`starts_with(${treasuryLog.reason}, ${prefix})`, sql`${treasuryLog.createdAt} >= ${new Date(sinceMs).toISOString()}`));
+    return Number(r?.n ?? 0);
   }
 
   async postOrder(accountId: string, buyerName: string, def: string, qty: number, price: number, now: number): Promise<PostResult> {
@@ -728,7 +805,7 @@ export class SqlAccountStore implements AccountStore {
       await this.applyPlan(tx, r.plan, accts);
       if (o.qty - n <= 0) await tx.delete(marketOrders).where(eq(marketOrders.id, orderId));
       else await tx.update(marketOrders).set({ qty: o.qty - n }).where(eq(marketOrders.id, orderId));
-      return { result: "ok" as const, n, coins: sellerGets(n * o.price) };
+      return { result: "ok" as const, n, coins: sellerGets(n * o.price), tax: salesTax(n * o.price) };
     });
   }
 
@@ -1923,30 +2000,76 @@ export class MemoryAccountStore implements AccountStore {
     return marketViewOf(ls, os, this.owned(accountId), accountId, now);
   }
 
-  async listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number): Promise<ListResult> {
+  async listItem(accountId: string, sellerName: string, itemId: string, price: number, now: number, stall?: StallListing): Promise<ListResult> {
     const a = this.accounts.get(accountId);
     if (!a) return "missing";
-    if ([...this.listings.values()].filter((l) => l.sellerId === accountId).length >= MAX_LISTINGS) return "too many";
+    const here = [...this.listings.values()].filter((l) => (stall ? l.stall === stall.id : l.sellerId === accountId && !l.stall));
+    if (here.length >= (stall ? stall.slots : MAX_LISTINGS)) return "too many";
     const have = this.owned(accountId);
-    const r = planList(accountId, a.coins, have, itemId, listingFee(price));
+    const r = planList(accountId, a.coins, have, itemId, stall ? 0 : listingFee(price));
     if (!("plan" in r)) return r.result;
     const item = have.find((i) => i.id === itemId)!;
     this.applyPlan(r.plan);
     const id = this.nextListing++;
-    this.listings.set(id, { id, sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, quality: item.quality ?? 1, price, expiresAt: now + LISTING_MS });
+    this.listings.set(id, {
+      id, sellerId: accountId, sellerName, itemId, def: item.def, qty: item.qty, dur: item.dur, quality: item.quality ?? 1, price,
+      expiresAt: stall ? stall.until : now + LISTING_MS, stall: stall?.id ?? "",
+    });
     return "ok";
   }
 
-  async buyListing(buyerId: string, listingId: number, price: number, now: number): Promise<BuyResult> {
+  async buyListing(buyerId: string, listingId: number, price: number, now: number, stall = ""): Promise<BuyResult> {
     const l = this.listings.get(listingId);
     const buyer = this.accounts.get(buyerId);
-    if (!l || !buyer || !this.accounts.has(l.sellerId)) return "gone";
+    if (!l || !buyer || !this.accounts.has(l.sellerId) || l.stall !== stall) return "gone";
     if (l.price !== price) return "changed";
     const r = planBuy(l, this.items.get(l.itemId), buyerId, buyer.coins, this.owned(buyerId), now);
     if (!("plan" in r)) return r.result;
     this.applyPlan(r.plan);
     this.listings.delete(listingId);
     return "ok";
+  }
+
+  private readonly treasuries = new Map<string, number>();
+  private readonly tlog: { realm: string; accountId: string; delta: number; after: number; reason: string; at: number }[] = [];
+
+  async stallListings(stall: string) {
+    return [...this.listings.values()].filter((l) => l.stall === stall).sort((x, y) => x.id - y.id);
+  }
+
+  async expireStall(stall: string, now: number) {
+    for (const l of this.listings.values()) if (l.stall === stall && l.expiresAt > now) l.expiresAt = now;
+  }
+
+  async treasury(realm: string, limit: number) {
+    const log = this.tlog.filter((l) => l.realm === realm).slice(-limit).reverse();
+    return { coins: this.treasuries.get(realm) ?? 0, log: log.map((l) => ({ at: l.at, delta: l.delta, reason: l.reason, accountId: l.accountId })) };
+  }
+
+  async treasuryAdd(realm: string, delta: number, reason: string, accountId = "") {
+    if (!Number.isInteger(delta) || delta === 0) return null;
+    const after = (this.treasuries.get(realm) ?? 0) + delta;
+    if (after < 0) return null;
+    this.treasuries.set(realm, after);
+    this.tlog.push({ realm, accountId, delta, after, reason: reason.slice(0, 80), at: Date.now() });
+    return after;
+  }
+
+  async treasuryPay(realm: string, accountId: string, coins: number, reason: string): Promise<"ok" | "poor" | "missing"> {
+    if (!Number.isInteger(coins) || coins <= 0) return "poor";
+    const a = this.accounts.get(accountId);
+    if (!a) return "missing";
+    const have = this.treasuries.get(realm) ?? 0;
+    if (have < coins) return "poor";
+    this.treasuries.set(realm, have - coins);
+    this.tlog.push({ realm, accountId, delta: -coins, after: have - coins, reason: reason.slice(0, 80), at: Date.now() });
+    a.coins += coins;
+    this.addLog(a, coins, 0, `treasury:${reason}`.slice(0, 80));
+    return "ok";
+  }
+
+  async treasuryOut(realm: string, prefix: string, sinceMs: number) {
+    return this.tlog.filter((l) => l.realm === realm && l.delta < 0 && l.reason.startsWith(prefix) && l.at >= sinceMs).reduce((n, l) => n - l.delta, 0);
   }
 
   async cancelListing(accountId: string, listingId: number): Promise<"ok" | "gone" | "full"> {
@@ -1980,7 +2103,7 @@ export class MemoryAccountStore implements AccountStore {
     this.applyPlan(r.plan);
     o.qty -= n;
     if (o.qty <= 0) this.orders.delete(orderId);
-    return { result: "ok" as FillResult, n, coins: sellerGets(n * o.price) };
+    return { result: "ok" as FillResult, n, coins: sellerGets(n * o.price), tax: salesTax(n * o.price) };
   }
 
   async cancelOrder(accountId: string, orderId: number): Promise<"ok" | "gone"> {

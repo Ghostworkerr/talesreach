@@ -84,6 +84,24 @@ export const marketListings = pgTable("market_listings", {
   quality: integer("quality").notNull().default(1),
   price: integer("price").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /** A player's stall it's sold at (task 4.3); "" = the Trading Post. */
+  stall: text("stall").notNull().default(""),
+});
+
+/** The kingdom's treasury (task 4.3): one row per realm. */
+export const treasury = pgTable("treasury", {
+  realm: text("realm").primaryKey(),
+  coins: integer("coins").notNull().default(0),
+});
+/** Append-only: every coin in or out of a treasury. */
+export const treasuryLog = pgTable("treasury_log", {
+  id: serial("id").primaryKey(),
+  realm: text("realm").notNull(),
+  accountId: text("account_id").notNull().default(""),
+  delta: integer("delta").notNull(),
+  after: integer("after").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** "Wanted" orders (task 3.1). The coins for what's still wanted (qty × price) are held by the post. */
@@ -426,6 +444,21 @@ export const CREATE_TABLES = [
     key text PRIMARY KEY,
     value text NOT NULL DEFAULT ''
   )`,
+  sql`ALTER TABLE market_listings ADD COLUMN IF NOT EXISTS stall text NOT NULL DEFAULT ''`,
+  sql`CREATE TABLE IF NOT EXISTS treasury (
+    realm text PRIMARY KEY,
+    coins integer NOT NULL DEFAULT 0
+  )`,
+  sql`CREATE TABLE IF NOT EXISTS treasury_log (
+    id serial PRIMARY KEY,
+    realm text NOT NULL,
+    account_id text NOT NULL DEFAULT '',
+    delta integer NOT NULL,
+    after integer NOT NULL,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  sql`CREATE INDEX IF NOT EXISTS treasury_log_idx ON treasury_log(realm, created_at)`,
   sql`CREATE TABLE IF NOT EXISTS firsts (
     key text PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now()

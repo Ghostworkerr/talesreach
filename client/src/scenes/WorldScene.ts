@@ -1,6 +1,10 @@
 import Phaser from "phaser";
 import type { Room } from "@colyseus/sdk";
 import {
+  STALLS,
+  STALL_RANGE,
+  stallAt,
+  type StallSign,
   Interpolator,
   MOVE_STEP_SECONDS,
   PLAYER_RADIUS,
@@ -67,6 +71,7 @@ import { QuestView } from "../questView";
 import { FarmView } from "../farmView";
 import { FarmPanel } from "../ui/farmPanel";
 import { MarketPanel } from "../ui/marketPanel";
+import { StallPanel } from "../ui/stallPanel";
 import { TradePanel } from "../ui/tradePanel";
 import { JobPanel } from "../ui/jobPanel";
 import { LawPanel } from "../ui/lawPanel";
@@ -208,6 +213,10 @@ export class WorldScene extends Phaser.Scene {
   private homeUi: HomeUi | null = null;
   private waystonePanel: WaystonePanel | null = null;
   private waystoneArt: Phaser.GameObjects.GameObject[] = [];
+  /** Player stalls (task 4.3): what's drawn, and the latest signs from the server. */
+  private stallArt: Phaser.GameObjects.GameObject[] = [];
+  private stallSigns: StallSign[] = [];
+  private stallPanel: StallPanel | null = null;
   /** The guild hall I'm in (task 3.6d): its tag, banner colour and upgrades, and what's drawn for it. */
   private hallLook: { tag: string; banner: number; upgrades: string[] } | null = null;
   private hallArt: Phaser.GameObjects.GameObject[] = [];
@@ -334,6 +343,7 @@ export class WorldScene extends Phaser.Scene {
     this.furnitureView?.clear();
     this.drawHouseLabels();
     this.drawWaystones();
+    this.drawStalls();
     this.drawGuildHall();
     this.atHome = false;
     this.drawSpouse();
@@ -389,6 +399,7 @@ export class WorldScene extends Phaser.Scene {
       }
       else if (this.dishes?.tapAt(p)) return;
       else if (this.tapWaystone(p)) return;
+      else if (this.tapStall(p)) return;
       else if (this.tapGuildHall(p)) return;
       else if (!this.trySit(p)) {
         this.pendingSit = null;
@@ -666,6 +677,20 @@ export class WorldScene extends Phaser.Scene {
         new ShopPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         // Trading with other players (task 3.1).
         new MarketPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
+        this.stallPanel = new StallPanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
+        room.onMessage("stallSigns", (s: StallSign[]) => {
+          this.stallSigns = s;
+          this.drawStalls();
+        });
+        room.onMessage("stallOpened", (m: { stall: string }) => this.stallRibbon(m.stall));
+        room.onMessage("stallSale", (m: { stall: string }) => {
+          const s = STALLS.find((x) => x.id === m.stall);
+          if (s && s.map === this.world?.name) this.coinShower(stallAt(s).x, stallAt(s).y - 6);
+        });
+        room.onMessage("royalGrant", (m: { id: string }) => {
+          const v = this.avatars.get(m.id)?.view;
+          if (v) this.coinShower(v.feet.x, v.feet.y - 14);
+        });
         new TradePanel(uiRoot, room, { items: () => bag.contents, coins: () => this.hud?.wallet.coins ?? 0, toast: (text) => combatUi.toast(text) });
         room.onMessage("tradeCheer", (m: { x: number; y: number }) => this.coinShower(m.x, m.y));
         // Crime and the law (task 3.4).
@@ -1958,6 +1983,64 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Player stalls (task 4.3): a counter with a striped awning (green when kept, grey for rent) and
+   * the sign the keeper painted. The Millbrook Inn's counter gets the inn's name on a board.
+   */
+  private drawStalls() {
+    for (const o of this.stallArt) o.destroy();
+    this.stallArt = [];
+    for (const s of STALLS) {
+      if (s.map !== this.world?.name) continue;
+      const { x, y } = stallAt(s);
+      const sign = this.stallSigns.find((z) => z.id === s.id);
+      const open = !!sign?.open;
+      const label = (text: string, dy: number) =>
+        this.add.text(x, y + dy, text, { fontFamily: "Georgia, serif", fontSize: "6px", color: open ? "#fff3c4" : "#d8d0c0", backgroundColor: open ? "#5a3a1ccc" : "#3a3530aa", padding: { x: 2, y: 1 }, resolution: 4 }).setOrigin(0.5, 1).setDepth(DEPTH.labels - 2);
+      if (s.kind === "inn") {
+        this.stallArt.push(label(`🍺 ${sign?.name ?? s.name}${open ? "" : " · for lease"}`, -14));
+        continue;
+      }
+      const g = this.add.graphics().setDepth(y + 6);
+      g.fillStyle(0x000000, 0.22).fillEllipse(x, y + 7, 20, 5);
+      g.fillStyle(0x7a5230, 1).fillRect(x - 9, y - 2, 18, 8);
+      g.fillStyle(0x9b6b3d, 1).fillRect(x - 9, y - 3, 18, 2);
+      g.fillStyle(0x5b3a20, 1).fillRect(x - 8, y - 16, 2, 14).fillRect(x + 6, y - 16, 2, 14);
+      const stripes = open ? [0x3f8f4a, 0xf2ead2] : [0x8a8680, 0xd8d3c8];
+      for (let i = 0; i < 5; i++) g.fillStyle(stripes[i % 2]!, 1).fillRect(x - 11 + i * 4.4, y - 20, 4.4, 5);
+      for (let i = 0; i < 5; i++) g.fillStyle(stripes[i % 2]!, 1).fillTriangle(x - 11 + i * 4.4, y - 15, x - 6.6 + i * 4.4, y - 15, x - 8.8 + i * 4.4, y - 13);
+      this.stallArt.push(g, label(open ? sign!.name : "For rent", -21));
+    }
+  }
+
+  /** Tapped a stall: open it if close, or walk up to it first. */
+  private tapStall(at: Vec2): boolean {
+    const s = STALLS.find((z) => z.map === this.world?.name && Math.abs(at.x - stallAt(z).x) <= 12 && at.y >= stallAt(z).y - 22 && at.y <= stallAt(z).y + 8);
+    const me = this.predictor?.position;
+    if (!s || !me) return false;
+    const spot = stallAt(s);
+    this.pendingSit = null;
+    if (Math.hypot(me.x - spot.x, me.y - spot.y) <= STALL_RANGE - 6) {
+      this.path = [];
+      this.stallPanel?.open(s.id);
+    } else this.walkTo({ x: spot.x, y: spot.y + 16 });
+    return true;
+  }
+
+  /** A stall opens for business: bunting and a little cheer. */
+  private stallRibbon(id: string) {
+    const s = STALLS.find((z) => z.id === id);
+    if (!s || s.map !== this.world?.name) return;
+    const { x, y } = stallAt(s);
+    const colours = [0xe05050, 0xf2c94c, 0x4fa3e0, 0x6fcf6f];
+    for (let i = 0; i < 14; i++) {
+      const c = this.add.rectangle(x + (Math.random() - 0.5) * 8, y - 18, 2, 3, colours[i % 4]!).setDepth(DEPTH.labels - 1);
+      const a = Math.random() * Math.PI * 2;
+      this.tweens.add({ targets: c, x: x + Math.cos(a) * 22, y: y - 30 + Math.random() * 30, angle: 360 * (Math.random() - 0.5), alpha: 0, duration: 1200 + Math.random() * 500, ease: "Quad.easeOut", onComplete: () => c.destroy() });
+    }
+    audio.play("jingleQuest", { volume: 0.35 });
+  }
+
   /** Tapped a waystone: open it if close, or walk up to it first. */
   private tapWaystone(at: Vec2): boolean {
     const pt = this.map?.points.find((p) => p.type === "waystone" && Math.abs(at.x - p.x) <= 9 && at.y >= p.y - 22 && at.y <= p.y + 8);
@@ -2152,6 +2235,13 @@ export class WorldScene extends Phaser.Scene {
         if (d > INTERACT_RANGE - 4 || (best && d >= best.d)) continue;
         const label = this.hud.wallet.roomUntil > Date.now() + this.serverOffset ? "Your room" : "Inn room";
         best = { name: p.name, label, d };
+      }
+      for (const s of STALLS) {
+        if (s.map !== this.world?.name) continue;
+        const at = stallAt(s);
+        const d = Math.hypot(at.x - me.x, at.y + 12 - me.y);
+        const sign = this.stallSigns.find((x) => x.id === s.id);
+        if (d <= STALL_RANGE - 4 && (!best || d < best.d)) best = { name: `stall_${s.id}`, label: sign?.open ? `${s.kind === "inn" ? "🍺" : "⛺"} ${sign.name}` : `⛺ ${s.kind === "inn" ? "Lease the inn" : "Stall for rent"}`, d };
       }
       const plot = this.farm?.nearest(me);
       if (plot && (!best || plot.d < best.d)) best = { name: plot.id, label: plot.label, d: plot.d };

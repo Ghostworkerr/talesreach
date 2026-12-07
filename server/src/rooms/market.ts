@@ -1,9 +1,10 @@
 import type { Client } from "@colyseus/core";
 import {
-  ITEMS, MARKET_RANGE, TRADE_ASK_MS, TRADE_RANGE, isBagPlace, listingFee,
+  ITEMS, MARKET_RANGE, TRADE_ASK_MS, TRADE_RANGE, isBagPlace, listingFee, salesTax,
   type ClientMessage, type GameMap, type ItemView, type TradeSide, type TradeView,
 } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
+import { treasury } from "../treasury.js";
 import type { Account } from "../db/store.js";
 import type { Offer } from "../db/market.js";
 
@@ -290,6 +291,7 @@ export class Market {
     await this.act(client, async () => {
       const r = await getAccountStore().buyListing(account.id, msg.listing, msg.price, Date.now());
       if (r === "ok") {
+        void treasury().income(salesTax(msg.price), "tax:market").catch(() => undefined);
         client.send("marketDone", { kind: "bought", text: `Bought for 🪙 ${msg.price}.` });
         this.h.deed?.(client.sessionId, "sale");
         client.send("sound", { name: "coins" });
@@ -333,6 +335,7 @@ export class Market {
     await this.act(client, async () => {
       const r = await getAccountStore().fillOrder(account.id, msg.order, msg.qty, Date.now());
       if (r.result === "ok") {
+        void treasury().income(r.tax ?? 0, "tax:orders").catch(() => undefined);
         client.send("marketDone", { kind: "filled", text: `Handed over ${r.n}. You got 🪙 ${r.coins}.` });
         this.h.deed?.(client.sessionId, "sale");
         client.send("sound", { name: "coins" });

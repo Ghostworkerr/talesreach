@@ -5,6 +5,7 @@ import {
   type ClientMessage, type GameMap, type HouseView, type WardSign,
 } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
+import { treasury } from "../treasury.js";
 import type { Account, HouseRecord } from "../db/store.js";
 import type { PlayerState } from "./WorldState.js";
 
@@ -257,6 +258,7 @@ export class Housing {
     const result = await getAccountStore().wakeHouse(r.ownerId, policy.houseUpkeep, this.now(), HOUSE_WEEK_MS);
     if (result === "poor") return this.h.reject(client, "not enough coins");
     if (result !== "ok") return this.h.reject(client, result === "awake" ? "not dormant" : "no house");
+    void treasury().income(policy.houseUpkeep, "upkeep", r.ownerId).catch(() => undefined);
     await this.load();
     this.broadcastSigns();
     await this.h.sendWallet(client);
@@ -297,6 +299,7 @@ export class Housing {
         if (r.dormant || r.paidUntil > now) continue;
         const result = await getAccountStore().chargeUpkeep(r.plot, policy.houseUpkeep, now, HOUSE_WEEK_MS);
         if (result !== "not due") changed = true;
+        if (result === "paid") void treasury().income(policy.houseUpkeep, "upkeep", r.ownerId).catch(() => undefined);
       }
       const owners = new Map([...this.records.values()].map((r) => [r.plot, r.ownerId]));
       const freed = await getAccountStore().releaseDormant(now - HOUSE_RELEASE_MS);

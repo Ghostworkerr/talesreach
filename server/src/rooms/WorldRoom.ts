@@ -2,6 +2,8 @@ import { Room, ServerError, type Client, type Deferred } from "@colyseus/core";
 import { StateView } from "@colyseus/schema";
 import {
   type SkillId,
+  type StallId,
+  stallDef,
   BLESSING_COOLDOWN_MS,
   FIRE_WARM_RANGE,
   INDOOR_MAPS,
@@ -49,6 +51,7 @@ import { Romance } from "./romance.js";
 import { Bonds } from "./bonds.js";
 import { Family } from "./family.js";
 import { Realm } from "./realm.js";
+import { Stalls } from "./stalls.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
@@ -94,6 +97,8 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   shopOpen: 500,
   boardOpen: 500,
   marketOpen: 500,
+  stallOpen: 300,
+  grant: 500,
 };
 
 /**
@@ -216,6 +221,24 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const p = this.state.players.get(sid);
       if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
     },
+  });
+  /** Player-run market stalls and the Millbrook Inn's counter (task 4.3). */
+  readonly stalls: Stalls = new Stalls({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    sessions: () => this.clients.map((c) => c.sessionId),
+    wanted: (sid) => this.law.wanted(sid),
+    downed: (sid) => (this.combat?.isDowned(sid) ?? false) || this.law.held(sid),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    broadcast: (type, msg) => this.broadcast(type, msg),
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+    deed: (sid, deed) => this.reps.deed(sid, deed),
   });
   /** Adoption, children, family names and crests (task 3.7c). */
   readonly family: Family = new Family({
@@ -489,6 +512,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     void this.farming.load().catch(() => undefined);
     void this.housing.load().catch(() => undefined);
     void this.realm.load().catch(() => undefined);
+    void this.stalls.load().catch(() => undefined);
     this.jobs = new Jobs({
       account: (sid) => this.accountBySession.get(sid),
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
@@ -572,6 +596,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       skillsChanged: (sid) => this.skillsDirty.add(sid),
       gearChanged: (sid) => this.wearDirty.add(sid),
       onLoot: (sid, accountId, items) => void this.inventory.loot(sid, accountId, items, "loot").catch(() => undefined),
+      atWar: () => this.realm.atWar(),
+      onWarKill: (sids) => void this.realm.warKill(sids).catch(() => undefined),
       onKill: (kind, sids) => {
         this.quests.onKill(kind, sids);
         for (const sid of sids) this.reps.deed(sid, "kill");
@@ -603,6 +629,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => this.bonds.update(), 2000);
     this.clock.setInterval(() => void this.family.update().catch(() => undefined), 2000);
     this.clock.setInterval(() => void this.realm.tick().catch(() => undefined), 60_000);
+    this.clock.setInterval(() => void this.stalls.tick().catch(() => undefined), 60_000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -692,6 +719,16 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("rebel", (client) => void this.realm.rebel(client).catch(() => undefined));
     this.handle("pledge", (client, msg) => void this.realm.pledge(client, msg).catch(() => undefined));
     this.handle("challenge", (client) => void this.realm.challenge(client).catch(() => undefined));
+    this.handle("grant", (client, msg) => void this.realm.grant(client, msg).catch(() => undefined));
+    this.handle("declareWar", (client) => void this.realm.declareWar(client).catch(() => undefined));
+    this.handle("suePeace", (client) => void this.realm.suePeace(client).catch(() => undefined));
+    this.handle("stallOpen", (client, msg) => void this.stalls.open(client, msg).catch(() => undefined));
+    this.handle("stallRent", (client, msg) => void this.stalls.rent(client, msg).catch(() => undefined));
+    this.handle("stallName", (client, msg) => void this.stalls.name(client, msg).catch(() => undefined));
+    this.handle("stallStock", (client, msg) => void this.stalls.stock(client, msg).catch(() => undefined));
+    this.handle("stallTake", (client, msg) => void this.stalls.take(client, msg).catch(() => undefined));
+    this.handle("stallBuy", (client, msg) => void this.stalls.buy(client, msg).catch(() => undefined));
+    this.handle("stallLeave", (client, msg) => void this.stalls.leave(client, msg).catch(() => undefined));
     this.handle("answerChallenge", (client, msg) => void this.realm.answerChallenge(client, msg).catch(() => undefined));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
@@ -780,6 +817,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("partyLeave", (client) => this.social.partyLeave(client));
     this.handle("interact", (client, msg) => {
       if (this.npcs?.has(msg.target)) void this.npcs.talk(client, msg.target);
+      else if (msg.target.startsWith("stall_") && stallDef(msg.target.slice(6))) void this.stalls.open(client, { stall: msg.target.slice(6) as StallId }).catch(() => undefined);
       else if (msg.target.startsWith("weapon_rack")) this.combat?.openRack(client, msg.target);
       else if (msg.target.startsWith("anvil")) client.send("openCraft", { station: "anvil" });
       else if (msg.target === "guild_chest") void this.guildHall.openChest(client).catch(() => undefined);
@@ -958,6 +996,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.bonds.load(client.sessionId).catch(() => undefined);
     await this.family.load(client.sessionId).catch(() => undefined);
     this.realm.join(client.sessionId);
+    this.stalls.join(client);
     await this.waystones.join(client.sessionId);
     this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);

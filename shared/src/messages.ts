@@ -20,6 +20,7 @@ import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessa
 import { NpcGiftMessage, RomanceMessage } from "./romance.js";
 import { BondEndMessage, BondRequestMessage, BondRespondMessage, FriendRemoveMessage, FriendRequestMessage, FriendRespondMessage } from "./bonds.js";
 import { AnswerChallengeMessage, AppointMessage, ChallengeMessage, DismissMessage, KnightMessage, PledgeMessage, ProclaimMessage, RebelMessage, SetPolicyMessage, SetStyleMessage, StandMessage, VoteMessage } from "./realm.js";
+import { DeclareWarMessage, GrantMessage, StallBuyMessage, StallLeaveMessage, StallNameMessage, StallOpenMessage, StallRentMessage, StallStockMessage, StallTakeMessage, SuePeaceMessage } from "./commerce.js";
 import { AdoptMessage, ChildPlayMessage, FamilyCrestMessage, FamilyNameMessage } from "./family.js";
 import { GuildBannerMessage, GuildChestPutMessage, GuildChestTakeMessage, GuildTreasuryMessage, GuildUpgradeMessage } from "./guildHall.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
@@ -136,6 +137,16 @@ export const ClientMessageSchemas = {
   pledge: PledgeMessage,
   challenge: ChallengeMessage,
   answerChallenge: AnswerChallengeMessage,
+  grant: GrantMessage,
+  declareWar: DeclareWarMessage,
+  suePeace: SuePeaceMessage,
+  stallOpen: StallOpenMessage,
+  stallRent: StallRentMessage,
+  stallName: StallNameMessage,
+  stallStock: StallStockMessage,
+  stallTake: StallTakeMessage,
+  stallBuy: StallBuyMessage,
+  stallLeave: StallLeaveMessage,
   pray: EmptyMessage,
   houseBuy: HouseBuyMessage,
   houseAccess: HouseAccessMessage,

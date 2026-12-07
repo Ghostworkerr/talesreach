@@ -263,6 +263,9 @@ export interface CombatHooks {
   onLoot?(sessionId: string, accountId: string, items: string[]): void;
   /** A monster fell; everyone who hurt it gets credit (quests, task 2.10). */
   onKill?(kind: MonsterKind, sessionIds: string[]): void;
+  /** Is the Vale at war (Thornmarch raiders come)? And a raider was downed by these players (task 4.3). */
+  atWar?(): boolean;
+  onWarKill?(sessionIds: string[]): void;
   /** Turn wandering monsters off (some tests). */
   noMonsters?: boolean;
 }
@@ -1373,7 +1376,7 @@ export class Combat {
     const rate = spawnRate();
     const night = this.night(now);
     for (const a of this.areas) {
-      const active = a.def.when === "always" || (a.def.when === "night") === night;
+      const active = a.def.when === "war" ? !!this.room.atWar?.() : a.def.when === "always" || (a.def.when === "night") === night;
       const want = active ? Math.round(a.def.count * rate) : 0;
       if (!active) {
         a.waits = [];
@@ -1413,7 +1416,7 @@ export class Combat {
     const maxHp = Math.round(def.hp * (moon ? 1.5 : 1));
     const id = `${a.def.id}_${this.nextMonsterId++}`;
     const s = new MobState();
-    Object.assign(s, { kind, name: moon ? `${def.name} (moonlit)` : def.name, map: a.def.map, x: at.x, y: at.y, hp: maxHp, maxHp });
+    Object.assign(s, { kind, name: moon ? `${def.name} (moonlit)` : (a.def.name ?? def.name), map: a.def.map, x: at.x, y: at.y, hp: maxHp, maxHp });
     const brain: Brain = {
       area: a, mode: def.ambush ? "hidden" : "idle", target: null, threat: new Map(), accounts: new Map(),
       wanderTo: null, wanderAt: now + 1000 + this.random() * 3000, attack: null, cooldowns: {}, until: 0, dash: null,
@@ -1921,10 +1924,11 @@ export class Combat {
     this.actMob(m, "die");
     this.syncMob(m, now);
     b.area.alive.delete(m.id);
-    if (b.area.def.when === "always" || (b.area.def.when === "night") === this.night(now)) {
+    if (b.area.def.when === "war" ? !!this.room.atWar?.() : b.area.def.when === "always" || (b.area.def.when === "night") === this.night(now)) {
       b.area.waits.push(now + b.area.def.respawnMs / Math.max(0.25, spawnRate()));
     }
     this.room.onKill?.(def.kind, [...b.threat.keys()]);
+    if (b.area.def.when === "war") this.room.onWarKill?.([...b.threat.keys()]);
     let top: string | null = null;
     for (const [sid, dmg] of b.threat) if (!top || dmg > (b.threat.get(top) ?? 0)) top = sid;
     const accountId = top ? b.accounts.get(top) : undefined;

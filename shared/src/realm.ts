@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PlayerId } from "./chat.js";
+import type { TreasuryView, WarView } from "./commerce.js";
 
 /**
  * Task 4.1: the Kingdom of the Vale — titles, territories and offices with real powers.
@@ -129,6 +130,9 @@ export interface RealmView {
   succession: SuccessionView;
   /** Who acts in each empty seat. */
   regents: Partial<Record<OfficeId, string>>;
+  /** Task 4.3: the Vale's treasury and its war with the Thornmarch. */
+  treasury: TreasuryView;
+  war: WarView;
 }
 
 // --------------------------------------------------------------------------- messages

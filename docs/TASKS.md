@@ -94,7 +94,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 ## Phase 4 — Kingdoms
 - [x] 4.1 Titles, territories, offices with real powers (taxes, laws, appointments).
 - [x] 4.2 NPC officials for empty seats; succession by election, rebellion or conquest.
-- [ ] 4.3 Player-owned inns and shops; kingdom treasuries; wars between kingdoms.
+- [x] 4.3 Player-owned inns and shops; kingdom treasuries; wars between kingdoms.
 - [ ] 4.4 Legacy system (play as heir) and dynasties.
 - **Gate:** 200+ weekly active players.
 

@@ -193,7 +193,8 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
 };
 
 /** When a spawn area is active. */
-export type SpawnTime = "always" | "night" | "day";
+/** "war": only while the Vale is at war with the Thornmarch (task 4.3). */
+export type SpawnTime = "always" | "night" | "day" | "war";
 
 export interface SpawnArea {
   id: string;
@@ -206,6 +207,8 @@ export interface SpawnArea {
   when: SpawnTime;
   /** Mixed gangs: some of the slots are this kind instead. */
   mix?: { kind: MonsterKind; every: number };
+  /** A name other than the monster's own ("Thornmarch raider"). */
+  name?: string;
 }
 
 /** Where monsters live in the Crossroads region (tiles of crossroads.tmj). */
@@ -235,6 +238,9 @@ export const SPAWNS: SpawnArea[] = [
   { id: "mb_wolves", kind: "grey_wolf", map: "millbrook", area: { x0: 6, y0: 3, x1: 70, y1: 15 }, count: 5, respawnMs: 90_000, when: "always" },
   { id: "mb_boars", kind: "wild_boar", map: "millbrook", area: { x0: 82, y0: 6, x1: 92, y1: 72 }, count: 5, respawnMs: 60_000, when: "always" },
   { id: "mb_rats", kind: "field_rat", map: "millbrook", area: { x0: 30, y0: 60, x1: 66, y1: 76 }, count: 6, respawnMs: 40_000, when: "night" },
+  // Thornmarch raiders strike the eastern road and Millbrook's west road, only in wartime (task 4.3).
+  { id: "war_crossroads", kind: "bandit", name: "Thornmarch raider", map: "crossroads", area: { x0: 100, y0: 70, x1: 122, y1: 80 }, count: 6, respawnMs: 45_000, when: "war" },
+  { id: "war_millbrook", kind: "bandit", name: "Thornmarch raider", map: "millbrook", area: { x0: 4, y0: 34, x1: 18, y1: 47 }, count: 4, respawnMs: 60_000, when: "war" },
   { id: "mb_goblins", kind: "goblin_scout", map: "millbrook", area: { x0: 80, y0: 60, x1: 92, y1: 74 }, count: 3, respawnMs: 90_000, when: "always", mix: { kind: "goblin_shaman", every: 3 } },
 ];
 

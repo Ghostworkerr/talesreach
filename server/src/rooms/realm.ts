@@ -4,10 +4,13 @@ import {
   VACATE_AFTER_MS,
   BARRED_MS, CHALLENGE_FEE, CHALLENGE_MS, DECLINE_FAME, DUEL_MAP, DUEL_WINDOW_MS, ELECTION_MS, MAX_CANDIDATES, REBELLION_MS, REBEL_FAIL_INFAMY, REBEL_FEE, REBEL_GAP_MS,
   REBEL_MIN, REGENTS, STAND_FEE, TERM_MS, VOTER_AGE_MS,
+  GRANT_DAY_MAX, GRANT_NOTE_MAX, PEACE_COST, RAIDER_BOUNTY, RIVAL, WAR_CHEST, WAR_GAP_MS, WAR_HERO_KILLS, WAR_MS, WAR_PLUNDER, WAR_REPARATIONS, WAR_TARGET,
+  type TreasuryView, type WarView,
   ageGroup, maskProfanity, officeTitle, policy, rankWord, setPolicies, stripContactInfo, stripLinks, tidyChat,
   type ClientMessage, type OfficeId, type PolicyId, type RealmView, type SuccessionView,
 } from "@talesreach/shared";
 import { getAccountStore, news } from "../services.js";
+import { treasury } from "../treasury.js";
 import { publicId, type Account } from "../db/store.js";
 import type { PlayerState } from "./WorldState.js";
 
@@ -55,6 +58,10 @@ interface RealmState {
   barred: Record<string, number>;
   /** When the regents last eased the laws. */
   regentAt: number;
+  // ---- task 4.3: war and grants
+  war: { startedAt: number; endsAt: number; score: number; kills: Record<string, number> } | null;
+  lastWarAt: number;
+  granted: { day: number; coins: number };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -62,7 +69,7 @@ const str = (v: unknown, max = 40) => (typeof v === "string" ? v.slice(0, max) :
 
 /** Read the saved realm, keeping only what makes sense. */
 export function parseRealm(json: string): RealmState {
-  const out: RealmState = { offices: {}, policies: {}, knights: [], decrees: [], proclaimAt: 0, termEndsAt: 0, election: null, rebellion: null, lastRebellionAt: 0, challenge: null, barred: {}, regentAt: 0 };
+  const out: RealmState = { offices: {}, policies: {}, knights: [], decrees: [], proclaimAt: 0, termEndsAt: 0, election: null, rebellion: null, lastRebellionAt: 0, challenge: null, barred: {}, regentAt: 0, war: null, lastWarAt: 0, granted: { day: 0, coins: 0 } };
   let raw: Record<string, unknown>;
   try {
     raw = json ? (JSON.parse(json) as Record<string, unknown>) : {};
@@ -110,6 +117,13 @@ export function parseRealm(json: string): RealmState {
     out.challenge = { challengerId: str(c.challengerId, 64), challengerName: str(c.challengerName), expiresAt: num(c.expiresAt), fighterId: str(c.fighterId, 64), fighterName: str(c.fighterName), duelUntil: num(c.duelUntil) };
   }
   out.barred = ids(raw.barred, (v) => (typeof v === "number" && Number.isFinite(v) ? v : null));
+  const w = raw.war as Record<string, unknown> | null;
+  if (w && typeof w === "object" && num(w.endsAt) > 0) {
+    out.war = { startedAt: num(w.startedAt), endsAt: num(w.endsAt), score: Math.max(0, Math.floor(num(w.score))), kills: ids(w.kills, (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null)) };
+  }
+  out.lastWarAt = num(raw.lastWarAt);
+  const g = raw.granted as Record<string, unknown> | null;
+  out.granted = { day: num(g?.day), coins: num(g?.coins) };
   return out;
 }
 
@@ -144,6 +158,7 @@ export class Realm {
     this.state = parseRealm(await getAccountStore().meta("realm"));
     this.loaded = true;
     this.applyPolicies();
+    await treasury().refresh().catch(() => undefined);
     // Anyone who arrived while the realm was loading.
     for (const sid of this.h.sessions()) this.join(sid);
   }
@@ -232,6 +247,7 @@ export class Realm {
     }
     if (this.regentsEase(now)) changed = true;
     if (await this.succession(now)) changed = true;
+    if (this.state.war && now >= this.state.war.endsAt) await this.endWar("lost");
     if (changed) {
       await this.save();
       this.sendAll();
@@ -262,6 +278,7 @@ export class Realm {
     if (why) return this.h.reject(client, why);
     const paid = await getAccountStore().spend(a.id, CLAIM_FEE, "crown_claim");
     if (paid !== "ok") return this.h.reject(client, "not enough coins");
+    void treasury().income(CLAIM_FEE, "crown:claim", a.id).catch(() => undefined);
     await this.h.sendWallet(client);
     await this.crownAccount(a.id, this.h.player(sid)?.name || a.name, "was crowned at the watch house");
   }
@@ -442,6 +459,7 @@ export class Realm {
     const why = this.standRefusal(sid);
     if (why) return this.h.reject(client, why);
     if ((await getAccountStore().spend(a.id, STAND_FEE, "election_stand")) !== "ok") return this.h.reject(client, "not enough coins");
+    void treasury().income(STAND_FEE, "crown:stand", a.id).catch(() => undefined);
     const name = this.h.player(sid)?.name || a.name;
     this.state.election!.candidates.push({ accountId: a.id, name });
     this.decree(`🗳️ ${name} stands for the crown.`);
@@ -490,6 +508,7 @@ export class Realm {
     const why = this.rebelRefusal(sid);
     if (why) return this.h.reject(client, why);
     if ((await getAccountStore().spend(a.id, REBEL_FEE, "rebellion")) !== "ok") return this.h.reject(client, "not enough coins");
+    void treasury().income(REBEL_FEE, "crown:rebel", a.id).catch(() => undefined);
     const name = this.h.player(sid)?.name || a.name;
     const now = this.now();
     this.state.rebellion = { leaderId: a.id, leaderName: name, endsAt: now + REBELLION_MS, pledges: { [a.id]: "rebel" } };
@@ -548,6 +567,7 @@ export class Realm {
     const why = this.challengeRefusal(sid);
     if (why) return this.h.reject(client, why);
     if ((await getAccountStore().spend(a.id, CHALLENGE_FEE, "trial_of_arms")) !== "ok") return this.h.reject(client, "not enough coins");
+    void treasury().income(CHALLENGE_FEE, "crown:challenge", a.id).catch(() => undefined);
     const name = this.h.player(sid)?.name || a.name;
     this.state.challenge = { challengerId: a.id, challengerName: name, expiresAt: this.now() + CHALLENGE_MS, fighterId: "", fighterName: "", duelUntil: 0 };
     const m = this.state.offices.monarch!;
@@ -661,6 +681,140 @@ export class Realm {
       canChallenge: this.challengeRefusal(sid),
       barredUntil: a ? (this.state.barred[a.id] ?? 0) : 0,
     };
+  }
+
+  // ------------------------------------------------------------------ task 4.3: treasury and war
+  /** Royal grant: the Monarch pays a player from the treasury (capped per day; never to themself). */
+  async grant(client: Client, msg: ClientMessage<"grant">) {
+    const sid = client.sessionId;
+    const me = this.monarch(client);
+    if (!me) return;
+    if (msg.pid === publicId(me.id)) return this.h.reject(client, "not yourself");
+    const peer = this.h.findPeer(sid, msg.pid);
+    const target = peer ? this.h.account(peer.sessionId) : undefined;
+    if (!peer || !target) return this.h.reject(client, "player not found");
+    if (target.id === me.id) return this.h.reject(client, "not yourself");
+    const day = Math.floor(this.now() / 86_400_000);
+    const used = this.state.granted.day === day ? this.state.granted.coins : 0;
+    if (used + msg.coins > GRANT_DAY_MAX) return this.h.reject(client, "grant limit");
+    const r = await treasury().pay(target.id, msg.coins, `grant:${publicId(me.id)}`);
+    if (r !== "ok") return this.h.reject(client, r === "poor" ? "treasury too poor" : "player not found");
+    this.state.granted = { day, coins: used + msg.coins };
+    const note = tidyChat(maskProfanity(stripContactInfo(stripLinks(msg.note)))).slice(0, GRANT_NOTE_MAX);
+    const m = this.state.offices.monarch!;
+    this.decree(`💰 ${officeTitle("monarch", m.style)} ${m.name} granted ${msg.coins} coins from the treasury to ${peer.name}${note ? ` — “${note}”` : ""}.`);
+    await this.save();
+    const pc = this.h.client(peer.sessionId);
+    if (pc) {
+      pc.send("realmBanner", { kind: "grant", text: `${m.name} grants you ${msg.coins} coins from the royal treasury${note ? `: “${note}”` : "."}` });
+      pc.send("sound", { name: "coins" });
+      await this.h.sendWallet(pc);
+    }
+    this.h.notifyNear(peer.sessionId, "royalGrant", { id: peer.sessionId });
+    this.sendAll();
+  }
+
+  atWar(): boolean {
+    return !!this.state.war && this.now() < this.state.war.endsAt;
+  }
+
+  async declareWar(client: Client) {
+    const me = this.monarch(client);
+    if (!me) return;
+    const now = this.now();
+    if (this.state.war) return this.h.reject(client, "at war");
+    if (now - this.state.lastWarAt < WAR_GAP_MS) return this.h.reject(client, "too soon");
+    if (!(await treasury().spend(WAR_CHEST, "war:chest", me.id))) return this.h.reject(client, "treasury too poor");
+    this.state.war = { startedAt: now, endsAt: now + WAR_MS, score: 0, kills: {} };
+    this.state.lastWarAt = now;
+    const m = this.state.offices.monarch!;
+    const line = `${RIVAL.banner} ${officeTitle("monarch", m.style)} ${m.name} has declared war on ${RIVAL.name}! Their raiders will strike the roads — down ${WAR_TARGET} of them within two days for victory.`;
+    this.decree(line);
+    await this.save();
+    this.h.broadcast("notice", { text: line });
+    this.h.broadcast("realmBanner", { kind: "war", text: `War with ${RIVAL.name}! Raiders strike the roads by the Crossroads and Millbrook. Down ${WAR_TARGET} for victory.` });
+    void news().post("crown", [], () => line);
+    this.sendAll();
+  }
+
+  async suePeace(client: Client) {
+    const me = this.monarch(client);
+    if (!me) return;
+    if (!this.state.war) return this.h.reject(client, "at peace");
+    await treasury().spend(Math.min(PEACE_COST, treasury().coins), "peace", me.id);
+    await this.endWar("peace");
+  }
+
+  /** Thornmarch raiders downed (by these players). */
+  async warKill(sids: string[]) {
+    const w = this.state.war;
+    if (!w || !this.atWar()) return;
+    w.score += 1;
+    for (const sid of sids) {
+      const a = this.h.account(sid);
+      if (!a) continue;
+      w.kills[a.id] = (w.kills[a.id] ?? 0) + 1;
+      this.h.repsApply?.(sid, { fame: 1 }, "fighting for the Vale");
+      if ((await treasury().pay(a.id, RAIDER_BOUNTY, "bounty:raider")) === "ok") {
+        const c = this.h.client(sid);
+        if (c) await this.h.sendWallet(c);
+      }
+    }
+    if (w.score >= WAR_TARGET) await this.endWar("won");
+    else {
+      if (w.score % 10 === 0) this.h.broadcast("notice", { text: `${RIVAL.banner} The Vale has downed ${w.score} of ${WAR_TARGET} raiders.` });
+      await this.save();
+    }
+  }
+
+  private async endWar(how: "won" | "lost" | "peace") {
+    const w = this.state.war;
+    if (!w) return;
+    this.state.war = null;
+    const m = this.state.offices.monarch;
+    let line: string;
+    if (how === "won") {
+      await treasury().add(WAR_PLUNDER, "plunder");
+      const heroes = Object.entries(w.kills).filter(([, k]) => k >= WAR_HERO_KILLS).map(([id]) => id);
+      for (const id of heroes) {
+        const sid = this.sidOf(id);
+        if (sid) this.h.repsApply?.(sid, { fame: 10 }, "a hero of the war");
+      }
+      line = `🏆 Victory! The Vale has beaten back ${RIVAL.name} (${w.score} raiders downed). ${WAR_PLUNDER} coins of plunder fill the treasury${heroes.length ? `, and ${heroes.length} hero${heroes.length === 1 ? "" : "es"} of the war are honoured` : ""}.`;
+    } else if (how === "lost") {
+      await treasury().spend(Math.min(WAR_REPARATIONS, treasury().coins), "reparations");
+      if (m) {
+        const sid = this.sidOf(m.accountId);
+        if (sid) this.h.repsApply?.(sid, { fame: -10 }, "a lost war");
+      }
+      line = `${RIVAL.banner} The war is lost: ${RIVAL.name}'s raiders were too many (${w.score} of ${WAR_TARGET} downed). The treasury pays reparations.`;
+    } else {
+      line = `🕊️ ${m ? m.name : "The crown"} sued for peace with ${RIVAL.name}. The raiders withdraw; the treasury pays the peace terms.`;
+    }
+    this.decree(line);
+    await this.save();
+    this.h.broadcast("notice", { text: line });
+    this.h.broadcast("realmBanner", { kind: how === "won" ? "victory" : "peace", text: line });
+    void news().post("crown", [], () => line);
+    this.sendAll();
+  }
+
+  private warView(sid: string): WarView {
+    const w = this.state.war;
+    const a = this.h.account(sid);
+    return {
+      foe: RIVAL.name, banner: RIVAL.banner,
+      endsAt: w?.endsAt ?? 0, score: w?.score ?? 0, target: WAR_TARGET,
+      myKills: w && a ? (w.kills[a.id] ?? 0) : 0,
+      nextAt: !w && this.now() - this.state.lastWarAt < WAR_GAP_MS ? this.state.lastWarAt + WAR_GAP_MS : 0,
+    };
+  }
+
+  private treasuryView(isMonarch: boolean): TreasuryView {
+    const t = treasury();
+    const day = Math.floor(this.now() / 86_400_000);
+    const used = this.state.granted.day === day ? this.state.granted.coins : 0;
+    return { coins: t.coins, log: t.log.map((l) => ({ at: l.at, delta: l.delta, reason: l.reason })), grantLeft: isMonarch ? Math.max(0, GRANT_DAY_MAX - used) : 0 };
   }
 
   // ------------------------------------------------------------------ the Monarch's powers
@@ -831,6 +985,8 @@ export class Realm {
       proclaimAt: isMonarch && now - this.state.proclaimAt < PROCLAIM_GAP_MS ? this.state.proclaimAt + PROCLAIM_GAP_MS : 0,
       succession: this.successionView(sid),
       regents: Object.fromEntries(OFFICES.filter((o) => !this.state.offices[o]).map((o) => [o, REGENTS[o].name])),
+      treasury: this.treasuryView(isMonarch),
+      war: this.warView(sid),
     };
     client.send("realm", view);
   }
