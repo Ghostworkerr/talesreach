@@ -332,9 +332,9 @@ function prop(p: Poly, { kind, x, z }: PlacedProp, opt: PropOptions) {
     case "driftwood": {
       // A sun-bleached branch with a stub, lying at an angle.
       const a = r(11) * Math.PI;
-      const dx = Math.cos(a) * 0.6;
-      const dz = Math.sin(a) * 0.6;
-      beam(p, [cx - dx, 0.07, cz - dz], [cx + dx, 0.09, cz + dz], 0.08, 0x9a8466);
+      const dx = Math.cos(a) * 0.8;
+      const dz = Math.sin(a) * 0.8;
+      beam(p, [cx - dx, 0.09, cz - dz], [cx + dx, 0.11, cz + dz], 0.1, 0x9a8466);
       beam(p, [cx + dx * 0.3, 0.06, cz + dz * 0.3], [cx + dx * 0.3 - dz * 0.5, 0.1, cz + dz * 0.3 + dx * 0.5], 0.03, 0xa89878);
       break;
     }
@@ -343,7 +343,7 @@ function prop(p: Poly, { kind, x, z }: PlacedProp, opt: PropOptions) {
       for (let i = 0; i < 4; i++) {
         const bx = cx + (r(12 + i) - 0.5) * 0.7;
         const bz = cz + (r(16 + i) - 0.5) * 0.7;
-        lump(p, bx, 0.03, bz, 0.1, 0.06, 0.09, cols[i % cols.length]!, s + i, 5);
+        lump(p, bx, 0.04, bz, 0.15, 0.08, 0.13, cols[i % cols.length]!, s + i, 5);
       }
       break;
     }
@@ -352,23 +352,19 @@ function prop(p: Poly, { kind, x, z }: PlacedProp, opt: PropOptions) {
       for (let i = 0; i < 5; i++) {
         const bx = cx + (i - 2) * 0.16 + (r(20 + i) - 0.5) * 0.1;
         const bz = cz + (r(25 + i) - 0.5) * 0.3;
-        lump(p, bx, 0.03, bz, 0.16, 0.05, 0.12, tint(0x3e5a2a, 0.85 + r(30 + i) * 0.3), s + i, 5);
+        lump(p, bx, 0.04, bz, 0.22, 0.06, 0.16, tint(0x3e5a2a, 0.85 + r(30 + i) * 0.3), s + i, 5);
       }
       break;
     }
     case "rowboat": {
-      // A small beached rowboat, upturned on its side a little, with a plank seat and an oar.
+      // A small beached rowboat: a long rounded hull, dark inside, a pale rim, a seat and an oar.
       const hull = 0x7a5232;
-      cone(p, cx, 0.02, cz, 0.22, 0.3, 0.42, hull, 8, 0, 0x5a3a22);
-      p.box(cx - 0.9, 0.02, cz - 0.26, cx + 0.9, 0.3, cz - 0.2, tint(hull, 1.1), "b");
-      p.box(cx - 0.9, 0.02, cz + 0.2, cx + 0.9, 0.3, cz + 0.26, tint(hull, 0.95), "b");
-      p.box(cx - 0.9, 0.02, cz - 0.2, cx - 0.7, 0.3, cz + 0.2, tint(hull, 0.9), "b");
-      p.box(cx + 0.7, 0.02, cz - 0.2, cx + 0.95, 0.34, cz + 0.2, tint(hull, 1.05), "b");
-      p.box(cx - 0.7, 0.04, cz - 0.2, cx + 0.7, 0.08, cz + 0.2, 0x4a3020, "b");
-      p.box(cx - 0.1, 0.22, cz - 0.2, cx + 0.12, 0.26, cz + 0.2, 0xa88050, "b");
-      p.box(cx - 0.9, 0.3, cz - 0.27, cx + 0.95, 0.33, cz - 0.19, 0xd8c8a0, "b"); // painted rim
-      p.box(cx - 0.9, 0.3, cz + 0.19, cx + 0.95, 0.33, cz + 0.27, 0xd8c8a0, "b");
-      beam(p, [cx - 0.5, 0.05, cz + 0.45], [cx + 0.6, 0.05, cz + 0.6], 0.025, 0xb89060);
+      lump(p, cx, 0.16, cz, 0.95, 0.2, 0.36, hull, s, 9);
+      lump(p, cx, 0.3, cz, 0.84, 0.04, 0.27, 0xd8c8a0, s + 1, 9); // rim
+      lump(p, cx, 0.32, cz, 0.76, 0.03, 0.22, 0x3e2818, s + 2, 9); // inside
+      p.box(cx - 0.08, 0.32, cz - 0.24, cx + 0.1, 0.36, cz + 0.24, 0xa88050, "b");
+      beam(p, [cx - 0.5, 0.04, cz + 0.5], [cx + 0.6, 0.04, cz + 0.62], 0.03, 0xb89060);
+      p.box(cx + 0.52, 0.01, cz + 0.55, cx + 0.78, 0.06, cz + 0.7, 0xb89060, "b");
       break;
     }
     case "flowers":

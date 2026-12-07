@@ -782,16 +782,29 @@ export class View3D {
     const w = this.renderer.domElement.clientWidth || 1280;
     for (const { f } of list) {
       const s = f.label.scale;
+      // Try above the head, then nudged sideways, then higher. Monsters' names are never hidden
+      // (a crowded villager's name may be).
+      const hostile = !!f.bar;
+      const tries: [number, number][] = [];
+      for (let step = 0; step < 4; step++) for (const side of [0, -1, 1]) tries.push([step, side]);
       let shown = false;
-      for (let step = 0; step < 3 && !shown; step++) {
+      for (let t = 0; t <= tries.length && !shown; t++) {
+        const last = t === tries.length;
+        if (last && !hostile) break;
+        const [step, side] = last ? [0, 0] : tries[t]!;
         const y = f.labelY + step * s.y * 0.9;
         // Measure the label where it really is: project its left and right edges (in world space,
-        // so any scaling of the figure is included).
-        f.label.position.y = y;
+        // so any scaling or turning of the figure is included).
+        f.label.position.set(0, y, 0);
         f.label.updateWorldMatrix(true, false);
         f.label.getWorldPosition(centre);
         f.label.getWorldScale(size);
-        right.setFromMatrixColumn(this.camera.matrixWorld, 0).multiplyScalar(size.x / 2);
+        right.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+        if (side) {
+          centre.addScaledVector(right, side * size.x * 0.55);
+          if (f.label.parent) f.label.position.copy(f.label.parent.worldToLocal(centre.clone()));
+        }
+        right.multiplyScalar(size.x / 2);
         v.copy(centre).sub(right).project(this.camera);
         const lx = (v.x * 0.5 + 0.5) * w;
         v.copy(centre).add(right).project(this.camera);
@@ -802,13 +815,16 @@ export class View3D {
         const hw = (rx - lx) / 2 + 6;
         const hh = ((rx - lx) * (size.y / size.x)) / 2 - 2;
         const r: [number, number, number, number] = [cx - hw, cy - hh, cx + hw, cy + hh];
-        if (placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1])) continue;
+        if (!last && placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1])) continue;
         placed.push(r);
-        f.label.position.y = y;
-        if (f.bar) {
-          const by = y + s.y / 2 + 0.06;
-          f.bar.bg.position.y = by;
-          f.bar.fill.position.y = by;
+        if (f.bar && f.label.parent) {
+          // The bar sits just above the name, laid out along the screen (whichever way the figure faces).
+          const parent = f.label.parent;
+          const at = centre.clone();
+          at.y += size.y / 2 + 0.06;
+          f.bar.bg.position.copy(parent.worldToLocal(at.clone()));
+          right.normalize();
+          f.bar.fill.position.copy(parent.worldToLocal(at.addScaledVector(right, -0.43)));
           placed.push([cx - hw, cy - hh - 12, cx + hw, cy - hh]);
         }
         shown = true;

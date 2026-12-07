@@ -3,6 +3,22 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — v6 snow, edges, beach, warm night — overall 6.8/10
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 7 | No overlapping labels anywhere; giant clear of Yara. But crowded labels now hide: Goblin Shaman, Lark and a Straw Dummy unnamed. |
+| Character variety | 7 | Bandit now green-hooded with a sack, distinct from the Cultist; sword hard to read from above. Sly Wren cube; three white guards. |
+| Architecture | 7 | Unchanged: identical inn windows, plank-like thatch, bare inn interior. |
+| Nature & props | 7 | Saltcove has driftwood, shells, seaweed, rocks; calmer sea. Props too small; no rowboat in frame; cross-shaped pond; sparse crops. |
+| Lighting & mood | 7 | Candle-lit tomb throws a warm pool; lantern reads warm. Ruins still mostly blue on blue. |
+| Consistency | 6 | Snow grid gone; paths and plazas now soft and wavy. Still stair-stepped: shoreline (green flecks), greyspire snow borders, pond; dithered pillar fade. |
+| Faithfulness | 7 | Layouts kept; gallery clean; smuggler still reads as lying down. |
+| Polish | 6 | Saltcove better but still a flat sand sheet with confetti props; Millbrook square bare; greyspire blank white. |
+
+**Top 5 next:** smooth shoreline/snow/pond stair-steps; bigger beach props, rowboat, wet-sand band; never hide hostile names; fuller square and farms; more warm sources in the ruins.
+
+**Regressions:** hiding labels left hostiles unnamed.
+
 ## 2026-12-07 — v5 water, labels, night warmth — overall 6.8/10
 | Line | Score | Evidence |
 |---|:-:|---|

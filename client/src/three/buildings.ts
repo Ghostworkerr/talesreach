@@ -322,7 +322,7 @@ function house(p: Poly, b: Building, g: Poly, lamps: { x: number; z: number }[])
   const over = 0.28;
   const span = b.ridgeX ? d : w;
   const rise = Math.min(2.2, span * 0.42 + 0.3);
-  const rows = Math.max(4, Math.round(span * 1.6));
+  const rows = Math.max(4, Math.round(span * (thatch ? 1.15 : 1.6)));
   // Coordinates along the ridge (a) and across it (c, 0 at the eaves of one side).
   const A0 = (b.ridgeX ? wx0 : wz0) - over;
   const A1 = (b.ridgeX ? wx1 : wz1) + over;
@@ -343,12 +343,12 @@ function house(p: Poly, b: Building, g: Poly, lamps: { x: number; z: number }[])
       const t1 = (i + 1) / rows;
       const c0 = side === 0 ? C0 + (mid - C0) * t0 : C1 - (C1 - mid) * t0;
       const c1 = side === 0 ? C0 + (mid - C0) * t1 : C1 - (C1 - mid) * t1;
-      const lip = thatch ? 0.09 : 0.05;
+      const lip = thatch ? 0.1 : 0.05;
       const shade = tint(roof, (i % 2 ? 0.92 : 1.02) * (0.96 + hash3(seed, i, side) * 0.08));
       const y0r = yAt(c0) + lip;
       const y1r = yAt(c1);
       // Individual tiles along the course, staggered row to row, each its own shade.
-      const tileLen = thatch ? 0.12 : 0.34;
+      const tileLen = thatch ? 0.09 : 0.34;
       const n = Math.max(1, Math.round((A1 - A0) / tileLen));
       const step = (A1 - A0) / n;
       const off = i % 2 ? step / 2 : 0;
@@ -356,12 +356,24 @@ function house(p: Poly, b: Building, g: Poly, lamps: { x: number; z: number }[])
         const a0 = Math.max(A0, A0 + j * step + off);
         const a1 = Math.min(A1, A0 + (j + 1) * step + off);
         if (a1 - a0 < 0.01) continue;
+        if (thatch) {
+          // Straw: thick bundles with ragged, uneven ends, each straw its own shade of gold and grey.
+          const h = hash3(seed + j, i, side, 11);
+          const tc = mix(tint(shade, 0.78 + h * 0.4), 0x8a7a5a, hash3(seed + j, i, side, 13) < 0.08 ? 0.35 : 0);
+          const hang = hash3(seed + j, i, side, 12) * (i === 0 ? 0.14 : 0.07);
+          const cDown = side === 0 ? c0 - hang : c0 + hang;
+          const yTop = y0r + hash3(seed + j, i, side, 14) * 0.05;
+          const yLow = yAt(c0) - hang * slope - 0.02;
+          p.quadOut(P(a1, cDown, yTop), P(a0, cDown, yTop), P(a0, c1, y1r), P(a1, c1, y1r), tc, UP, 0.8);
+          p.quadOut(P(a1, cDown, yLow), P(a0, cDown, yLow), P(a0, cDown, yTop), P(a1, cDown, yTop), tint(tc, 0.6), D(0, side === 0 ? -1 : 1));
+          continue;
+        }
         const tc = tint(shade, 0.9 + hash3(seed + j, i, side, 11) * 0.2);
         p.quadOut(P(a1, c0, y0r), P(a0, c0, y0r), P(a0, c1, y1r), P(a1, c1, y1r), tc, UP, 0.8);
       }
       // The course's lower edge (gives the tiles their stepped look).
       const yb = yAt(c0);
-      p.quadOut(P(A1, c0, yb - 0.02), P(A0, c0, yb - 0.02), P(A0, c0, y0r), P(A1, c0, y0r), tint(roof, 0.62), D(0, side === 0 ? -1 : 1));
+      if (!thatch) p.quadOut(P(A1, c0, yb - 0.02), P(A0, c0, yb - 0.02), P(A0, c0, y0r), P(A1, c0, y0r), tint(roof, 0.62), D(0, side === 0 ? -1 : 1));
     }
     // Underside of the overhang (so it's not see-through from low angles).
     const cE = side === 0 ? C0 : C1;
@@ -380,7 +392,14 @@ function house(p: Poly, b: Building, g: Poly, lamps: { x: number; z: number }[])
     }
   // Ridge cap.
   const ridgeY = yAt(mid);
-  if (b.ridgeX) p.box(A0 - 0.02, ridgeY - 0.02, mid - 0.09, A1 + 0.02, ridgeY + 0.1, mid + 0.09, tint(roof, 0.7), "b", 1);
+  if (thatch) {
+    // A thick rounded straw ridge roll, tied down with darker hazel bands.
+    const roll = (a0: number, a1: number, r0: number, y0: number, y1: number, c: number) =>
+      b.ridgeX ? p.box(a0, y0, mid - r0, a1, y1, mid + r0, c, "b", 1) : p.box(mid - r0, y0, a0, mid + r0, y1, a1, c, "b", 1);
+    roll(A0 - 0.04, A1 + 0.04, 0.2, ridgeY - 0.04, ridgeY + 0.1, tint(roof, 0.86));
+    roll(A0 - 0.04, A1 + 0.04, 0.13, ridgeY + 0.1, ridgeY + 0.17, tint(roof, 0.96));
+    for (let a = A0 + 0.3; a < A1 - 0.1; a += 0.55) roll(a, a + 0.06, 0.21, ridgeY - 0.03, ridgeY + 0.18, 0x5a4a30);
+  } else if (b.ridgeX) p.box(A0 - 0.02, ridgeY - 0.02, mid - 0.09, A1 + 0.02, ridgeY + 0.1, mid + 0.09, tint(roof, 0.7), "b", 1);
   else p.box(mid - 0.09, ridgeY - 0.02, A0 - 0.02, mid + 0.09, ridgeY + 0.1, A1 + 0.02, tint(roof, 0.7), "b", 1);
   // Gable ends: plaster triangles with timber edging, a little round window on big ones.
   for (const end of [0, 1] as const) {

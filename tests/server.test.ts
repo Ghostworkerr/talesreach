@@ -238,6 +238,8 @@ describe("abuse cases", () => {
 
   it("slow connections: steps that arrive in clumps are all walked, none dropped (no rubber-banding)", async () => {
     const room = await join();
+    // Wait for the first world state (slower when the whole test suite is running at once).
+    for (let tries = 0; tries < 50 && !(room.state as S).players?.get(room.sessionId); tries++) await wait(100);
     await wait(100);
     const start = { ...playerIn(room, room.sessionId)! };
     // An honest client sends one step per tick, but a laggy phone network delivers them 8 at a time.
