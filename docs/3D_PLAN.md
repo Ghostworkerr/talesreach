@@ -42,4 +42,10 @@ back is always one switch away.
      ✨ Auto-detect (checks WebGL 2 and the graphics chip: software or old chips get 2D/Low/30 fps,
      mid phones 3D/Medium without shadows, strong devices 3D/High with shadows).
    - Everything applies at once, no reload (the frame-rate cap too, in both views).
-5. **3D by default on capable devices** once it does everything 2D does and is fast enough.
+5. **3D by default on capable devices** once it does everything 2D does and is fast enough. — ✅ done
+   - At start-up the game checks the device (WebGL 2, graphics chip, memory): capable devices
+     start in 3D, weak ones in 2D (the low-end mode). A first visit also gets matching quality,
+     shadows and frame rate. If a player picks 2D or 3D themselves, that choice always wins.
+   - Safety nets: if 3D can't start (no WebGL, out of memory) or runs under ~22 frames a second,
+     the game drops back to 2D by itself and says so; the world, friends and save are the same.
+   - Rolling back for everyone: change `startupGraphics` in `client/src/prefs.ts` to never pick 3D.

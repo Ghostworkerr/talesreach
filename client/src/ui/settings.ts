@@ -1,6 +1,7 @@
 import { audio, type AudioSettings } from "../audio";
 import { account, ApiError } from "../account";
 import { FPS_CAPS, autoGraphics, prefs, type Prefs, type Quality } from "../prefs";
+import { detectGpu } from "../gpu";
 import { LANGS, LANG_NAMES, REGION_NAMES } from "@talesreach/shared";
 import { t } from "../i18n";
 import { currentRegion, serverRegions } from "../net";
@@ -205,7 +206,7 @@ function graphicsSection(): HTMLElement {
     b.textContent = label;
     b.setAttribute("role", "radio");
     b.addEventListener("click", () => {
-      prefs.set({ view: v });
+      prefs.set({ view: v, viewChosen: true });
       audio.play("select", { volume: 0.6 });
       b.animate([{ transform: "scale(0.9)" }, { transform: "scale(1)" }], { duration: 140 });
     });
@@ -263,7 +264,7 @@ function graphicsSection(): HTMLElement {
   autoNote.hidden = true;
   auto.addEventListener("click", () => {
     const pick = autoGraphics(detectGpu());
-    prefs.set(pick);
+    prefs.set({ ...pick, viewChosen: true });
     audio.play("select", { volume: 0.6 });
     autoNote.hidden = false;
     autoNote.textContent = t("set.autoDone", { view: pick.view === "3d" ? t("set.view3d") : t("set.view2d"), quality: t(`set.${pick.quality}`) });
@@ -340,24 +341,3 @@ function accountSection(): HTMLElement {
   return box;
 }
 
-/** What this device's graphics can do (for Auto-detect): WebGL 2 and the graphics chip's name. */
-function detectGpu() {
-  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
-  let webgl2 = false;
-  let renderer: string | undefined;
-  try {
-    const gl = document.createElement("canvas").getContext("webgl2");
-    webgl2 = !!gl;
-    if (gl) {
-      const info = gl.getExtension("WEBGL_debug_renderer_info");
-      renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-      gl.getExtension("WEBGL_lose_context")?.loseContext();
-    }
-  } catch {
-    /* no WebGL */
-  }
-  return {
-    webgl2, renderer, deviceMemory: nav.deviceMemory, cores: nav.hardwareConcurrency, saveData: nav.connection?.saveData,
-    mobile: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent),
-  };
-}

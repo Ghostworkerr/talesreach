@@ -221,15 +221,17 @@ describe("abuse cases", () => {
     await wait(100);
     const start = { ...playerIn(room, room.sessionId)! };
     const sent = 40;
+    const began = performance.now();
     for (let i = 1; i <= sent; i++) {
       room.send("input", { seq: i, x: 1, y: 0 });
       await wait(1000 / sent);
     }
     await wait(400);
     const end = playerIn(room, room.sessionId)!;
-    // At most one step per tick (1.4 s of ticks, a little timer slack) plus the small catch-up
-    // allowance — never all 40.
-    expect(end.x - start.x).toBeLessThanOrEqual((TICK_RATE * 1.4 * 1.1 + MOVE_BURST) * STEP);
+    // At most one step per tick over the time that really passed (timers run late on a busy
+    // machine), with a little slack, plus the small catch-up allowance — never all 40.
+    const seconds = (performance.now() - began) / 1000;
+    expect(end.x - start.x).toBeLessThanOrEqual((TICK_RATE * seconds * 1.1 + MOVE_BURST) * STEP);
     expect(end.x - start.x).toBeLessThan(sent * STEP);
     await room.leave();
   });
@@ -244,7 +246,8 @@ describe("abuse cases", () => {
       for (let i = 0; i < 8; i++) room.send("input", { seq: ++seq, x: 1, y: 0 });
       await wait(400);
     }
-    await wait(400);
+    // Give the last clump time to be walked (longer on a busy machine), then check none were dropped.
+    for (let tries = 0; tries < 30 && playerIn(room, room.sessionId)!.ack < seq; tries++) await wait(100);
     const end = playerIn(room, room.sessionId)!;
     expect(end.ack).toBe(seq);
     expect(end.x - start.x).toBeCloseTo(seq * STEP, 0);

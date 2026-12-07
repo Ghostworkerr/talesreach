@@ -23,6 +23,8 @@ export interface Prefs {
   effects: "full" | "reduced";
   /** Frames per second cap: 0 = as fast as the screen allows. */
   fpsCap: 0 | 30 | 60;
+  /** 3D upgrade step 5: the player picked 2D or 3D themselves (then we never switch it for them). */
+  viewChosen: boolean;
 }
 
 export const FPS_CAPS: readonly (0 | 30 | 60)[] = [0, 60, 30];
@@ -48,7 +50,7 @@ export function defaultPrefs(hints: DeviceHints): Prefs {
   const weak = (hints.deviceMemory !== undefined && hints.deviceMemory <= 2) || (hints.cores !== undefined && hints.cores <= 2);
   const mid = (hints.deviceMemory !== undefined && hints.deviceMemory <= 4) || (hints.cores !== undefined && hints.cores <= 4);
   const quality: Quality = weak ? "low" : mid ? "medium" : "high";
-  return { quality, lowData: hints.saveData === true, lang: "auto", region: "auto", view: "2d", shadows: quality !== "low", effects: "full", fpsCap: weak ? 30 : 0 };
+  return { quality, lowData: hints.saveData === true, lang: "auto", region: "auto", view: "2d", shadows: quality !== "low", effects: "full", fpsCap: weak ? 30 : 0, viewChosen: false };
 }
 
 /** What the graphics check found (WebGL, the GPU's name, the device). */
@@ -99,6 +101,7 @@ export function parsePrefs(raw: string | null, fallback: Prefs): Prefs {
       shadows: typeof v.shadows === "boolean" ? v.shadows : fallback.shadows,
       effects: v.effects === "full" || v.effects === "reduced" ? v.effects : fallback.effects,
       fpsCap: v.fpsCap === 0 || v.fpsCap === 30 || v.fpsCap === 60 ? v.fpsCap : fallback.fpsCap,
+      viewChosen: typeof v.viewChosen === "boolean" ? v.viewChosen : fallback.viewChosen,
     };
   } catch {
     return { ...fallback };
@@ -111,8 +114,27 @@ function deviceHints(): DeviceHints {
   return { saveData: nav.connection?.saveData, deviceMemory: nav.deviceMemory, cores: nav.hardwareConcurrency };
 }
 
+/**
+ * 3D upgrade step 5: what to change at start-up. 3D is the default where the device can carry it,
+ * 2D stays the low-end mode; a player's own choice always wins. A first visit also gets the
+ * detected quality, shadows and frame rate.
+ */
+export function startupGraphics(p: Prefs, fresh: boolean, h: GpuHints): Partial<Prefs> {
+  const pick = autoGraphics(h);
+  const change: Partial<Prefs> = fresh ? { quality: pick.quality, shadows: pick.shadows, fpsCap: pick.fpsCap } : {};
+  if (!p.viewChosen && p.view !== pick.view) change.view = pick.view;
+  return change;
+}
+
+/** 3D is too slow here (frames per second over the last few seconds): drop back to 2D? */
+export function tooSlowFor3d(fps: number, p: Prefs): boolean {
+  return !p.viewChosen && p.view === "3d" && fps > 0 && fps < 22;
+}
+
 class PrefsStore {
   private value: Prefs;
+  /** Nothing was saved on this device yet (a first visit). */
+  readonly fresh: boolean;
   private listeners: ((p: Prefs) => void)[] = [];
 
   constructor() {
@@ -123,6 +145,7 @@ class PrefsStore {
       /* private mode */
     }
     this.value = parsePrefs(raw, defaultPrefs(deviceHints()));
+    this.fresh = raw === null;
   }
 
   get(): Prefs {

@@ -8,12 +8,20 @@ import { WorldScene } from "./scenes/WorldScene";
 import { ASSET_BASE, initPortal, isPortal } from "./portal";
 import { initLang } from "./i18n";
 import { chooseRegion } from "./net";
-import { prefs } from "./prefs";
+import { prefs, startupGraphics } from "./prefs";
+import { detectGpu } from "./gpu";
 
 // Task 5.3: the player's language and the nearest world server, before the first screen.
 // (The portal SDK loads alongside and never holds the game up.)
 void initPortal();
 await Promise.all([initLang(), chooseRegion()]);
+// 3D upgrade step 5: 3D by default where the device can carry it (the player's own choice wins).
+try {
+  const change = startupGraphics(prefs.get(), prefs.fresh, detectGpu());
+  if (Object.keys(change).length) prefs.set(change);
+} catch {
+  /* keep what we have */
+}
 
 const size = canvasSize();
 const game = new Phaser.Game({

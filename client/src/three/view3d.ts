@@ -172,6 +172,8 @@ export class View3D {
   private reduced: boolean;
   private fpsCap: number;
   private lastDraw = 0;
+  /** Frames drawn per second, measured over the last few seconds (0 until known). */
+  private measured = { fps: 0, frames: 0, since: 0, shownFor: 0 };
 
   constructor(
     private readonly container: HTMLElement,
@@ -272,6 +274,7 @@ export class View3D {
       requestAnimationFrame(this.frame);
     }
     if (!on) this.running = false;
+    this.measured = { fps: 0, frames: 0, since: 0, shownFor: 0 };
   }
 
   get visible(): boolean {
@@ -851,6 +854,18 @@ export class View3D {
     if (this.fpsCap > 0 && t - this.lastDraw < 1000 / this.fpsCap - 2) return;
     this.lastDraw = t;
     const dt = Math.min(0.1, (t - this.lastT) / 1000);
+    // Measure the real frame rate in 5-second windows (after a warm-up while chunks build).
+    const m = this.measured;
+    m.shownFor += dt;
+    if (m.shownFor > 6) {
+      if (!m.since) m.since = t;
+      m.frames++;
+      if (t - m.since >= 5000) {
+        m.fps = (m.frames * 1000) / (t - m.since);
+        m.frames = 0;
+        m.since = t;
+      }
+    }
     this.lastT = t;
     this.clock += dt;
     const snap = this.snapshot();
@@ -917,6 +932,11 @@ export class View3D {
     this.updateWeather(snap.light.weather, dt, this.camTarget);
     this.renderer.render(this.scene, this.camera);
   };
+
+  /** Frames per second over the last few seconds (0 until measured). Lower when the cap is on, by choice. */
+  fps(): number {
+    return this.fpsCap > 0 && this.measured.fps >= this.fpsCap * 0.8 ? 60 : this.measured.fps;
+  }
 
   /** For checks in the browser: how much is built right now. */
   stats(): { chunks: number; figures: number; lights: number } {

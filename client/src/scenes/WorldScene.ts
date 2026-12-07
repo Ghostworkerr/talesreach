@@ -89,7 +89,7 @@ import { CalendarPanel } from "../ui/calendarPanel";
 import { t } from "../i18n";
 import { EmotePanel } from "../ui/emotePanel";
 import { InputStepper } from "../core/inputStepper";
-import { prefs } from "../prefs";
+import { prefs, tooSlowFor3d } from "../prefs";
 import type { Snapshot, SnapEntity, View3D } from "../three/view3d";
 import { VoiceChat } from "../ui/voiceChat";
 import { gameplayStart } from "../portal";
@@ -1961,8 +1961,18 @@ export class WorldScene extends Phaser.Scene {
           (this.view3d as View3D & { beta?: string[] }).beta = BETA_MAPS;
           prefs.onChange((p) => this.view3d?.setPrefs(p));
         })
-        .catch(() => undefined)
+        .catch(() => {
+          // No 3D here after all (no WebGL, out of memory…): back to 2D, which always works.
+          prefs.set({ view: "2d" });
+          this.say3d(t("set.view3dFailed"));
+        })
         .finally(() => (this.view3dLoading = false));
+      return;
+    }
+    // Too slow on this device (and the player didn't insist on 3D): 2D instead.
+    if (this.view3d.visible && tooSlowFor3d(this.view3d.fps(), prefs.get())) {
+      prefs.set({ view: "2d" });
+      this.say3d(t("set.view3dSlow"));
       return;
     }
     const beta = (this.view3d as View3D & { beta?: string[] }).beta ?? [];
@@ -1974,6 +1984,12 @@ export class WorldScene extends Phaser.Scene {
       this.game.canvas.style.opacity = on ? "0" : "";
       if (!on && map) this.combatUi3dNote(map);
     }
+  }
+
+  private say3d(text: string) {
+    const el = document.getElementById("status");
+    el?.replaceChildren(text);
+    window.setTimeout(() => el?.textContent === text && el.replaceChildren(), 6000);
   }
 
   private noted3d = "";
