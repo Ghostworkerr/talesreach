@@ -118,6 +118,28 @@ interface MobAvatar {
   barAlpha: number;
   stars: number;
   state: MobView;
+  /** The telegraph as last drawn (for the 3D view), in world pixels. */
+  tele3d?: Telegraph3d | null;
+}
+
+/** A warning shape on the ground, for the 3D view. */
+export interface Telegraph3d {
+  kind: string;
+  x: number;
+  y: number;
+  angle: number;
+  half: number;
+  reach: number;
+  width: number;
+  t: number;
+}
+/** A floating number or word, for the 3D view (world pixels). */
+export interface FloatFx3d {
+  text: string;
+  colour: string;
+  x: number;
+  y: number;
+  big: boolean;
 }
 
 interface PlayerFx {
@@ -344,11 +366,32 @@ export class CombatView {
     this.host.room.send("respawn", {});
   }
 
-  /** The monster under a tapped point, if any. */
-  /** Where each monster is drawn right now (for the 3D view). */
-  mobSnapshot(): { id: string; kind: string; name: string; x: number; y: number }[] {
-    return [...this.mobs.values()].filter((m) => !m.leaving).map((m) => ({ id: m.id, kind: m.kind, name: m.label.text, x: m.root.x, y: m.root.y }));
+  /** Floating numbers and words waiting for the 3D view (kept short; the 3D view takes them each frame). */
+  private readonly fx3d: FloatFx3d[] = [];
+  private push3d(f: FloatFx3d) {
+    this.fx3d.push(f);
+    if (this.fx3d.length > 30) this.fx3d.shift();
   }
+
+  /** Where each monster is drawn right now, its health and what it's doing (for the 3D view). */
+  mobSnapshot(): { id: string; kind: string; name: string; x: number; y: number; hp: number; bar: number; action: string; height: number }[] {
+    return [...this.mobs.values()]
+      .filter((m) => !m.leaving)
+      .map((m) => ({ id: m.id, kind: m.kind, name: m.label.text, x: m.root.x, y: m.root.y, hp: Math.max(0, Math.min(1, m.hp / Math.max(1, m.maxHp))), bar: m.barAlpha, action: m.action, height: m.monster?.height ?? 16 }));
+  }
+
+  /** Everything else the 3D view draws from combat: warnings, flying shots, numbers, what each player is doing. */
+  snapshot3d(): { telegraphs: Telegraph3d[]; shots: { x: number; y: number; look: string }[]; fx: FloatFx3d[]; actions: Map<string, string> } {
+    const telegraphs: Telegraph3d[] = [];
+    for (const m of this.mobs.values()) if (m.tele3d && !m.leaving) telegraphs.push(m.tele3d);
+    const shots = [...this.shots.values()].map((s) => ({ x: s.obj.x, y: s.obj.y, look: s.look }));
+    const fx = this.fx3d.splice(0);
+    const actions = new Map<string, string>();
+    for (const [id, f] of this.fx) actions.set(id, f.action);
+    return { telegraphs, shots, fx, actions };
+  }
+
+  /** The monster under a tapped point, if any. */
 
   mobAt(p: Vec2): string | null {
     for (const m of this.mobs.values()) {
@@ -1065,6 +1108,7 @@ export class CombatView {
   }
 
   private floatTextAt(x: number, y: number, text: string, colour: string, size = 10) {
+    this.push3d({ text, colour, x, y: y + 8, big: size >= 12 });
     const t = this.scene.add
       .text(snap(x), snap(y), text, { fontFamily: "system-ui, sans-serif", fontSize: `${size}px`, fontStyle: "bold", color: colour, stroke: "#000000", strokeThickness: 3 })
       .setOrigin(0.5)
@@ -1110,6 +1154,7 @@ export class CombatView {
   private drawTelegraph(a: MobAvatar, now: number) {
     const g = a.tele;
     g.clear();
+    a.tele3d = null;
     const s = a.state;
     if (!s.telegraph || s.teleAt <= now - 50) return;
     const span = Math.max(1, s.teleAt - s.teleStart);
@@ -1120,6 +1165,7 @@ export class CombatView {
     const half = ((s.telegraph === "cone" ? s.teleArc : 360) / 2) * (Math.PI / 180);
     const x = a.monster ? a.root.x : s.x;
     const y = a.monster ? a.root.y : s.y;
+    a.tele3d = { kind: s.telegraph, x, y, angle, half, reach: s.teleReach, width: s.telegraph === "bolt" ? 6 : Math.max(8, s.teleArc), t };
     if (s.telegraph === "heal") {
       // A heal winding up: a green ring around the caster (hit it to interrupt).
       g.lineStyle(1, 0x8fe38a, 0.6 + 0.3 * pulse);
@@ -1290,6 +1336,7 @@ export class CombatView {
   }
 
   private damageNumber(x: number, y: number, amount: number, colour: string, big: boolean) {
+    this.push3d({ text: String(amount), colour, x, y: y + 20, big });
     const t = this.scene.add
       .text(snap(x + (Math.random() - 0.5) * 8), snap(y), String(amount), {
         fontFamily: "Georgia, serif",
@@ -1310,6 +1357,7 @@ export class CombatView {
   private floatText(id: string, text: string, colour: string, size = 10) {
     const pos = this.positionOf(id, this.mobs.has(id));
     if (!pos) return;
+    this.push3d({ text, colour, x: pos.x, y: pos.y, big: size >= 12 });
     const t = this.scene.add
       .text(snap(pos.x), snap(pos.y - 26), text, { fontFamily: "system-ui, sans-serif", fontSize: `${size}px`, fontStyle: "bold", color: colour, stroke: "#000000", strokeThickness: 3 })
       .setOrigin(0.5)

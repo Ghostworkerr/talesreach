@@ -4,6 +4,8 @@ import { CHUNK_TILES, parseTiledMap, type GameMap } from "@talesreach/shared";
 import { SHEETS } from "./art";
 import { prefs, preloadTiles } from "./prefs";
 import type { LightSource } from "./lighting";
+// Map tiles that give light at night (shared with the 3D view).
+import { LIGHT_TILES } from "./three/voxels";
 
 /** Draw order of the map layers (characters go between Furniture and Above). */
 export interface LayerDepths {
@@ -14,13 +16,6 @@ export interface LayerDepths {
   above: number;
 }
 
-/** Map tiles that give light at night (Kenney RPG sheet ids + 1 = gid): radius, strength, flicker. */
-const LIGHT_TILES: Record<number, { radius: number; strength: number; flicker: number }> = {
-  417: { radius: 56, strength: 1, flicker: 0.07 }, // wall torch
-  419: { radius: 26, strength: 0.85, flicker: 0.12 }, // candle
-  14: { radius: 78, strength: 1, flicker: 0.09 }, // hearth fire
-  476: { radius: 44, strength: 0.9, flicker: 0.05 }, // candelabra
-};
 
 interface Chunk {
   x: number;

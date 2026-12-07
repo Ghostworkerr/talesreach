@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Predictor, KIND_HEIGHT, NO_COLOUR, TERRAIN_KINDS, WORLD_MAPS, floorHeight, isBlockedTile, kindAt, parseTerrain, parseTiledMap, rgb24, walkableKind } from "@talesreach/shared";
 import { InputStepper, STEP_MS } from "../client/src/core/inputStepper.js";
@@ -112,5 +112,42 @@ describe("the 3D beta view (3D upgrade step 2)", () => {
     expect(inn.props).toBeGreaterThan(10);
     // Small enough for a phone: well under ten thousand blocks.
     expect(inn.floors + inn.walls + inn.props).toBeLessThan(10_000);
+  });
+});
+
+describe("every region in 3D (3D upgrade step 3)", () => {
+  it("each map's chunks turn into voxels from its own tiles, small enough for a phone", async () => {
+    const { BETA_MAPS, buildChunk, quads, tileRect } = await import("../client/src/three/voxels.js");
+    // Atlas spots: the rpg sheet on top, the indoor sheet below it.
+    expect(tileRect(0, 526)).toBeNull();
+    expect(tileRect(1, 526)).toEqual({ x: 0, y: 0 });
+    expect(tileRect(58, 526)).toEqual({ x: 0, y: 17 });
+    expect(tileRect(1768, 526)).toEqual({ x: 0, y: 526 });
+    const uv = () => [0, 0, 1, 1] as const;
+    const totals: Record<string, { solid: number; cutout: number; overhead: number; water: number; lava: number; lights: number; worst: number }> = {};
+    for (const name of BETA_MAPS) {
+      const t = parseTerrain(read(`${name}/terrain.json`));
+      const sum = { solid: 0, cutout: 0, overhead: 0, water: 0, lava: 0, lights: 0, worst: 0 };
+      const files = readdirSync(new URL(`../assets/maps/${name}/`, import.meta.url)).filter((f) => /^\d+_\d+\.json$/.test(f));
+      expect(files.length, name).toBeGreaterThan(0);
+      for (const f of files) {
+        const m = buildChunk(read(`${name}/${f}`) as Parameters<typeof buildChunk>[0], t, uv, name);
+        const n = { solid: quads(m.solid), cutout: quads(m.cutout), overhead: quads(m.overhead), water: quads(m.water), lava: quads(m.lava) };
+        for (const k of Object.keys(n) as (keyof typeof n)[]) sum[k] += n[k];
+        sum.lights += m.lights.length;
+        sum.worst = Math.max(sum.worst, n.solid + n.cutout + n.overhead + n.water + n.lava);
+        // Every quad has 4 corners, 4 uvs and 4 colours.
+        expect(m.solid.pos.length / 3).toBe(m.solid.uv.length / 2);
+        expect(m.cutout.col.length / 3).toBe(m.cutout.pos.length / 3);
+      }
+      totals[name] = sum;
+      // A 32×32 chunk stays a few thousand quads at most.
+      expect(sum.worst, name).toBeLessThan(15_000);
+    }
+    expect(totals.inn!.solid).toBeGreaterThan(1000);
+    expect(totals.inn!.lights).toBeGreaterThan(0);
+    expect(totals.crossroads!.cutout).toBeGreaterThan(1000);
+    expect(totals.saltcove!.water).toBeGreaterThan(500);
+    expect(totals.ruins!.lava).toBeGreaterThan(20);
   });
 });

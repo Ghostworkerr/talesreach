@@ -1,16 +1,15 @@
 import * as THREE from "three";
-import { NO_COLOUR, kindAt, parseTerrain, rgb24, type Terrain } from "@talesreach/shared";
+import { CHUNK_TILES, INDOOR_MAPS, NO_COLOUR, parseTerrain, rgb24, type Terrain } from "@talesreach/shared";
 import { ASSET_BASE } from "../portal";
 import type { Quality } from "../prefs";
+import { BETA_MAPS, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
 
 /**
- * 3D upgrade, step 2: the 3D beta view. It draws the same live world the 2D view does — same
- * server, same positions, same map — in chunky voxels built from each map's terrain layer.
- * The 2D scene keeps running underneath (input, panels, everything else); this only draws.
+ * The 3D view (3D upgrade, steps 2–3). It draws the same live world the 2D view does — same
+ * server, same positions, same maps — in voxels made from the game's own CC0 tiles (see voxels.ts).
+ * The 2D scene keeps running underneath (input, panels, sounds); this only draws.
  * Loaded on demand, so players who stay in 2D never download it.
  */
-
-import { BETA_MAPS, WALL_BLOCKS } from "./voxels";
 export { BETA_MAPS };
 
 export interface SnapEntity {
@@ -26,36 +25,109 @@ export interface SnapEntity {
   outfit: number;
   legs: number;
   hair: number;
+  /** Monsters: health 0..1 and how visible the bar is; their size in pixels. */
+  hp?: number;
+  bar?: number;
+  size?: number;
+  /** What they're doing ("attack1", "guard", "dodge", "downed", "sitting"…). */
+  action?: string;
+}
+export interface SnapTelegraph {
+  kind: string;
+  x: number;
+  y: number;
+  angle: number;
+  half: number;
+  reach: number;
+  width: number;
+  t: number;
 }
 export interface Snapshot {
   map: string;
   entities: SnapEntity[];
+  light: { darkness: number; gloom: number; weather: string; wet: boolean };
+  telegraphs: SnapTelegraph[];
+  shots: { x: number; y: number; look: string }[];
+  fx: { text: string; colour: string; x: number; y: number; big: boolean }[];
 }
 
 const TILE_PX = 16;
-const BG = 0x1b1611;
+const INDOOR_BG = 0x1b1611;
+const DAY_SKY = new THREE.Color(0x9cc8e6);
+const DUSK_SKY = new THREE.Color(0xe0a070);
+const NIGHT_SKY = new THREE.Color(0x0c1324);
+const GLOOM_SKY = new THREE.Color(0x5f6872);
+/** Chunks kept around you (1 = the 3×3 around your chunk). */
+const CHUNK_RADIUS = 1;
 
 interface Figure {
   root: THREE.Group;
+  pose: THREE.Group;
   legL: THREE.Mesh;
   legR: THREE.Mesh;
   armL: THREE.Mesh;
   armR: THREE.Mesh;
   body: THREE.Group;
   label: THREE.Sprite;
+  bar: { bg: THREE.Sprite; fill: THREE.Sprite } | null;
   last: THREE.Vector2;
   walk: number;
   speed: number;
   heading: number;
   key: string;
+  action: string;
+  actAt: number;
 }
 
-/** A tiny deterministic wobble per tile, so voxels don't look flat-shaded copies. */
-function shade(hex: number, tx: number, ty: number, layer: number): THREE.Color {
-  const h = Math.sin(tx * 12.9898 + ty * 78.233 + layer * 37.719) * 43758.5453;
-  const k = 0.93 + (h - Math.floor(h)) * 0.12;
-  const c = new THREE.Color(hex);
-  return c.multiplyScalar(k);
+interface Floater {
+  sprite: THREE.Sprite;
+  age: number;
+  life: number;
+  rise: number;
+}
+
+/** Where the cut-away is: x, z of the player; how deep (tiles) and how wide; overhead radius. */
+const cutUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
+const cutWide = { value: 0 };
+
+/** Make walls/trees in front of you (nearer the camera) disappear above knee height, like a dolls' house. */
+function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean): M {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uCut = cutUniform;
+    sh.uniforms.uCutWide = cutWide;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorld3 = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    const test = overhead
+      ? "if (uCut.z > 0.0 && length(vWorld3.xz - uCut.xy) < 3.4) discard;"
+      : "if (uCut.z > 0.0 && vWorld3.y > 0.45 && vWorld3.z > uCut.y + 0.55 && vWorld3.z < uCut.y + uCut.z && abs(vWorld3.x - uCut.x) < uCutWide) discard;";
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;")
+      .replace("void main() {", `void main() {\n  ${test}`);
+  };
+  mat.customProgramCacheKey = () => (overhead ? "cut-over" : "cut");
+  return mat;
+}
+
+function geometryOf(m: MeshArrays): THREE.BufferGeometry | null {
+  if (!m.idx.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(m.uv, 2));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(m.col, 3));
+  g.setIndex(m.idx);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(url));
+    img.src = url;
+  });
 }
 
 export class View3D {
@@ -64,18 +136,37 @@ export class View3D {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
   private readonly world = new THREE.Group();
+  private readonly fxGroup = new THREE.Group();
   private readonly figures = new Map<string, Figure>();
   private terrain: Terrain | null = null;
   private mapName = "";
-  private walls: { mesh: THREE.InstancedMesh; tiles: { tx: number; ty: number; level: number }[] } | null = null;
-  private cutRow = -1;
+  private indoors = false;
+  private readonly chunks = new Map<string, THREE.Group | "loading">();
+  private lightSources: { x: number; z: number; radius: number; strength: number; flicker: number; chunk: string }[] = [];
   private running = false;
   private lastT = 0;
+  private clock = 0;
   private readonly camTarget = new THREE.Vector3();
+  private readonly hemi: THREE.HemisphereLight;
   private readonly lantern: THREE.PointLight;
   private readonly sun: THREE.DirectionalLight;
+  private readonly lamps: THREE.PointLight[] = [];
   private readonly raycaster = new THREE.Raycaster();
   private readonly floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private atlas: { tex: THREE.Texture; w: number; h: number; rpgH: number } | null = null;
+  private atlasLoading: Promise<void> | null = null;
+  private mats: { solid: THREE.Material; cutout: THREE.Material; overhead: THREE.Material; water: THREE.MeshLambertMaterial; lava: THREE.MeshBasicMaterial } | null = null;
+  private readonly floaters: Floater[] = [];
+  private readonly teleGroup = new THREE.Group();
+  private readonly teleMats = {
+    edge: new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
+    fill: new THREE.MeshBasicMaterial({ color: 0xff3a20, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide }),
+    heal: new THREE.MeshBasicMaterial({ color: 0x8fe38a, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }),
+  };
+  private readonly teleGeoms = new Map<string, THREE.BufferGeometry>();
+  private readonly shotPool: THREE.Mesh[] = [];
+  private weather: { kind: string; points: THREE.Points | THREE.LineSegments; speed: Float32Array } | null = null;
+  private flash = 0;
 
   constructor(
     private readonly container: HTMLElement,
@@ -85,27 +176,36 @@ export class View3D {
     this.canvas = document.createElement("canvas");
     this.canvas.className = "view3d";
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: quality !== "low", powerPreference: "high-performance" });
-    this.renderer.setClearColor(BG);
+    this.renderer.setClearColor(INDOOR_BG);
     this.renderer.shadowMap.enabled = quality !== "low";
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.background = new THREE.Color(BG);
-    this.scene.fog = new THREE.Fog(BG, 22, 48);
-    this.scene.add(this.world);
+    this.scene.background = new THREE.Color(INDOOR_BG);
+    this.scene.fog = new THREE.Fog(INDOOR_BG, 24, 52);
+    this.scene.add(this.world, this.fxGroup, this.teleGroup);
 
-    this.scene.add(new THREE.HemisphereLight(0xf4f0ff, 0x4a3a2a, 1.6));
+    this.hemi = new THREE.HemisphereLight(0xf4f0ff, 0x4a3a2a, 1.6);
+    this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 1.5);
     this.sun.position.set(-8, 18, 6);
     this.sun.castShadow = quality !== "low";
     this.sun.shadow.mapSize.set(quality === "high" ? 2048 : 1024, quality === "high" ? 2048 : 1024);
+    this.sun.shadow.bias = -0.0008;
     const s = this.sun.shadow.camera;
-    s.left = -20;
-    s.right = 20;
-    s.top = 20;
-    s.bottom = -20;
+    s.left = -22;
+    s.right = 22;
+    s.top = 22;
+    s.bottom = -22;
+    s.far = 60;
     this.scene.add(this.sun, this.sun.target);
     // A warm glow that follows you, like lamplight.
-    this.lantern = new THREE.PointLight(0xffc890, 5, 8, 1.6);
+    this.lantern = new THREE.PointLight(0xffc890, 0, 8, 1.6);
     this.scene.add(this.lantern);
+    // Torches, candles and hearths nearby (a fixed few, moved to the closest each frame).
+    for (let i = 0; i < (quality === "low" ? 2 : 5); i++) {
+      const l = new THREE.PointLight(0xffa860, 0, 6, 1.6);
+      this.lamps.push(l);
+      this.scene.add(l);
+    }
 
     container.append(this.canvas);
     window.addEventListener("resize", this.resize);
@@ -150,110 +250,142 @@ export class View3D {
     return { x: hit.x * TILE_PX, y: hit.z * TILE_PX };
   }
 
+  // ------------------------------------------------------------------ the world
+  /** Both Kenney sheets in one texture (rpg on top, indoor below), crisp pixels. */
+  private loadAtlas(): Promise<void> {
+    if (this.atlasLoading) return this.atlasLoading;
+    this.atlasLoading = Promise.all(SHEET_LAYOUT.map((s) => loadImage(`${ASSET_BASE}${s.url}`))).then(([rpg, indoor]) => {
+      const c = document.createElement("canvas");
+      c.width = Math.max(rpg!.width, indoor!.width);
+      c.height = rpg!.height + indoor!.height;
+      const ctx = c.getContext("2d")!;
+      ctx.drawImage(rpg!, 0, 0);
+      ctx.drawImage(indoor!, 0, rpg!.height);
+      const tex = new THREE.CanvasTexture(c);
+      tex.flipY = false;
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.atlas = { tex, w: c.width, h: c.height, rpgH: rpg!.height };
+      const base = { map: tex, vertexColors: true, alphaTest: 0.5 };
+      this.mats = {
+        solid: withCutaway(new THREE.MeshLambertMaterial(base), false),
+        cutout: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), false),
+        overhead: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), true),
+        water: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, transparent: true, opacity: 0.82, emissive: 0x0a2a40 }),
+        lava: new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, color: 0xffd0a0 }),
+      };
+    });
+    return this.atlasLoading;
+  }
+
+  private readonly uvOf = (gid: number) => {
+    const a = this.atlas;
+    const r = a ? tileRect(gid, a.rpgH) : null;
+    if (!a || !r) return null;
+    const e = 0.06;
+    return [(r.x + e) / a.w, (r.y + e) / a.h, (r.x + 16 - e) / a.w, (r.y + 16 - e) / a.h] as const;
+  };
+
   async setMap(name: string) {
     if (name === this.mapName) return;
     this.mapName = name;
-    const res = await fetch(`${ASSET_BASE}maps/${name}/terrain.json`);
+    this.indoors = INDOOR_MAPS.includes(name);
+    this.clearWorld();
+    const [res] = await Promise.all([fetch(`${ASSET_BASE}maps/${name}/terrain.json`), this.loadAtlas()]);
     if (!res.ok || this.mapName !== name) return;
-    this.terrain = parseTerrain(await res.json());
-    this.buildWorld(this.terrain);
+    const t = parseTerrain(await res.json());
+    if (this.mapName !== name) return;
+    this.terrain = t;
+    // A bed of the map's commonest ground colour underneath, so see-through tile edges never show the sky.
+    const count = new Map<number, number>();
+    for (const c of t.ground) if (c !== NO_COLOUR) count.set(c, (count.get(c) ?? 0) + 1);
+    const common = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (common !== undefined) {
+      const bed = new THREE.Mesh(new THREE.PlaneGeometry(t.w + 40, t.h + 40), new THREE.MeshLambertMaterial({ color: new THREE.Color(rgb24(common)).convertSRGBToLinear() }));
+      bed.rotation.x = -Math.PI / 2;
+      bed.position.set(t.w / 2, -0.6, t.h / 2);
+      bed.receiveShadow = this.quality !== "low";
+      this.world.add(bed);
+    }
   }
 
   private clearWorld() {
-    for (const o of [...this.world.children]) {
-      this.world.remove(o);
-      o.traverse((c) => {
-        const m = c as THREE.Mesh;
-        m.geometry?.dispose();
-        const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
-        else mat?.dispose();
-      });
-    }
-    this.walls = null;
-    this.cutRow = -1;
+    for (const o of [...this.world.children]) this.disposeGroup(o);
+    this.world.clear();
+    this.chunks.clear();
+    this.lightSources = [];
+    this.terrain = null;
   }
 
-  /** Turn the terrain layer into voxels: a floor block per tile, walls three blocks high, furniture and rocks as low blocks. */
-  private buildWorld(t: Terrain) {
-    this.clearWorld();
-    const cube = new THREE.BoxGeometry(1, 1, 1);
-    const floors: { m: THREE.Matrix4; c: THREE.Color }[] = [];
-    const props: { m: THREE.Matrix4; c: THREE.Color }[] = [];
-    const wallTiles: { tx: number; ty: number; level: number; c: THREE.Color }[] = [];
-    const liquids: { m: THREE.Matrix4; c: THREE.Color; lava: boolean }[] = [];
-    const at = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz));
-    for (let ty = 0; ty < t.h; ty++)
-      for (let tx = 0; tx < t.w; tx++) {
-        const i = ty * t.w + tx;
-        const k = kindAt(t, tx, ty);
-        const ground = t.ground[i]!;
-        const top = t.top[i]!;
-        const cx = tx + 0.5;
-        const cz = ty + 0.5;
-        if (k === "w" || k === "l") {
-          liquids.push({ m: at(cx, -0.35, cz, 1, 0.3, 1), c: new THREE.Color(k === "l" ? 0xff7a1a : 0x3f8fc8), lava: k === "l" });
-          continue;
-        }
-        if (ground !== NO_COLOUR) floors.push({ m: at(cx, -0.5, cz), c: shade(rgb24(ground), tx, ty, 0) });
-        else if (k === "W") floors.push({ m: at(cx, -0.5, cz), c: shade(rgb24(top !== NO_COLOUR ? top : 0x654), tx, ty, 0) });
-        if (k === "W") {
-          const colour = rgb24(top !== NO_COLOUR ? top : 0xa98);
-          for (let level = 0; level < WALL_BLOCKS; level++) wallTiles.push({ tx, ty, level, c: shade(colour, tx, ty, level + 1) });
-        } else if (k === "f" || k === "r") {
-          const h = k === "f" ? 0.7 : 0.55;
-          const colour = rgb24(top !== NO_COLOUR ? top : 0x865);
-          props.push({ m: at(cx, h / 2, cz, 0.82, h, 0.82), c: shade(colour, tx, ty, 9) });
-        }
+  private disposeGroup(o: THREE.Object3D) {
+    o.traverse((c) => (c as THREE.Mesh).geometry?.dispose());
+  }
+
+  /** Keep the chunks around you built; let go of far ones. */
+  private streamChunks(px: number, pz: number) {
+    const t = this.terrain;
+    if (!t || !this.mats) return;
+    const ccx = Math.floor(px / CHUNK_TILES);
+    const ccy = Math.floor(pz / CHUNK_TILES);
+    const cols = Math.ceil(t.w / CHUNK_TILES);
+    const rows = Math.ceil(t.h / CHUNK_TILES);
+    for (let cy = ccy - CHUNK_RADIUS; cy <= ccy + CHUNK_RADIUS; cy++)
+      for (let cx = ccx - CHUNK_RADIUS; cx <= ccx + CHUNK_RADIUS; cx++) {
+        if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+        const key = `${cx}_${cy}`;
+        if (!this.chunks.has(key)) this.loadChunk(key);
       }
-    const instanced = (list: { m: THREE.Matrix4; c: THREE.Color }[], material: THREE.Material, shadows: boolean) => {
-      if (!list.length) return null;
-      const mesh = new THREE.InstancedMesh(cube, material, list.length);
-      list.forEach((e, n) => {
-        mesh.setMatrixAt(n, e.m);
-        mesh.setColorAt(n, e.c);
-      });
-      mesh.castShadow = shadows;
-      mesh.receiveShadow = true;
-      this.world.add(mesh);
-      return mesh;
-    };
-    instanced(floors, new THREE.MeshLambertMaterial(), false);
-    instanced(props, new THREE.MeshLambertMaterial(), true);
-    const water = liquids.filter((l) => !l.lava);
-    const lava = liquids.filter((l) => l.lava);
-    instanced(water, new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8 }), false);
-    instanced(lava, new THREE.MeshBasicMaterial(), false);
-    if (wallTiles.length) {
-      const mesh = new THREE.InstancedMesh(cube, new THREE.MeshLambertMaterial(), wallTiles.length);
-      wallTiles.forEach((w, n) => mesh.setColorAt(n, w.c));
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.world.add(mesh);
-      this.walls = { mesh, tiles: wallTiles };
-      this.layoutWalls(Infinity);
+    for (const [key, g] of [...this.chunks]) {
+      const [cx = 0, cy = 0] = key.split("_").map(Number);
+      if (Math.abs(cx - ccx) <= CHUNK_RADIUS + 1 && Math.abs(cy - ccy) <= CHUNK_RADIUS + 1) continue;
+      if (g !== "loading") {
+        this.world.remove(g);
+        this.disposeGroup(g);
+      }
+      this.chunks.delete(key);
+      this.lightSources = this.lightSources.filter((l) => l.chunk !== key);
     }
   }
 
-  /**
-   * Cut-away walls: walls in front of you (nearer the camera) drop to a stub so they never hide
-   * you, like a dolls' house with the front open.
-   */
-  private layoutWalls(row: number) {
-    if (!this.walls || row === this.cutRow) return;
-    this.cutRow = row;
-    const m = new THREE.Matrix4();
-    this.walls.tiles.forEach((w, n) => {
-      const cut = w.ty > row;
-      if (cut && w.level > 0) m.makeScale(0, 0, 0);
-      else m.compose(new THREE.Vector3(w.tx + 0.5, cut ? 0.2 : w.level + 0.5, w.ty + 0.5), new THREE.Quaternion(), new THREE.Vector3(1, cut ? 0.4 : 1, 1));
-      this.walls!.mesh.setMatrixAt(n, m);
-    });
-    this.walls.mesh.instanceMatrix.needsUpdate = true;
+  private loadChunk(key: string) {
+    const map = this.mapName;
+    this.chunks.set(key, "loading");
+    void fetch(`${ASSET_BASE}maps/${map}/${key}.json`)
+      .then((r) => (r.ok ? (r.json() as Promise<ChunkData>) : null))
+      .then((chunk) => {
+        if (!chunk || map !== this.mapName || !this.terrain || !this.mats || this.chunks.get(key) !== "loading") {
+          if (this.chunks.get(key) === "loading") this.chunks.delete(key);
+          return;
+        }
+        const built = buildChunk(chunk, this.terrain, this.uvOf, map);
+        const group = new THREE.Group();
+        const add = (m: MeshArrays, mat: THREE.Material, cast: boolean, receive = true) => {
+          const g = geometryOf(m);
+          if (!g) return;
+          const mesh = new THREE.Mesh(g, mat);
+          mesh.castShadow = cast && this.quality !== "low";
+          mesh.receiveShadow = receive && this.quality !== "low";
+          group.add(mesh);
+        };
+        add(built.solid, this.mats.solid, true);
+        add(built.cutout, this.mats.cutout, true);
+        add(built.overhead, this.mats.overhead, true, false);
+        add(built.water, this.mats.water, false);
+        add(built.lava, this.mats.lava, false, false);
+        this.world.add(group);
+        this.chunks.set(key, group);
+        for (const l of built.lights) this.lightSources.push({ ...l, chunk: key });
+      })
+      .catch(() => {
+        if (this.chunks.get(key) === "loading") this.chunks.delete(key);
+      });
   }
 
+  // ------------------------------------------------------------------ people and monsters
   private figure(e: SnapEntity): Figure {
-    const key = `${e.kind}|${e.skin}|${e.outfit}|${e.legs}|${e.hair}|${e.name}`;
+    const key = `${e.kind}|${e.skin}|${e.outfit}|${e.legs}|${e.hair}|${e.name}|${e.size ?? 16}`;
     const old = this.figures.get(e.id);
     if (old && old.key === key) return old;
     if (old) this.removeFigure(e.id);
@@ -263,14 +395,17 @@ export class View3D {
       return m;
     };
     const root = new THREE.Group();
+    const pose = new THREE.Group();
     const body = new THREE.Group();
-    root.add(body);
+    root.add(pose);
+    pose.add(body);
     let legL: THREE.Mesh;
     let legR: THREE.Mesh;
     let armL: THREE.Mesh;
     let armR: THREE.Mesh;
+    let top = 1.95;
     if (e.kind === "mob") {
-      // A chunky beast: body, head and four short legs.
+      // A chunky beast: body, head and four short legs, sized like its 2D drawing.
       const torso = box(0.7, 0.45, 0.9, e.skin);
       torso.position.y = 0.5;
       const head = box(0.45, 0.4, 0.4, e.skin);
@@ -288,18 +423,25 @@ export class View3D {
       armR = box(0.16, 0.3, 0.16, e.legs);
       armR.position.set(0.22, 0.15, -0.3);
       body.add(torso, head, eyeL, eyeR, legL, legR, armL, armR);
+      const scale = Math.max(0.8, Math.min(3.2, (e.size ?? 16) / 16));
+      body.scale.setScalar(scale);
+      top = 0.95 * scale + 0.3;
     } else {
       // A person: legs, tunic, arms, head and hair — blocky, like the voxel style.
       legL = box(0.2, 0.5, 0.22, e.legs);
-      legL.position.set(-0.12, 0.25, 0);
+      legL.geometry.translate(0, -0.25, 0);
+      legL.position.set(-0.12, 0.5, 0);
       legR = box(0.2, 0.5, 0.22, e.legs);
-      legR.position.set(0.12, 0.25, 0);
+      legR.geometry.translate(0, -0.25, 0);
+      legR.position.set(0.12, 0.5, 0);
       const torso = box(0.52, 0.5, 0.3, e.outfit);
       torso.position.y = 0.75;
       armL = box(0.14, 0.46, 0.18, e.outfit);
-      armL.position.set(-0.34, 0.76, 0);
+      armL.geometry.translate(0, -0.2, 0);
+      armL.position.set(-0.34, 0.96, 0);
       armR = box(0.14, 0.46, 0.18, e.outfit);
-      armR.position.set(0.34, 0.76, 0);
+      armR.geometry.translate(0, -0.2, 0);
+      armR.position.set(0.34, 0.96, 0);
       const head = box(0.4, 0.4, 0.38, e.skin);
       head.position.y = 1.2;
       const hair = box(0.44, 0.14, 0.42, e.hair);
@@ -312,37 +454,58 @@ export class View3D {
       eyeR.position.x = 0.09;
       body.add(legL, legR, torso, armL, armR, head, hair, fringe, eyeL, eyeR);
     }
-    const label = this.label(e.name, e.me ? "#9fe3ff" : e.kind === "npc" ? "#ffe3a3" : e.kind === "mob" ? "#ff9a8a" : "#f3e6c8");
-    label.position.y = e.kind === "mob" ? 1.25 : 1.95;
+    const label = this.textSprite(e.name, e.me ? "#9fe3ff" : e.kind === "npc" ? "#ffe3a3" : e.kind === "mob" ? "#ff9a8a" : "#f3e6c8", 28);
+    label.position.y = top;
     root.add(label);
+    let bar: Figure["bar"] = null;
+    if (e.kind === "mob") {
+      const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthTest: false }));
+      bg.scale.set(0.9, 0.1, 1);
+      bg.position.y = top + 0.32;
+      bg.renderOrder = 11;
+      const fill = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x7fc85a, transparent: true, depthTest: false }));
+      fill.center.set(0, 0.5);
+      fill.scale.set(0.86, 0.06, 1);
+      fill.position.set(-0.43, top + 0.32, 0);
+      fill.renderOrder = 12;
+      root.add(bg, fill);
+      bar = { bg, fill };
+    }
     this.scene.add(root);
-    const f: Figure = { root, legL, legR, armL, armR, body, label, last: new THREE.Vector2(e.x, e.y), walk: 0, speed: 0, heading: 0, key };
+    const f: Figure = { root, pose, legL, legR, armL, armR, body, label, bar, last: new THREE.Vector2(e.x, e.y), walk: 0, speed: 0, heading: 0, key, action: e.action ?? "", actAt: -10 };
     this.figures.set(e.id, f);
     // Arrive with a little pop.
     root.scale.setScalar(0.01);
     return f;
   }
 
-  private label(text: string, colour: string): THREE.Sprite {
+  private textSprite(text: string, colour: string, px: number): THREE.Sprite {
     const c = document.createElement("canvas");
     const ctx = c.getContext("2d")!;
-    ctx.font = "bold 28px system-ui, sans-serif";
+    const font = `bold ${px}px system-ui, sans-serif`;
+    ctx.font = font;
     const w = Math.ceil(ctx.measureText(text).width) + 16;
+    const h = Math.ceil(px * 1.45);
     c.width = w;
-    c.height = 40;
-    ctx.font = "bold 28px system-ui, sans-serif";
-    ctx.lineWidth = 6;
+    c.height = h;
+    ctx.font = font;
+    ctx.lineWidth = Math.max(4, px / 5);
     ctx.strokeStyle = "#000";
     ctx.fillStyle = colour;
     ctx.textBaseline = "middle";
-    ctx.strokeText(text, 8, 21);
-    ctx.fillText(text, 8, 21);
+    ctx.strokeText(text, 8, h / 2 + 1);
+    ctx.fillText(text, 8, h / 2 + 1);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    s.scale.set(w / 64, 40 / 64, 1);
+    s.scale.set(w / 64, h / 64, 1);
     s.renderOrder = 10;
     return s;
+  }
+
+  private disposeSprite(s: THREE.Sprite) {
+    s.material.map?.dispose();
+    s.material.dispose();
   }
 
   private removeFigure(id: string) {
@@ -350,20 +513,306 @@ export class View3D {
     if (!f) return;
     this.scene.remove(f.root);
     f.root.traverse((c) => {
+      if (c instanceof THREE.Sprite) return this.disposeSprite(c);
       const m = c as THREE.Mesh;
       m.geometry?.dispose();
-      const mat = m.material as THREE.Material | undefined;
-      if (mat && "map" in mat) (mat as THREE.SpriteMaterial).map?.dispose();
-      mat?.dispose();
+      (m.material as THREE.Material | undefined)?.dispose();
     });
     this.figures.delete(id);
   }
 
+  /** Arms, legs and body for what someone is doing: walking, swinging, guarding, rolling, lying, sitting. */
+  private animate(f: Figure, e: SnapEntity, dt: number) {
+    const action = e.action ?? "";
+    if (action !== f.action) {
+      f.action = action;
+      f.actAt = this.clock;
+    }
+    const age = this.clock - f.actAt;
+    const walking = f.speed > 8;
+    f.walk += dt * (walking ? Math.min(14, f.speed / 6) : 0);
+    const swing = walking ? Math.sin(f.walk) * 0.7 : f.legL.rotation.x * 0.8;
+    f.legL.rotation.x = swing;
+    f.legR.rotation.x = -swing;
+    f.armL.rotation.x = -swing * 0.8;
+    f.armR.rotation.x = swing * 0.8;
+    f.armL.rotation.z = 0;
+    f.armR.rotation.z = 0;
+    f.body.position.y = walking ? Math.abs(Math.sin(f.walk)) * 0.06 : 0;
+    f.pose.rotation.set(0, 0, 0);
+    f.pose.position.set(0, 0, 0);
+
+    if (e.kind === "mob") {
+      if (/attack|strike|bite|charge|slam|claw|breath|cast|throw|swipe|tail/.test(action) && age < 0.6) {
+        // Lunge forward and back.
+        const k = Math.sin(Math.min(1, age / 0.5) * Math.PI);
+        f.pose.position.z = k * 0.35;
+        f.pose.rotation.x = k * 0.25;
+      } else if (action === "down" || action === "dead") {
+        f.pose.rotation.z = Math.min(1, age * 4) * (Math.PI / 2);
+        f.pose.position.y = 0.1;
+      } else if (action === "stunned") {
+        f.pose.rotation.z = Math.sin(this.clock * 9) * 0.12;
+      }
+      return;
+    }
+    if (action.startsWith("attack") || action.startsWith("special")) {
+      // A swing: the weapon arm goes up and comes down across.
+      const k = Math.min(1, age / 0.32);
+      f.armR.rotation.x = -2.6 * Math.sin(k * Math.PI) - (k < 0.5 ? 0.4 : 0);
+      f.armR.rotation.z = -0.3 * Math.sin(k * Math.PI);
+      f.pose.position.z = Math.sin(k * Math.PI) * 0.12;
+    } else if (action === "guard") {
+      f.armL.rotation.x = -1.5;
+      f.armR.rotation.x = -1.2;
+      f.armL.rotation.z = -0.35;
+    } else if (action === "dodge") {
+      const k = Math.min(1, age / 0.4);
+      f.pose.rotation.x = k * Math.PI * 2;
+      f.pose.position.y = Math.sin(k * Math.PI) * 0.25;
+    } else if (action === "downed" || action === "lying") {
+      f.pose.rotation.x = -Math.PI / 2;
+      f.pose.position.set(0, 0.2, -0.6);
+      f.legL.rotation.x = 0;
+      f.legR.rotation.x = 0;
+    } else if (action === "sitting" || action === "sittingFire") {
+      f.legL.rotation.x = -Math.PI / 2;
+      f.legR.rotation.x = -Math.PI / 2;
+      f.pose.position.y = -0.3;
+    } else if (action === "reviving") {
+      f.pose.position.y = -0.2;
+      f.armL.rotation.x = -1.2 + Math.sin(this.clock * 8) * 0.2;
+      f.armR.rotation.x = -1.2 - Math.sin(this.clock * 8) * 0.2;
+    } else if (action === "stunned") {
+      f.pose.rotation.z = Math.sin(this.clock * 9) * 0.1;
+    } else if (action === "equip" && age < 0.4) {
+      f.armR.rotation.x = -Math.sin((age / 0.4) * Math.PI) * 1.6;
+    }
+  }
+
+  // ------------------------------------------------------------------ effects
+  private float(text: string, colour: string, x: number, y: number, z: number, big: boolean) {
+    const s = this.textSprite(text, colour, big ? 44 : 34);
+    s.position.set(x + (Math.random() - 0.5) * 0.4, y, z);
+    s.scale.multiplyScalar(big ? 0.9 : 0.75);
+    s.renderOrder = 20;
+    this.fxGroup.add(s);
+    this.floaters.push({ sprite: s, age: 0, life: 1.3, rise: 1.1 });
+  }
+
+  private updateFloaters(dt: number) {
+    for (let i = this.floaters.length - 1; i >= 0; i--) {
+      const f = this.floaters[i]!;
+      f.age += dt;
+      const k = f.age / f.life;
+      f.sprite.position.y += (f.rise * dt) / f.life;
+      f.sprite.material.opacity = k < 0.6 ? 1 : Math.max(0, 1 - (k - 0.6) / 0.4);
+      if (k >= 1) {
+        this.fxGroup.remove(f.sprite);
+        this.disposeSprite(f.sprite);
+        this.floaters.splice(i, 1);
+      }
+    }
+  }
+
+  private teleGeom(kind: string, half: number): THREE.BufferGeometry {
+    const key = kind === "cone" ? `cone${half.toFixed(2)}` : kind === "line" || kind === "bolt" ? "line" : "circle";
+    let g = this.teleGeoms.get(key);
+    if (!g) {
+      if (key === "line") {
+        g = new THREE.PlaneGeometry(1, 1);
+        g.rotateX(Math.PI / 2);
+        g.translate(0.5, 0, 0);
+      } else if (key === "circle") {
+        g = new THREE.CircleGeometry(1, 40);
+        g.rotateX(Math.PI / 2);
+      } else {
+        g = new THREE.CircleGeometry(1, 28, -half, half * 2);
+        g.rotateX(Math.PI / 2);
+      }
+      this.teleGeoms.set(key, g);
+    }
+    return g;
+  }
+
+  /** Red warnings on the ground before a monster's big attack (filling up as it's about to land). */
+  private drawTelegraphs(list: SnapTelegraph[]) {
+    this.teleGroup.clear();
+    const pulse = 0.5 + 0.5 * Math.sin(this.clock * 14);
+    this.teleMats.edge.opacity = 0.18 + 0.12 * pulse;
+    for (const t of list) {
+      const x = t.x / TILE_PX;
+      const z = t.y / TILE_PX;
+      const reach = t.reach / TILE_PX;
+      const g = this.teleGeom(t.kind, t.half);
+      const place = (mat: THREE.Material, scale: number, y: number) => {
+        const m = new THREE.Mesh(g, mat);
+        m.position.set(x, y, z);
+        m.renderOrder = 5;
+        if (t.kind === "line" || t.kind === "bolt") {
+          m.rotation.y = -t.angle;
+          m.scale.set(reach * scale, 1, t.width / TILE_PX);
+        } else {
+          if (t.kind === "cone") m.rotation.y = -t.angle;
+          m.scale.set(reach * scale, 1, reach * scale);
+        }
+        this.teleGroup.add(m);
+      };
+      if (t.kind === "heal") {
+        place(this.teleMats.heal, 0.3 + 0.7 * t.t, 0.03);
+        continue;
+      }
+      place(this.teleMats.edge, 1, 0.03);
+      place(this.teleMats.fill, Math.max(0.01, t.t), 0.035);
+    }
+  }
+
+  private drawShots(list: Snapshot["shots"]) {
+    while (this.shotPool.length < list.length) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      this.shotPool.push(m);
+      this.fxGroup.add(m);
+    }
+    this.shotPool.forEach((m, i) => {
+      const s = list[i];
+      m.visible = !!s;
+      if (!s) return;
+      m.position.set(s.x / TILE_PX, 0.9, s.y / TILE_PX);
+      const colour = s.look === "fireball" ? 0xff7a2a : s.look === "wisp" ? 0xbfefff : s.look === "frost" ? 0x9fd8ff : 0xd8c090;
+      (m.material as THREE.MeshBasicMaterial).color.setHex(colour);
+      m.scale.setScalar(s.look === "fireball" ? 1.6 : 1);
+    });
+  }
+
+  /** Rain, snow, storm flashes — around the camera only. */
+  private updateWeather(kind: string, dt: number, centre: THREE.Vector3) {
+    const want = this.indoors ? "" : kind === "rain" || kind === "storm" ? "rain" : kind === "snow" ? "snow" : "";
+    if ((this.weather?.kind ?? "") !== want) {
+      if (this.weather) {
+        this.scene.remove(this.weather.points);
+        this.weather.points.geometry.dispose();
+        (this.weather.points.material as THREE.Material).dispose();
+      }
+      this.weather = null;
+      if (want) {
+        const n = this.quality === "low" ? 220 : this.quality === "medium" ? 500 : 900;
+        const pos = new Float32Array(n * (want === "rain" ? 6 : 3));
+        const speed = new Float32Array(n);
+        for (let i = 0; i < n; i++) speed[i] = want === "rain" ? 18 + Math.random() * 8 : 1.2 + Math.random() * 1.2;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        const points =
+          want === "rain"
+            ? new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xaac4dd, transparent: true, opacity: 0.55 }))
+            : new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.12, transparent: true, opacity: 0.9 }));
+        points.frustumCulled = false;
+        this.scene.add(points);
+        this.weather = { kind: want, points, speed };
+        // Scatter them through the air to start.
+        for (let i = 0; i < n; i++) this.respawnDrop(i, centre, Math.random() * 14);
+      }
+    }
+    if (!this.weather) return;
+    const w = this.weather;
+    const attr = w.points.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const a = attr.array as Float32Array;
+    const rain = w.kind === "rain";
+    const stride = rain ? 6 : 3;
+    for (let i = 0; i < w.speed.length; i++) {
+      const o = i * stride;
+      const fall = w.speed[i]! * dt;
+      a[o + 1] = a[o + 1]! - fall;
+      if (rain) {
+        a[o + 4] = a[o + 4]! - fall;
+        a[o] = a[o]! - fall * 0.08;
+        a[o + 3] = a[o + 3]! - fall * 0.08;
+      } else {
+        a[o] = a[o]! + Math.sin(this.clock * 1.3 + i) * dt * 0.4;
+      }
+      const dx = a[o]! - centre.x;
+      const dz = a[o + 2]! - centre.z;
+      if (a[o + 1]! < 0 || Math.abs(dx) > 16 || Math.abs(dz) > 16) this.respawnDrop(i, centre, 14);
+    }
+    attr.needsUpdate = true;
+    if (kind === "storm" && Math.random() < dt * 0.08) this.flash = 1;
+  }
+
+  private respawnDrop(i: number, c: THREE.Vector3, top: number) {
+    const w = this.weather;
+    if (!w) return;
+    const a = w.points.geometry.getAttribute("position").array as Float32Array;
+    const x = c.x + (Math.random() - 0.5) * 30;
+    const y = 4 + Math.random() * top;
+    const z = c.z + (Math.random() - 0.5) * 30;
+    if (w.kind === "rain") {
+      a.set([x, y, z, x + 0.05, y + 0.55, z], i * 6);
+    } else a.set([x, y, z], i * 3);
+  }
+
+  /** Sky, sun and lamps for the time of day and weather (indoors: warm and steady). */
+  private updateLight(light: Snapshot["light"], me: THREE.Vector3 | null) {
+    const bg = this.scene.background as THREE.Color;
+    const fog = this.scene.fog as THREE.Fog;
+    let lampBoost: number;
+    if (this.indoors) {
+      bg.setHex(INDOOR_BG);
+      this.hemi.intensity = 1.35;
+      this.hemi.color.setHex(0xf4e8d8);
+      this.sun.intensity = 0.7;
+      this.sun.color.setHex(0xffe0b8);
+      fog.near = 24;
+      fog.far = 52;
+      this.lantern.intensity = 2.5;
+      lampBoost = 1;
+    } else {
+      const d = Math.min(1, light.darkness);
+      const g = Math.min(1, light.gloom);
+      // Day → dusk orange → night blue.
+      const sky = d < 0.5 ? DAY_SKY.clone().lerp(DUSK_SKY, d * 1.2) : DUSK_SKY.clone().lerp(NIGHT_SKY, Math.min(1, (d - 0.5) * 2.2));
+      sky.lerp(GLOOM_SKY, g * (1 - d) * 0.8);
+      bg.copy(sky);
+      this.hemi.color.copy(new THREE.Color(0xf4f0ff).lerp(new THREE.Color(0x6a7cb0), d));
+      this.hemi.intensity = 1.75 * (1 - 0.72 * d) * (1 - 0.3 * g);
+      this.sun.intensity = 1.7 * (1 - 0.9 * d) * (1 - 0.55 * g);
+      this.sun.color.copy(new THREE.Color(0xfff0d8).lerp(new THREE.Color(0xffa070), Math.min(1, d * 1.6)));
+      const fogNear = light.weather === "fog" ? 6 : 26;
+      fog.near = fogNear;
+      fog.far = light.weather === "fog" ? 22 : 64;
+      this.lantern.intensity = 3 * Math.max(0, d - 0.25);
+      lampBoost = Math.max(0, d - 0.15) * 1.3;
+    }
+    if (this.flash > 0) {
+      this.hemi.intensity += this.flash * 3;
+      this.flash = Math.max(0, this.flash - 0.08);
+    }
+    fog.color.copy(bg);
+    this.renderer.setClearColor(bg);
+    // The closest few torches and candles get a real light.
+    if (!me) return;
+    const near = this.lightSources
+      .map((l) => ({ l, d: (l.x - me.x) ** 2 + (l.z - me.z) ** 2 }))
+      .filter((e) => e.d < 18 * 18)
+      .sort((a, b) => a.d - b.d);
+    this.lamps.forEach((lamp, i) => {
+      const e = near[i];
+      if (!e || lampBoost <= 0) {
+        lamp.intensity = 0;
+        return;
+      }
+      const l = e.l;
+      lamp.position.set(l.x, 1.5, l.z + 0.4);
+      lamp.distance = l.radius * 1.4 + 2;
+      lamp.intensity = 4 * l.strength * lampBoost * (1 - l.flicker + l.flicker * Math.sin(this.clock * 11 + l.x * 3.1 + l.z));
+    });
+  }
+
+  // ------------------------------------------------------------------ every frame
   private readonly frame = (t: number) => {
     if (!this.running) return;
     requestAnimationFrame(this.frame);
     const dt = Math.min(0.1, (t - this.lastT) / 1000);
     this.lastT = t;
+    this.clock += dt;
     const snap = this.snapshot();
     if (!snap || snap.map !== this.mapName || !this.terrain) {
       this.renderer.render(this.scene, this.camera);
@@ -377,7 +826,7 @@ export class View3D {
       const f = this.figure(e);
       const x = e.x / TILE_PX;
       const z = e.y / TILE_PX;
-      // Walking: face where you're going, swing arms and legs, bob a little.
+      // Walking: face where you're going.
       const dx = e.x - f.last.x;
       const dy = e.y - f.last.y;
       const moved = Math.hypot(dx, dy);
@@ -387,39 +836,60 @@ export class View3D {
       let turn = f.heading - f.root.rotation.y;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       f.root.rotation.y += turn * Math.min(1, dt * 14);
-      // Keep the name label facing the camera regardless of turning (sprites do this already).
-      const walking = f.speed > 8;
-      f.walk += dt * (walking ? Math.min(14, f.speed / 6) : 0);
-      const swing = walking ? Math.sin(f.walk) * 0.7 : f.legL.rotation.x * 0.8;
-      f.legL.rotation.x = swing;
-      f.legR.rotation.x = -swing;
-      f.armL.rotation.x = -swing * 0.8;
-      f.armR.rotation.x = swing * 0.8;
-      f.body.position.y = walking ? Math.abs(Math.sin(f.walk)) * 0.06 : 0;
+      this.animate(f, e, dt);
       f.root.position.set(x, 0, z);
       if (f.root.scale.x < 1) f.root.scale.setScalar(Math.min(1, f.root.scale.x + dt * 5));
+      if (f.bar) {
+        const show = Math.max(0, Math.min(1, e.bar ?? 0));
+        f.bar.bg.visible = f.bar.fill.visible = show > 0.01;
+        f.bar.bg.material.opacity = 0.6 * show;
+        f.bar.fill.material.opacity = show;
+        const hp = Math.max(0, Math.min(1, e.hp ?? 1));
+        f.bar.fill.scale.x = Math.max(0.001, 0.86 * hp);
+        f.bar.fill.material.color.setHex(hp > 0.5 ? 0x7fc85a : hp > 0.25 ? 0xe0b440 : 0xd2503c);
+      }
     }
     for (const id of [...this.figures.keys()]) if (!seen.has(id)) this.removeFigure(id);
 
+    for (const fx of snap.fx) this.float(fx.text, fx.colour, fx.x / TILE_PX, 1.9, fx.y / TILE_PX, fx.big);
+    this.updateFloaters(dt);
+    this.drawTelegraphs(snap.telegraphs);
+    this.drawShots(snap.shots);
+
+    let mePos: THREE.Vector3 | null = null;
     if (me) {
       const x = me.x / TILE_PX;
       const z = me.y / TILE_PX;
-      this.layoutWalls(Math.floor(z) + 1);
-      this.camTarget.lerp(new THREE.Vector3(x, 0, z), this.camTarget.lengthSq() === 0 ? 1 : Math.min(1, dt * 6));
-      this.camera.position.set(this.camTarget.x, this.camTarget.y + 15, this.camTarget.z + 11.5);
+      mePos = new THREE.Vector3(x, 0, z);
+      this.streamChunks(x, z);
+      // Indoors the whole front wall opens like a dolls' house; outdoors just what's right in front of you.
+      cutUniform.value.set(x, z, this.indoors ? 80 : 3.6, 0);
+      cutWide.value = this.indoors ? 200 : 2.6;
+      this.camTarget.lerp(mePos, this.camTarget.lengthSq() === 0 ? 1 : Math.min(1, dt * 6));
+      const far = this.indoors ? 1 : 1.22;
+      this.camera.position.set(this.camTarget.x, this.camTarget.y + 15 * far, this.camTarget.z + 11.5 * far);
       this.camera.lookAt(this.camTarget.x, this.camTarget.y + 0.6, this.camTarget.z);
       this.lantern.position.set(x, 2.2, z + 0.5);
       this.sun.position.set(this.camTarget.x - 8, 18, this.camTarget.z + 6);
       this.sun.target.position.copy(this.camTarget);
     }
+    this.updateLight(snap.light, mePos);
+    this.updateWeather(snap.light.weather, dt, this.camTarget);
     this.renderer.render(this.scene, this.camera);
   };
+
+  /** For checks in the browser: how much is built right now. */
+  stats(): { chunks: number; figures: number; lights: number } {
+    return { chunks: [...this.chunks.values()].filter((c) => c !== "loading").length, figures: this.figures.size, lights: this.lightSources.length };
+  }
 
   destroy() {
     this.running = false;
     window.removeEventListener("resize", this.resize);
     for (const id of [...this.figures.keys()]) this.removeFigure(id);
     this.clearWorld();
+    for (const f of this.floaters) this.disposeSprite(f.sprite);
+    for (const g of this.teleGeoms.values()) g.dispose();
     this.renderer.dispose();
     this.canvas.remove();
   }

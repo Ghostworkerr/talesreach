@@ -1977,6 +1977,10 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private noted3d = "";
+  /** Light and weather for the 3D view (set every frame by updateWorld). */
+  private light3d: Snapshot["light"] = { darkness: 0, gloom: 0, weather: "clear", wet: false };
+  /** Emote icons and other words waiting for the 3D view. */
+  private readonly fx3dExtra: Snapshot["fx"] = [];
   private combatUi3dNote(map: string) {
     if (this.noted3d === map) return;
     this.noted3d = map;
@@ -2022,6 +2026,7 @@ export class WorldScene extends Phaser.Scene {
     const room = this.room;
     if (!room || !this.world) return null;
     const entities: SnapEntity[] = [];
+    const fight = this.combat?.snapshot3d() ?? { telegraphs: [], shots: [], fx: [], actions: new Map<string, string>() };
     for (const [id, a] of this.avatars) {
       const p = room.state.players?.get(id) as (Appearance & { name: string }) | undefined;
       const hair = HAIR_COLOUR_ORIGINS[p?.hairColour ?? 0];
@@ -2031,6 +2036,7 @@ export class WorldScene extends Phaser.Scene {
         outfit: this.frameColour(OUTFIT_FRAMES[p?.outfit ?? 0], 0x6a5acd),
         legs: this.frameColour(LEG_FRAMES[p?.legs ?? 0], 0x4a3a2a),
         hair: this.frameColour(hair ? hair.row * CHAR_COLS + hair.col : undefined, 0x5a3a1a),
+        action: fight.actions.get(id) ?? "",
       });
     }
     for (const [id, n] of this.npcs) {
@@ -2041,9 +2047,10 @@ export class WorldScene extends Phaser.Scene {
       let h = 0;
       for (const ch of m.kind) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       const body = new Phaser.Display.Color().setFromHSV((h % 360) / 360, 0.45, 0.6).color;
-      entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0 });
+      entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0, hp: m.hp, bar: m.bar, size: m.height, action: m.action });
     }
-    return { map: this.world.name, entities };
+    const fx = [...fight.fx, ...this.fx3dExtra.splice(0)];
+    return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx };
   }
 
   /** Task 5.3: an emote over someone's head — each with its own little animation. */
@@ -2054,6 +2061,8 @@ export class WorldScene extends Phaser.Scene {
     const y = a.view.feet.y - 30;
     const txt = (s: string, size: number, dx = 0, dy = 0) => this.add.text(x + dx, y + dy, s, { fontSize: `${size}px`, resolution: 4 }).setOrigin(0.5).setDepth(200_003);
     const icon = txt(EMOTE_ICONS[emote], 10).setScale(0.2);
+    this.fx3dExtra.push({ text: EMOTE_ICONS[emote], colour: "#ffffff", x, y: y + 30, big: true });
+    if (this.fx3dExtra.length > 20) this.fx3dExtra.shift();
     this.tweens.add({ targets: icon, scale: 1, y: y - 6, duration: 260, ease: "Back.easeOut" });
     this.tweens.add({ targets: icon, alpha: 0, y: y - 14, delay: 1600, duration: 400, onComplete: () => icon.destroy() });
     switch (emote) {
@@ -2540,6 +2549,7 @@ export class WorldScene extends Phaser.Scene {
     }
     // Clouds and storms darken the day outdoors.
     const gloom = indoors ? 0 : (this.weatherView?.gloom ?? 0);
+    this.light3d = { darkness: time.darkness, gloom, weather: this.weatherView?.kind ?? "clear", wet: !!this.weatherView?.wet };
     this.lighting?.update(deltaMs, Math.min(1, time.darkness + gloom * (1 - time.darkness)), me, this.zone?.props.mood === "tavern");
     this.updateNpcs(deltaMs);
     // Night falls: outdoor music changes (the inn keeps its own tunes).

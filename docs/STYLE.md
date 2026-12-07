@@ -60,3 +60,6 @@ suits phones and the 15 MB first-download limit.
   `583`/`640`, pine top/trunk `588`/`645`, round bush `526`.
 - Characters: ready-made people `270, 271, 324, 325, 378, 379, 432, 433, 486, 487, 540, 541`;
   bodies `0` (light) `54` `108` (dark) `162` (green).
+
+## 3D view
+The 3D view uses the **same Kenney tiles** (no extra art pack): ground tiles lie flat, wall tiles become blocks, trees/fences/rocks stand up as cut-outs, furniture becomes low blocks. Pixels stay crisp (nearest-neighbour filtering). People and monsters are simple blocky figures coloured from their 2D sprites.

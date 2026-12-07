@@ -20,6 +20,21 @@ back is always one switch away.
    - Same server, same messages: the 2D scene still runs underneath (input, UI, prediction), the
      3D view only draws. Tap-to-walk works through a raycast onto the floor.
    - Maps not converted yet simply show in 2D.
-3. **Convert one region at a time**, with CC0/CC-BY voxel art.
+3. **Convert one region at a time**, with CC0/CC-BY voxel art. — ✅ done (every map)
+   - `client/src/three/voxels.ts` turns each streamed chunk into voxels **from the same CC0 Kenney
+     tiles as 2D** (no second art family, so 2D and 3D always match): flat ground; walls and houses
+     as blocks whose front shows the 2D tiles stood up (door at the bottom, roof above) with the
+     roof tiles on top; trees, fences, rocks and bushes as upright cut-outs with tree tops stacked on
+     trunks; furniture as low blocks; rugs/flowers/paths flat; water and lava sunk with banks.
+   - Converted and checked: the inn and every interior, the Crossroads, Millbrook, the Ward,
+     Greyspire Pass, Saltcove and the Ashen Ruins (a test builds every chunk of every map).
+   - Day and night (sky from blue to dusk orange to night blue), cloud gloom, fog, rain, snow and
+     storm flashes; torches, candles and hearths light up nearby at night; your lantern at night.
+   - Combat shows in 3D: red ground warnings that fill up before a monster's big attack (circle,
+     cone, charge line, thrown bolt; green ring for a heal), health bars, flying shots, damage
+     numbers and words ("Dodged!", "Parry!"), emote icons.
+   - Animations: walking, sword swings, guarding, dodge rolls, lying downed, sitting, reviving,
+     dizzy when stunned; monsters lunge when they attack and topple when beaten.
+   - Walls and trees right in front of you cut away so they never hide you.
 4. **Graphics settings**: view (2D/3D), quality, shadows, effects, frame-rate cap, auto-detect.
 5. **3D by default on capable devices** once it does everything 2D does and is fast enough.
