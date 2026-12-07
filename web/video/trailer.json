@@ -1,0 +1,62 @@
+[
+  {
+    "src": "/video/clip-01.webm",
+    "view": "3d",
+    "caption": "Step out of the Crossroads Inn — in full 3D…"
+  },
+  {
+    "src": "/video/clip-02.webm",
+    "view": "2d",
+    "caption": "…or classic 2D pixel art. Switch any time."
+  },
+  {
+    "src": "/video/clip-03.webm",
+    "view": "3d",
+    "caption": "Warm fires, cold ale, a bard who takes requests"
+  },
+  {
+    "src": "/video/clip-04.webm",
+    "view": "3d",
+    "caption": "Chop, gather, fish, farm, chat, camp"
+  },
+  {
+    "src": "/video/clip-05.webm",
+    "view": "2d",
+    "caption": "Rent a plot and grow your own crops"
+  },
+  {
+    "src": "/video/clip-06.webm",
+    "view": "3d",
+    "caption": "Villages full of people living their lives"
+  },
+  {
+    "src": "/video/clip-07.webm",
+    "view": "3d",
+    "caption": "Real-time action combat against fearsome beasts"
+  },
+  {
+    "src": "/video/clip-08.webm",
+    "view": "2d",
+    "caption": "Goblins, wolves, trolls and worse"
+  },
+  {
+    "src": "/video/clip-09.webm",
+    "view": "3d",
+    "caption": "Sail to Saltcove's shores"
+  },
+  {
+    "src": "/video/clip-10.webm",
+    "view": "3d",
+    "caption": "Brave the snows of Greyspire Pass"
+  },
+  {
+    "src": "/video/clip-11.webm",
+    "view": "3d",
+    "caption": "Explore the Ashen Ruins… if you dare"
+  },
+  {
+    "src": "/video/clip-12.webm",
+    "view": "2d",
+    "caption": "Day turns to night. Seasons change. Your tale is yours."
+  }
+]

@@ -3,6 +3,27 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — 2D v3 shingles, amber firelight, body-aware labels — overall 6.9/10 (v2: 6.8)
+
+| Line | v2 | v3 | Most important fix |
+|---|:-:|:-:|---|
+| World / tiles | 7 | 7 | Snow-to-grass and ruin-grass edge tiles (greyspire, ruins-night). |
+| Buildings | 6 | 7 | Shingles work; add a ridge cap and chimney on the big roofs. |
+| Characters | 7 | 7 | 1-px outline on the faded player. |
+| NPCs | 7 | 7 | Vary shirts/tabards (too much orange/brown; Hale and Brienne both white). |
+| Monsters | 8 | 8 | — |
+| Props / life | 7 | 7 | Seat the stall awning on its counter. |
+| Lighting & night | 6 | 7 | Stacked discs band into rings; light on grass goes lime. Smooth gradient, redder tint. |
+| Weather | 7 | 7 | Snow caps on pines and rocks. |
+| UI in world | 6 | **5** | Regression: avoidance hid most names (people: none; Tamsin, Hale, Hugo, Mira, nearest monster). More placement spots, hide only in real crowds, nearest first. |
+| Cohesion | 7 | 7 | Labels first, then light falloff. |
+
+Fixed for v4: names are placed nearest-to-you first and try seven spots (own, up, either side, up-sides, two up, under the feet) before hiding; firelight is 12 faint redder rings instead of 4 strong ones.
+
+## 2026-12-07 — 2D v2 — overall 6.8/10 (v1: 5.7)
+
+Under 7: Buildings 6 (flat orange roofs), Lighting 6 (white wash, no warm sources), UI 6 (names covering bodies). Fixed in v3: shingled roofs, warm firelight, window glow and grave lanterns, labels avoid bodies.
+
 ## 2026-12-07 — 2D v1 baseline (Phaser view, `npm run shots -- <dir> --2d`) — overall 5.7/10
 | Line | Score | Key issue |
 |---|:-:|---|

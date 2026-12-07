@@ -97,12 +97,17 @@ export class Lighting {
     this.rt.clear();
     this.glow.clear();
     const panes = this.pane.clear();
-    // Warm firelight: soft layered amber discs added over the lit places.
+    // Warm firelight: many faint orange discs stacked into a smooth falloff (few big steps showed
+    // as rings). Kept on the red side of amber so it adds warm, not lime, on green grass.
+    const RINGS = 12;
     const warm = (x: number, y: number, radius: number, strength: number) => {
       if (x + radius < ox || y + radius < oy || x - radius > ox + w || y - radius > oy + h) return;
       const k = Math.min(1, strength);
-      for (const [r, a, c] of [[1, 0.18, 0xff7a20], [0.75, 0.22, 0xff8a2c], [0.5, 0.28, 0xff9c3c], [0.28, 0.32, 0xffb050]] as const)
-        panes.fillStyle(c, a * k).fillCircle(x - ox, y - oy, radius * r);
+      for (let i = 0; i < RINGS; i++) {
+        const t = i / (RINGS - 1);
+        const g = Math.round(0x44 + t * 0x2c);
+        panes.fillStyle(0xff0000 | (g << 8) | 0x18, (1 / RINGS) * k).fillCircle(x - ox, y - oy, radius * (1 - t * 0.85));
+      }
     };
     this.rt.fill(nightColour(darkness), alpha);
     const draw = (x: number, y: number, radius: number, strength: number) => {

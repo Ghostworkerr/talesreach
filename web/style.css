@@ -138,3 +138,9 @@ th { font-family: Georgia, serif; }
 .houses { padding-left: 1.4em; }
 .houses li { margin: 6px 0; }
 .houses li b { font-family: Georgia, serif; }
+
+/* Homepage trailer: a 16:9 video in the hero, never taller than the screen. */
+.trailer { margin: 0; }
+.trailer video { width: 100%; height: auto; aspect-ratio: 16 / 9; background: #1b1611; image-rendering: auto; }
+.trailer figcaption, .gallery figcaption { font-size: 14px; color: var(--ink-soft); margin-top: 6px; }
+.gallery .shot { image-rendering: auto; }
