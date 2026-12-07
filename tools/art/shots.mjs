@@ -6,9 +6,11 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 
-const out = resolve(process.argv[2] ?? "shots");
+const out = resolve(process.argv[2] ?? ".art-shots/latest");
 const only = process.argv.slice(3);
-const scenes = JSON.parse(readFileSync(new URL("./scenes.json", import.meta.url), "utf8")).filter((s) => !only.length || only.includes(s.id));
+// "portrait-<kind>" asks for a close-up of one monster (not in scenes.json; for checking models).
+const listed = JSON.parse(readFileSync(new URL("./scenes.json", import.meta.url), "utf8"));
+const scenes = [...listed.filter((s) => !only.length || only.includes(s.id)), ...only.filter((id) => id.startsWith("portrait-")).map((id) => ({ id }))];
 mkdirSync(out, { recursive: true });
 const PORT = 5199;
 

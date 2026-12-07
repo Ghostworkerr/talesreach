@@ -167,7 +167,7 @@ export const NPC_LOOKS: Record<string, CharLook> = {
   trader: L({ skin: 0xe8b48c, hair: 0xeeeae2, hairStyle: 2, beard: 5, garment: "coat", top: 0x2f8f9e, trim: 0xd9b45a, sleeves: 0x2f8f9e, legs: 0x3a3a48, extras: ["purse"] }),
   guard_1: L({ skin: 0xe8b48c, hair: 0x6b4423, hairStyle: 1, garment: "armour", top: 0xc9ccd2, trim: 0x2d5ea8, sleeves: 0xb6bac2, pads: true, legs: 0x9da2ab, boots: 0x55585f, extras: ["helmet", "spear"] }),
   guard_2: L({ face: "soft", skin: 0xe8b48c, hair: 0xb5652e, hairStyle: 4, garment: "armour", top: 0xc9ccd2, trim: 0x2d5ea8, sleeves: 0xb6bac2, pads: true, legs: 0x9da2ab, boots: 0x55585f, extras: ["openHelm", "spear"] }),
-  fence: L({ skin: 0xc98d68, hair: 0x2a2220, hairStyle: 3, garment: "coat", top: 0x3d3a44, trim: 0x6b2a2a, sleeves: 0x3d3a44, legs: 0x2e2b33, boots: 0x231f22, extras: ["hood", "scarf"] }),
+  fence: L({ skin: 0xc98d68, hair: 0x2a2220, hairStyle: 3, hatMain: 0x3e6a4e, hatTrim: 0xc8a050, garment: "coat", top: 0x5a2e4a, trim: 0xc8a050, sleeves: 0x3d3a44, legs: 0x2e2b33, boots: 0x231f22, extras: ["hood", "scarf"] }),
   smith: L({ skin: 0xd99e78, hair: 0xb5521f, hairStyle: 1, beard: 8, top: 0xc7602a, trim: 0x8a3e18, sleeves: 0xd99e78, legs: 0x4a3a2e, boots: 0x2e241c, extras: ["apron", "hammer"], scale: 1.08 }),
   grocer: L({ face: "soft", skin: 0x8a5a3c, hair: 0x231a16, hairStyle: 7, garment: "dress", top: 0xe0782e, trim: 0xa04f1a, sleeves: 0xe0782e, legs: 0xe0782e, boots: 0x4a3426, extras: ["flourApron"] }),
   priestess: L({ face: "soft", skin: 0xf0c49c, hair: 0xe9c46a, hairStyle: 6, garment: "robe", top: 0xe6dcc6, trim: 0xd9772b, sleeves: 0xe6dcc6, legs: 0xe6dcc6, boots: 0x7a5a3a, extras: ["collar"] }),
@@ -469,7 +469,12 @@ function hatOn(h: Vox, look: CharLook, seed: number): number {
     return Y + 12;
   }
   if (look.extras.includes("hood")) {
-    const c = speckle(0x2e2b33, 0.06, seed);
+    // The hood is the character's own cloth colour (hatMain), with a lighter rim round the face.
+    const c = speckle(look.hatMain, 0.06, seed);
+    for (let x = -5; x <= 4; x++) {
+      h.set(x, Y - 1, 4, look.hatTrim);
+      h.set(x, Y + 8, 4, look.hatTrim);
+    }
     h.box(-5, Y - 1, -5, 4, Y + 9, 4, (x, y, z) => (z >= 3 && x >= -4 && x <= 3 && y >= Y && y <= Y + 7 ? null : c(x, y, z)));
     h.box(-4, Y + 8, 4, 3, Y + 8, 4, c);
     h.box(-1, Y + 10, -5, 0, Y + 10, -3, c);

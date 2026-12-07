@@ -99,18 +99,30 @@ function cast(s: Scene): SnapEntity[] {
     case "monsters-small":
     case "monsters-big": {
       // You stand at the back; the monsters in two rows in front of you.
-      const kinds = s.cast === "monsters-small" ? MOBS.slice(0, 11) : MOBS.slice(11);
-      const gap = s.cast === "monsters-small" ? 2.6 : 3.6;
+      const kinds = s.cast === "monsters-small" ? MOBS.slice(0, 11) : MOBS.slice(11).filter((k) => k !== "elder_wyrm");
+      const gap = s.cast === "monsters-small" ? 2.6 : 3.2;
+      const shift = s.cast === "monsters-small" ? 0 : -2.2;
       const perRow = Math.ceil(kinds.length / 2);
-      return [{ ...me, y: me.y - 2 * T }, ...kinds.map((k, i) => mob(k, x + ((i % perRow) - (perRow - 1) / 2) * gap, y + (i < perRow ? 0.5 : 3.5)))];
+      const row = kinds.map((k, i) => mob(k, x + shift + ((i % perRow) - (perRow - 1) / 2) * gap, y + (i < perRow ? 0.5 : 3.5)));
+      // The dragon is huge: give it its own space at the side.
+      if (s.cast === "monsters-big") row.push(mob("elder_wyrm", x + 8.2, y + 2.2));
+      return [{ ...me, y: me.y - 2 * T }, ...row];
     }
     default:
+      if (s.cast.startsWith("portrait:")) {
+        const kind = s.cast.slice(9);
+        const big = /wyrm|giant|golem|serpent|troll/.test(kind);
+        return [{ ...me, x: me.x - (big ? 4 : 1.2) * T, y: me.y - 0.5 * T }, mob(kind, x + (big ? 1.5 : 0.6), y + 0.2)];
+      }
       return [me];
   }
 }
 
 const id = new URLSearchParams(location.search).get("scene") ?? "inn";
-const scene = (scenes as Scene[]).find((s) => s.id === id) ?? (scenes as Scene[])[0]!;
+const portrait = id.startsWith("portrait-") ? id.slice(9) : "";
+const scene: Scene = portrait
+  ? { id, label: `Portrait: ${portrait}`, map: "crossroads", x: 64.5, y: 82.5, cast: `portrait:${portrait}`, zoom: 0.3 }
+  : ((scenes as Scene[]).find((s) => s.id === id) ?? (scenes as Scene[])[0]!);
 const entities = cast(scene);
 const snap: Snapshot = {
   map: scene.map,

@@ -114,9 +114,10 @@ export function voxMesh(v: Vox, scale: number, origin: V3 = [0, 0, 0]): VoxMesh 
   const solid = (x: number, y: number, z: number) => v.cells.has(`${x},${y},${z}`);
   for (const [k, colour] of v.cells) {
     const [x, y, z] = k.split(",").map(Number) as V3;
-    const r = ((colour >> 16) & 255) / 255;
-    const g = ((colour >> 8) & 255) / 255;
-    const b = (colour & 255) / 255;
+    // sRGB colours → linear light (what the GPU expects), so models come out rich, not washed out.
+    const r = Math.pow(((colour >> 16) & 255) / 255, 2.2);
+    const g = Math.pow(((colour >> 8) & 255) / 255, 2.2);
+    const b = Math.pow((colour & 255) / 255, 2.2);
     for (const f of FACES) {
       const [nx, ny, nz] = f.n;
       if (solid(x + nx, y + ny, z + nz)) continue;

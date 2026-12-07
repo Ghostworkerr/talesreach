@@ -198,20 +198,25 @@ export function buildMonster(kind: string, seed = 0): MonsterModel {
         f.armR.box(4, -8, 0, 7, -6, 3, 0x5a3e24);
       });
     case "ghoul":
-      return humanoid(base({ skin: 0x9aa890, face: "plain", hairStyle: 2, hair: 0x3a3a34, top: 0x5a5448, trim: 0x3a362e, sleeves: 0x9aa890, legs: 0x4a4638, boots: 0x9aa890 }), seed, 1, (f) => {
+      return humanoid(base({ skin: 0x8aa07a, face: "plain", hairStyle: 0, hair: 0x3a3a34, top: 0x5a5448, trim: 0x3a362e, sleeves: 0x9aa890, legs: 0x4a4638, boots: 0x9aa890 }), seed, 1, (f) => {
         // Hollow glowing eyes and long claws; torn rags.
         f.head.box(-3, 16, 3, -2, 17, 3, 0x101010);
         f.head.box(1, 16, 3, 2, 17, 3, 0x101010);
         f.head.set(-3, 16, 3, 0xc0ff60);
         f.head.set(2, 16, 3, 0xc0ff60);
+        // Long arms that hang past the knees, ending in pale claws.
         for (const arm of [f.armL, f.armR]) {
           const x = arm === f.armL ? -6 : 4;
-          arm.box(x, 3, 0, x + 1, 4, 1, 0xd8d8c0);
+          arm.box(x, 1, -1, x + 1, 6, 0, 0x8aa07a);
+          arm.box(x, -1, 0, x + 1, 0, 1, 0xe8e8d0);
+          arm.set(x, -2, 1, 0xe8e8d0);
+          arm.set(x + 1, -2, 1, 0xe8e8d0);
         }
+        f.head.box(-4, 21, -4, 3, 21, 3, 0x9aa890); // bald, sickly scalp
         for (let x = -4; x <= 3; x += 2) f.torso.set(x, 5, 1, 0x5a5448);
       });
     case "bandit":
-      return humanoid(base({ skin: 0xd8a07a, hairStyle: 1, hair: 0x3a2618, top: 0x6b4a2e, trim: 0x2e2218, sleeves: 0x4a3a2a, legs: 0x3a3028, boots: 0x231a12, extras: ["hood"] }), seed, 1, (f) => {
+      return humanoid(base({ skin: 0xd8a07a, hairStyle: 1, hair: 0x3a2618, top: 0x6b4a2e, trim: 0x2e2218, sleeves: 0x4a3a2a, legs: 0x3a3028, boots: 0x231a12, hatMain: 0x7a5232, hatTrim: 0x4a3220, extras: ["hood"] }), seed, 1, (f) => {
         f.head.box(-4, 13, 4, 3, 15, 4, 0xa82a22); // red face mask
         f.head.box(-5, 13, -1, 4, 14, 3, 0xa82a22);
         f.armR.box(5, -4, 1, 5, 5, 1, 0xc8ccd2); // sword
@@ -220,10 +225,11 @@ export function buildMonster(kind: string, seed = 0): MonsterModel {
     case "smuggler":
       return humanoid(base({ skin: 0xc8906a, hairStyle: 2, hair: 0x2a1e18, beard: 3, garment: "coat", top: 0x2a3e62, trim: 0xd8b45a, sleeves: 0x2a3e62, legs: 0x5a4632, boots: 0x231a12 }), seed, 1, (f) => {
         // Tricorn hat and an eye patch; a cutlass.
-        f.head.box(-6, 21, -5, 5, 21, 4, 0x1e1a1e);
-        f.head.box(-4, 22, -3, 3, 23, 2, 0x1e1a1e);
-        f.head.box(-6, 22, -5, -5, 22, 4, 0x1e1a1e);
-        f.head.box(4, 22, -5, 5, 22, 4, 0x1e1a1e);
+        // A brown tricorn with a gold trim and a red bandana showing under it.
+        f.head.box(-4, 21, -4, 3, 21, 3, 0x4a3424);
+        f.head.box(-3, 22, -3, 2, 24, 2, 0x4a3424);
+        f.head.box(-4, 22, -4, 3, 22, -4, 0xc8a040);
+        f.head.box(-4, 20, -4, 3, 20, 3, 0xb83a2a);
         f.head.box(-3, 16, 3, -2, 17, 4, 0x101010);
         f.head.box(-4, 18, 3, 3, 18, 3, 0x101010);
         for (let y = -3; y <= 4; y++) f.armR.set(5 + (y < 0 ? 1 : 0), y, 1, 0xd0d4da);
@@ -232,7 +238,10 @@ export function buildMonster(kind: string, seed = 0): MonsterModel {
     case "skeleton":
       return skeleton(seed);
     case "cultist":
-      return humanoid(base({ skin: 0x2a1418, hairStyle: 0, garment: "robe", top: 0x5a1a22, trim: 0xc8a040, sleeves: 0x5a1a22, legs: 0x5a1a22, boots: 0x1a1012, extras: ["hood"] }), seed, 1, (f) => {
+      return humanoid(base({ skin: 0x2a1418, hairStyle: 0, garment: "robe", top: 0x5a1a22, trim: 0xc8a040, sleeves: 0x5a1a22, legs: 0x5a1a22, boots: 0x1a1012, hatMain: 0x8a1e2a, hatTrim: 0xc8a040, extras: ["hood"] }), seed, 1.12, (f) => {
+        // A tall pointed hood, and a shadowed face with burning eyes.
+        for (let i = 0; i < 5; i++) f.head.box(-3 + Math.floor(i / 2), 23 + i, -3 + Math.floor(i / 2), 2 - Math.floor(i / 2), 23 + i, 2 - Math.floor(i / 2), tint(0x8a1e2a, 1 - i * 0.04));
+        f.head.box(-4, 13, 3, 3, 20, 3, 0x14080a);
         f.head.set(-3, 16, 3, 0xff5030);
         f.head.set(2, 16, 3, 0xff5030);
         f.torso.box(-1, 8, 2, 0, 10, 2, 0xe8c050); // sigil
@@ -369,12 +378,21 @@ function serpent(seed: number): MonsterModel {
   const torso = new Vox();
   const head = new Vox();
   const scale = speckle(0x2a8a8a, 0.12, seed);
-  // Coils rising out of the water, then the neck.
-  const coil = (cx: number, cz: number, r: number) => {
-    for (let a = 0; a < Math.PI; a += 0.12) torso.blob(cx, Math.sin(a) * r, cz + Math.cos(a) * r, 2.2, 2.2, 2.2, (x, y, z) => (z > cz + 1 && y < 1 ? 0xa8d8c0 : scale(x, y, z)));
-  };
-  coil(-6, -6, 5);
-  coil(5, -4, 4);
+  // One continuous body winding in an S along the ground in humps, thin at the tail, a pale
+  // belly underneath and an orange fin along the spine; then the neck rears up.
+  const steps = 60;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const z = -15 + t * 18;
+    const x = Math.sin(t * Math.PI * 2.2) * 4;
+    const hump = Math.max(0, Math.sin(t * Math.PI * 3)) * 2.5;
+    const r = 1.1 + t * 1.5;
+    const y = r + hump;
+    torso.blob(x, y, z, r, r, r, (vx, vy, vz) => (vy < y - r * 0.4 ? 0xbfe4cc : scale(vx, vy, vz)));
+    if (i % 3 === 0) torso.set(Math.round(x), Math.round(y + r) + 1, Math.round(z), 0xe0a040);
+  }
+  torso.set(Math.round(Math.sin(0) * 4), 1, -16, 0xe0a040); // tail fin
+  torso.box(-1, 1, -17, 0, 2, -16, 0xe0a040);
   for (let y = 0; y <= 14; y++) torso.blob(Math.sin(y / 4) * 1.5, y, 3 + y * 0.2, 2.4, 1, 2.4, scale);
   for (let y = 2; y <= 14; y += 2) torso.box(-1, y, 0, 0, y, 0, 0xe0a040); // fin ridge
   head.box(-3, 14, 4, 2, 18, 10, speckle(0x2a8a8a, 0.1, seed + 1));

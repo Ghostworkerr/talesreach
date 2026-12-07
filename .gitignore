@@ -12,3 +12,4 @@ Thumbs.db
 *.log
 .neon
 client/dist-crazygames/
+.art-shots/

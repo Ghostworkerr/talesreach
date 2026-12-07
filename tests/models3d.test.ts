@@ -54,3 +54,41 @@ describe("voxel meshing", () => {
     expect(voxMesh(two, 1).idx.length / 6).toBe(10);
   });
 });
+
+describe("3D towns and nature", () => {
+  it("finds the town's buildings with their doors, and draws them as real houses", async () => {
+    const { parseTerrain } = await import("@talesreach/shared");
+    const { readFileSync } = await import("node:fs");
+    const { findTownscape, buildTownscape } = await import("../client/src/three/buildings.js");
+    const t = parseTerrain(JSON.parse(readFileSync(new URL("../assets/maps/crossroads/terrain.json", import.meta.url), "utf8")));
+    const town = findTownscape(t, "crossroads");
+    expect(town.buildings.length).toBeGreaterThanOrEqual(8);
+    // The inn's double door is found (scenery cottages with no door in 2D get one drawn in the middle).
+    expect(town.buildings.some((b) => b.doors.length === 2)).toBe(true);
+    expect(town.buildings.filter((b) => b.doors.length > 0).length).toBeGreaterThanOrEqual(5);
+    const mesh = buildTownscape(town);
+    expect(mesh.solid.idx.length).toBeGreaterThan(1000);
+    expect(mesh.glow.idx.length).toBeGreaterThan(0);
+    expect(mesh.lamps.length).toBeGreaterThan(0);
+    // Indoors there are no outdoor buildings.
+    expect(findTownscape(t, "inn").buildings).toHaveLength(0);
+  });
+
+  it("every prop the maps use has a model, and models face outwards", async () => {
+    const { buildProps, PROP_TILES } = await import("../client/src/three/props.js");
+    for (const kind of new Set(Object.values(PROP_TILES))) {
+      const m = buildProps([{ kind, x: 0, z: 0 }]);
+      if (kind === "tentR") continue; // drawn by its left half
+      expect(m.idx.length, kind).toBeGreaterThan(0);
+    }
+    // A ball's top faces point up (so it isn't hollow when seen from above).
+    const bush = buildProps([{ kind: "bush", x: 0, z: 0 }]);
+    let up = 0;
+    let down = 0;
+    for (let i = 0; i < bush.nrm.length; i += 3) {
+      if (bush.pos[i + 1]! > 0.5 && bush.nrm[i + 1]! > 0.3) up++;
+      if (bush.pos[i + 1]! > 0.5 && bush.nrm[i + 1]! < -0.3) down++;
+    }
+    expect(up).toBeGreaterThan(down);
+  });
+});

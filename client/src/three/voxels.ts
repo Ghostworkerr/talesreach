@@ -1,4 +1,5 @@
 import { INDOOR_MAPS, KIND_HEIGHT, NO_COLOUR, TERRAIN_KINDS, kindAt, type Terrain, type TerrainKind } from "@talesreach/shared";
+import { GROUND_DETAIL, PROP_TILES, PROP_TOPS, type PlacedProp } from "./props.js";
 
 /**
  * 3D upgrade: turning the map's own tiles into voxels. Nothing here touches the browser, so the
@@ -73,6 +74,8 @@ export interface ChunkMesh {
   overhead: MeshArrays;
   water: MeshArrays;
   lava: MeshArrays;
+  /** Trees, rocks, bushes… standing here, built as 3D models (props.ts) instead of flat pictures. */
+  props: PlacedProp[];
   /** Light sources in this chunk (tile coordinates of their centre; radius in tiles). */
   lights: { x: number; z: number; radius: number; strength: number; flicker: number }[];
 }
@@ -81,14 +84,50 @@ const empty = (): MeshArrays => ({ pos: [], uv: [], col: [], idx: [] });
 type V3 = [number, number, number];
 
 /** One textured quad: corners bottom-left, bottom-right, top-right, top-left (of the picture). */
-function quad(m: MeshArrays, c: [V3, V3, V3, V3], uv: readonly [number, number, number, number], shade: number) {
+function quad(m: MeshArrays, c: [V3, V3, V3, V3], uv: readonly [number, number, number, number], shade: number, tint?: (p: V3) => V3) {
   const base = m.pos.length / 3;
   for (const p of c) m.pos.push(p[0], p[1], p[2]);
   const [u0, v0, u1, v1] = uv;
   // The atlas is not flipped: v grows downwards like the picture, so a tile's top edge is v0.
   m.uv.push(u0, v1, u1, v1, u1, v0, u0, v0);
-  for (let i = 0; i < 4; i++) m.col.push(shade, shade, shade);
+  for (let i = 0; i < 4; i++) {
+    if (tint) {
+      const [r, g, b] = tint(c[i]!);
+      m.col.push(shade * r, shade * g, shade * b);
+    } else m.col.push(shade, shade, shade);
+  }
   m.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+/** Smooth value noise from whole-tile corners (shared by neighbouring tiles, so no seams). */
+function vnoise(x: number, z: number, scale: number, seed: number): number {
+  const fx = x / scale;
+  const fz = z / scale;
+  const ix = Math.floor(fx);
+  const iz = Math.floor(fz);
+  const tx = fx - ix;
+  const tz = fz - iz;
+  const h = (a: number, b: number) => {
+    let n = (a * 374761393 + b * 668265263 + seed * 982451653) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const sx = tx * tx * (3 - 2 * tx);
+  const sz = tz * tz * (3 - 2 * tz);
+  const a = h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * sx;
+  const b = h(ix, iz + 1) + (h(ix + 1, iz + 1) - h(ix, iz + 1)) * sx;
+  return a + (b - a) * sz;
+}
+
+/** Ground colour variation: big soft patches plus small ones; snow is pushed to white. */
+function mottle(x: number, z: number, snow: boolean, grass = false): V3 {
+  const k = 0.86 + vnoise(x, z, 6, 1) * 0.16 + vnoise(x, z, 1, 2) * 0.08;
+  if (snow) return [1.72 * k, 1.78 * k, 1.9 * k];
+  // Grass: from the tile's neon lime to a warm meadow green, sunnier in the light patches.
+  // (Linear-light factors: about ×0.8 red, ×0.88 green, ×1.2 blue as you'd see them.)
+  if (grass) return [k * (0.96 + (k - 0.9) * 0.5), k * 0.97, k * 0.94];
+  // A touch warmer in the light patches, cooler in the dark ones.
+  return [k * (0.74 + (k - 0.9) * 0.4), k * 0.9, k * (0.8 - (k - 0.9) * 0.3)];
 }
 
 /** Number of quads in a mesh (for tests and stats). */
@@ -98,9 +137,10 @@ export const quads = (m: MeshArrays) => m.idx.length / 6;
  * Build one chunk's voxels. `terrain` is the whole map's (so walls know their neighbours across
  * chunk edges); `chunk` holds this chunk's tiles (the same files the 2D view streams).
  */
-export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapName: string): ChunkMesh {
-  const out: ChunkMesh = { solid: empty(), cutout: empty(), overhead: empty(), water: empty(), lava: empty(), lights: [] };
+export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapName: string, covered?: Uint8Array): ChunkMesh {
+  const out: ChunkMesh = { solid: empty(), cutout: empty(), overhead: empty(), water: empty(), lava: empty(), props: [], lights: [] };
   const indoors = INDOOR_MAPS.includes(mapName);
+  const snowMap = mapName === "highpass";
   const L = (name: string, lx: number, ly: number) => chunk.layers[name]?.[ly]?.[lx] ?? 0;
   const kind = (tx: number, ty: number): TerrainKind => (tx < 0 || ty < 0 || tx >= terrain.w || ty >= terrain.h ? "x" : kindAt(terrain, tx, ty));
   const upright = (k: TerrainKind) => k === "r" || (k === "f" && !indoors);
@@ -129,11 +169,19 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
         const level = KIND_HEIGHT[k];
         const uv = uvOf(ground);
         if (uv) {
-          quad(k === "w" ? out.water : out.lava, [[x0, level, z1], [x1, level, z1], [x1, level, z0], [x0, level, z0]], uv, 1);
           const dry = (dx: number, dy: number) => {
             const n = kind(tx + dx, ty + dy);
             return n !== "w" && n !== "l";
           };
+          // Water: corners touching land are brighter than 1 (the shader draws lapping foam there),
+          // open water a little deeper.
+          const shore = (p: V3): V3 => {
+            const cx = Math.round(p[0]) - tx;
+            const cz = Math.round(p[2]) - ty;
+            const edge = dry(cx - 1, cz - 1) || dry(cx, cz - 1) || dry(cx - 1, cz) || dry(cx, cz);
+            return edge ? [1.5, 1.5, 1.5] : [0.82, 0.9, 0.95];
+          };
+          quad(k === "w" ? out.water : out.lava, [[x0, level, z1], [x1, level, z1], [x1, level, z0], [x0, level, z0]], uv, 1, k === "w" ? shore : undefined);
           if (dry(0, -1)) quad(out.solid, [[x0, level, z0], [x1, level, z0], [x1, 0, z0], [x0, 0, z0]], uv, 0.5);
           if (dry(-1, 0)) quad(out.solid, [[x0, level, z1], [x0, level, z0], [x0, 0, z0], [x0, 0, z1]], uv, 0.45);
           if (dry(1, 0)) quad(out.solid, [[x1, level, z0], [x1, level, z1], [x1, 0, z1], [x1, 0, z0]], uv, 0.45);
@@ -141,9 +189,18 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
         continue;
       }
 
-      // ---- the floor
+      // ---- the floor: outdoors gently mottled (soft patches, no tile grid), snow made white
       const floorUv = uvOf(ground) ?? (k === "W" ? uvOf(wall) : null);
-      if (floorUv) quad(out.solid, [[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], floorUv, 1);
+      if (floorUv) {
+        const gc = terrain.ground[ty * terrain.w + tx] ?? NO_COLOUR;
+        const grey = gc !== NO_COLOUR && Math.abs(((gc >> 8) & 15) - (gc & 15)) <= 1 && Math.abs(((gc >> 4) & 15) - (gc & 15)) <= 1 && (gc & 15) >= 8;
+        const snowy = snowMap && grey;
+        const grassy = gc !== NO_COLOUR && ((gc >> 4) & 15) > ((gc >> 8) & 15) + 1 && ((gc >> 4) & 15) > (gc & 15) + 1;
+        quad(out.solid, [[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], floorUv, 1, indoors ? undefined : (p) => mottle(p[0], p[2], snowy, grassy));
+      }
+
+      // Drawn as a real 3D model instead (buildings, ruined walls: see buildings.ts).
+      if (covered?.[ty * terrain.w + tx]) continue;
 
       // ---- walls and buildings: a block, its front showing the 2D tiles stood up
       if (k === "W") {
@@ -187,7 +244,13 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
 
       // ---- trees, fences, rocks, bushes: upright cut-outs
       if (upright(k)) {
-        const uv = uvOf(furn || decor || wall);
+        const gid = furn || decor || wall;
+        const model = PROP_TILES[gid];
+        if (model) {
+          out.props.push({ kind: model, x: tx, z: ty });
+          continue;
+        }
+        const uv = uvOf(gid);
         const zc = ty + 0.5;
         if (uv) quad(out.cutout, [[x0, 0, zc], [x1, 0, zc], [x1, 1, zc], [x0, 1, zc]], uv, 1);
       }
@@ -196,6 +259,11 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
       if (k === "." || k === "x") {
         let lift = 0.01;
         for (const g of [decor, furn, wall]) {
+          const detail = GROUND_DETAIL[g];
+          if (detail) {
+            out.props.push({ kind: detail, x: tx, z: ty });
+            continue;
+          }
           const uv = uvOf(g);
           if (!uv) continue;
           quad(out.cutout, [[x0, lift, z1], [x1, lift, z1], [x1, lift, z0], [x0, lift, z0]], uv, 1);
@@ -205,6 +273,11 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
 
       // ---- overhead tiles: stacked on an upright thing below them in the same column, else floating
       if (above) {
+        // The crown of a tree (or top of a pillar, an awning) standing just below: part of its model.
+        if (PROP_TOPS.has(above)) {
+          const below = ly + 1 < chunk.h ? L("Furniture", lx, ly + 1) || L("Decor", lx, ly + 1) || L("Walls", lx, ly + 1) : 0;
+          if (PROP_TILES[below] || (ly + 1 >= chunk.h && upright(kind(tx, ty + 1)))) continue;
+        }
         const uv = uvOf(above);
         if (!uv) continue;
         let stackOn = -1;

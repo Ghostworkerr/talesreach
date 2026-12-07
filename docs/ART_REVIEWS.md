@@ -3,6 +3,50 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — v4 ground, monsters, see-through — overall 6.6/10
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 7 | Enemies read from above (cultist hood, ghoul claws, smuggler hat); silhouettes behind walls. Some labels still collide (Yara/Bram, Goblin Shaman/Bog Lurker). |
+| Character variety | 7 | Monsters clearly their own kinds; villagers distinct. |
+| Architecture | 7 | Varied roofs and plaster; big halls get porches, signs, chimneys. Inn front still a long run of identical windows; thatch looks like planks. |
+| Nature & props | 7 | Meadow-green grass, leafy tufts, hedges, snowy grey-blue rocks. |
+| Lighting & mood | 6 | Warmer day sun. Night grass looked unlit; ruins-night lacks contrast and a warm accent. |
+| Consistency | 6 | Ghosts showed behind crates; ground edges are pixel staircases; snow shows a tile grid. |
+| Faithfulness | 7 | Layouts kept; dragon was off-frame in the line-up. |
+| Polish | 6 | Flat water with no shoreline or ripples; Saltcove has no coastal props; smuggler looked lying down. |
+
+## 2026-12-07 — v3 nature, light, variety — overall 6.4/10
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 6 | Every object now reads as what it is; labels ~16 px. Short of 7: Ghoul hidden behind the ruin wall and a crab under a tree (label only); labels collide; bars cross labels; Bandit/Cultist/Smuggler weak from above. |
+| Character variety | 7 | Real colour range in people.png; monsters split better. Still one body shape; three white-armour guards look alike. |
+| Architecture | 7 | Mixed terracotta, deep red, thatch and slate roofs; two-storey hall with two chimneys and a sign. Inn front still long and repetitive; thatch looks like planks; inn interior unchanged. |
+| Nature & props | 6 | Up from 3: lovely forest, fruit trees, chunky hedges, snowy pines, 3D dead trees. Crops shrank to specks; tufts look like black scratches; water and sand flat; stalls read as flags; tan rocks on snow. |
+| Lighting & mood | 6 | Up from 4: millbrook-night is the best image yet; ruins moonlit. Bright unlit grass patches at night; neon-lime day grass; near-black shadows; grey snow with a grid. |
+| Consistency | 6 | Up from 4: no paper/3D clash. Pixel-tile ground edges under smooth models; unlit night grass; label overlaps; hard wedge in the see-through on a pillar. |
+| Faithfulness | 7 | Same layouts; real trees, hedges, stalls. Crops nearly gone; Saltcove lacks coastal props. |
+| Polish | 6 | people, forest, millbrook-night, beside-building shareable; wide day shots still prototype-like (neon fields, flat water, empty plazas). |
+
+**Top 5 next:** ground pass (calmer grass, softer edges, white snow, better water); night grass bug; hidden-creature outlines and label/bar layout; visible crops, green tufts, bigger flowers; enemy silhouettes from above and break up the inn front.
+
+**Regressions:** crops became specks; grass went neon lime; night grass unlit; bigger labels collide more.
+
+## 2026-12-07 — v2 real buildings — overall 4.9/10
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 6 | Buildings read at a glance (gable, door, windows, chimney). Weak enemies (Bandit, Cultist, Smuggler, Ghoul, Shaman, Lurker) still need labels; outdoor labels ~10 px. |
+| Character variety | 6 | Unchanged from v1: too many pale villagers, Sly Wren a charcoal box, one body shape. |
+| Architecture | 6 | Up from 2 — biggest jump. Stone footing, timber frame, plank doors, shuttered windows, tiled roofs, chimneys; ruins are mossy stacked stone. Short of 7: one kit, one colour scheme; inn is a long flat box with ~14 identical windows; details too small at game zoom; inn interior unchanged. |
+| Nature & props | 3 | Unchanged: trees, bushes, rocks, crops, stalls still flat cards. |
+| Lighting & mood | 4 | Unchanged: flat day, dim grey night, grey snow. |
+| Consistency | 4 | Up from 3: no false see-through on buildings; but 3D houses next to paper trees clash; dither artefacts; grass seams. |
+| Faithfulness | 6 | Buildings in the same places as 2D; trees/crops/stalls still stand-ins; no local styles. |
+| Polish | 4 | beside-building and people shots are shareable; wide shots still prototype. |
+
+**To reach 7:** 3D trees/bushes/hedges/rocks/crops/stalls/fences/grass tufts; warm sun + cool shadows, moonlit nights with lantern/window light, white snow; building variety (roof colours, thatch, stone, two storeys, local styles), break up the inn (porch, sign, two chimneys), bigger lanterns; labels ≥14 px, bars above names, hidden-creature outlines, fix weak enemies, saturated villager colours; smooth fade, no seams, Ashmaw placement.
+
+**Regressions:** none; the style clash between 3D houses and flat trees is now the most visible problem.
+
 ## 2026-12-07 — v1 people and monsters — overall 3.9/10
 | Line | Score | Evidence |
 |---|:-:|---|

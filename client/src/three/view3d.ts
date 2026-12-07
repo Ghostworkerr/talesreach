@@ -6,6 +6,11 @@ import { BETA_MAPS, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type Mes
 import { NPC_LOOKS, VS, buildPerson, lookFromAppearance, lookFromNpcFrame, type Figure3, type FramePixels } from "./characters";
 import { buildMonster } from "./monsters";
 import { voxMesh } from "./voxelKit";
+import { buildTownscape, findTownscape, type PolyMesh, type Townscape } from "./buildings";
+import { buildProps, type PropKind } from "./props";
+
+/** Props big enough to hide a person (they trigger the see-through silhouette). */
+const TALL_PROPS = new Set<PropKind>(["pine", "oak", "fruit", "dead", "deadTall", "pillar", "tentL"]);
 
 /**
  * The 3D view (3D upgrade, steps 2–3). It draws the same live world the 2D view does — same
@@ -86,6 +91,8 @@ interface Figure {
   armR: THREE.Mesh;
   body: THREE.Group;
   label: THREE.Sprite;
+  /** Where the name sits when nothing crowds it. */
+  labelY: number;
   bar: { bg: THREE.Sprite; fill: THREE.Sprite } | null;
   last: THREE.Vector2;
   walk: number;
@@ -107,13 +114,15 @@ interface Floater {
 const cutUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
 const cutWide = { value: 0 };
 const cutCam = { value: new THREE.Vector3() };
+/** 0 by day, 1 in deep night (outdoors): drives the night colour grade. */
+const nightUniform = { value: 0 };
 
 /**
  * Never let a wall, roof or tree hide you, but never open anything that isn't hiding you either.
  * Indoors the whole front wall opens like a dolls' house. Outdoors only what lies on the line from
  * you to the camera turns see-through: a round window with a soft dotted rim.
  */
-function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean): M {
+function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night = true): M {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCut = cutUniform;
     sh.uniforms.uCutWide = cutWide;
@@ -134,17 +143,96 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean): M {
       float cR = length(cW - cD * cT);
       float cMax = ${overhead ? "1.8" : "1.3"};
       if (cT > 0.4) {
-        if (cR < cMax) discard;
-        if (cR < cMax + 0.35 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard;
+        // A soft edge: an ordered-dither fade over the last half tile (reads as a smooth fade).
+        float fade = (cR - cMax) / 0.5;
+        if (fade < 1.0) {
+          vec2 q = mod(floor(gl_FragCoord.xy), 4.0);
+          float bayer = (mod(q.x + q.y * 2.0, 4.0) * 4.0 + mod(q.x * 2.0 + q.y, 4.0)) / 16.0;
+          if (fade < bayer) discard;
+        }
       }
     }
   }`;
+    sh.uniforms.uNight = nightUniform;
+    // Night grade: as it gets dark, the world's colours drain toward cool moonlight (people and
+    // monsters are not graded, so they stay easy to see). Lit windows skip it.
+    const grade = night
+      ? "\n  float nLum = dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11));\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, nLum * vec3(0.72, 0.9, 1.45), uNight * 0.7 * (1.0 - clamp((gl_FragColor.r - gl_FragColor.b) * 4.0, 0.0, 0.85)));"
+      : "";
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;")
-      .replace("void main() {", `void main() {\n  ${test}`);
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;\nuniform float uNight;")
+      .replace("void main() {", `void main() {\n  ${test}`)
+      .replace("#include <opaque_fragment>", `#include <opaque_fragment>${grade}`);
   };
-  mat.customProgramCacheKey = () => (overhead ? "cut-over" : "cut");
+  mat.customProgramCacheKey = () => (overhead ? "cut-over" : "cut") + (night ? "-n" : "");
   return mat;
+}
+
+/** Seconds since start, for moving water. */
+const timeUniform = { value: 0 };
+
+/**
+ * Living water: slow crossing ripples that catch the light, and foam lapping where it meets land
+ * (shore corners carry a vertex colour above 1, see voxels.ts). Graded for night like the world.
+ */
+function waterLook<M extends THREE.Material>(mat: M): M {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = timeUniform;
+    sh.uniforms.uNight = nightUniform;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorldW;")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorldW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorldW;\nuniform float uTime;\nuniform float uNight;")
+      .replace(
+        "#include <opaque_fragment>",
+        `#include <opaque_fragment>
+  vec2 wp = vWorldW.xz;
+  float r1 = sin(wp.x * 2.6 + uTime * 1.1 + sin(wp.y * 1.7 + uTime * 0.6) * 1.8);
+  float r2 = sin(wp.y * 3.1 - uTime * 0.9 + sin(wp.x * 1.3 - uTime * 0.4) * 1.8);
+  float glint = smoothstep(0.72, 1.0, r1 * r2);
+  float foam = clamp((vColor.g - 1.0) * 2.0, 0.0, 1.0);
+  float lap = foam * (0.55 + 0.45 * sin(uTime * 1.6 + (wp.x + wp.y) * 2.2));
+  float day = 1.0 - uNight * 0.65;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 0.94, 0.97) * day, lap * 0.55);
+  gl_FragColor.rgb += glint * vec3(0.16, 0.2, 0.22) * day;
+  gl_FragColor.a = min(1.0, gl_FragColor.a + lap * 0.25);
+  float wLum = dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, wLum * vec3(0.72, 0.9, 1.45), uNight * 0.7);`,
+      );
+  };
+  mat.customProgramCacheKey = () => "water";
+  return mat;
+}
+
+/**
+ * Colour-grade the 2D sheet's grass for 3D: its neon lime (almost no blue) under real sunlight
+ * reads as acid; turn lime pixels into a softer meadow green. Only clearly lime pixels change.
+ */
+function gradeGrass(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i]!;
+    const g = d[i + 1]!;
+    const b = d[i + 2]!;
+    if (d[i + 3]! < 200 || g < 90 || g < r + 25 || g < b + 70) continue;
+    d[i] = r * 0.78;
+    d[i + 1] = g * 0.9;
+    d[i + 2] = b + (g - b) * 0.32;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function polyGeometry(m: PolyMesh): THREE.BufferGeometry | null {
+  if (!m.idx.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(m.nrm, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(m.col, 3));
+  g.setIndex(m.idx);
+  g.computeBoundingSphere();
+  return g;
 }
 
 function geometryOf(m: MeshArrays): THREE.BufferGeometry | null {
@@ -177,9 +265,12 @@ export class View3D {
   private readonly fxGroup = new THREE.Group();
   private readonly figures = new Map<string, Figure>();
   private terrain: Terrain | null = null;
+  private townscape: Townscape | null = null;
   private mapName = "";
   private indoors = false;
   private readonly chunks = new Map<string, THREE.Group | "loading">();
+  /** Window glass and lanterns: dark glass by day, warm light by night (see updateLight). */
+  private readonly glowMat = withCutaway(new THREE.MeshBasicMaterial({ vertexColors: true }), false, false);
   private lightSources: { x: number; z: number; radius: number; strength: number; flicker: number; chunk: string }[] = [];
   private running = false;
   private lastT = 0;
@@ -193,7 +284,7 @@ export class View3D {
   private readonly floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private atlas: { tex: THREE.Texture; w: number; h: number; rpgH: number } | null = null;
   private atlasLoading: Promise<void> | null = null;
-  private mats: { solid: THREE.Material; cutout: THREE.Material; overhead: THREE.Material; water: THREE.MeshLambertMaterial; lava: THREE.MeshBasicMaterial } | null = null;
+  private mats: { solid: THREE.Material; cutout: THREE.Material; overhead: THREE.Material; models: THREE.Material; hiders: THREE.Material; water: THREE.MeshLambertMaterial; lava: THREE.MeshBasicMaterial } | null = null;
   private readonly floaters: Floater[] = [];
   private readonly teleGroup = new THREE.Group();
   private readonly teleMats = {
@@ -225,10 +316,13 @@ export class View3D {
     const quality = p.quality;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "view3d";
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: quality !== "low", powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: quality !== "low", powerPreference: "high-performance", stencil: true });
     this.renderer.setClearColor(INDOOR_BG);
     this.renderer.shadowMap.enabled = this.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Gentle film-like tone mapping that keeps colours true (no blown-out highlights in bright sun).
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     this.scene.background = new THREE.Color(INDOOR_BG);
     this.scene.fog = new THREE.Fog(INDOOR_BG, 24, 52);
     this.scene.add(this.world, this.fxGroup, this.teleGroup);
@@ -248,7 +342,7 @@ export class View3D {
     s.far = 60;
     this.scene.add(this.sun, this.sun.target);
     // A warm glow that follows you, like lamplight.
-    this.lantern = new THREE.PointLight(0xffc890, 0, 8, 1.6);
+    this.lantern = new THREE.PointLight(0xff9a48, 0, 9, 1.4);
     this.scene.add(this.lantern);
     // Torches, candles and hearths nearby (a fixed few, moved to the closest each frame).
     for (let i = 0; i < (quality === "low" ? 2 : 5); i++) {
@@ -339,6 +433,7 @@ export class View3D {
       const ctx = c.getContext("2d")!;
       ctx.drawImage(rpg!, 0, 0);
       ctx.drawImage(indoor!, 0, rpg!.height);
+      gradeGrass(ctx, c.width, rpg!.height);
       const tex = new THREE.CanvasTexture(c);
       tex.flipY = false;
       tex.magFilter = THREE.NearestFilter;
@@ -351,7 +446,12 @@ export class View3D {
         solid: withCutaway(new THREE.MeshLambertMaterial(base), false),
         cutout: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), false),
         overhead: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), true),
-        water: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, transparent: true, opacity: 0.82, emissive: 0x0a2a40 }),
+        // Built 3D models (houses, ruins, props): plain vertex colours; outsides only, so a cut-away shows what is behind.
+        models: withCutaway(new THREE.MeshLambertMaterial({ vertexColors: true }), false),
+        // Things big enough to hide someone (buildings, ruin walls, trees, pillars): they mark the
+        // stencil, and hidden people/monsters show as silhouettes only there — never behind a crate.
+        hiders: withCutaway(new THREE.MeshLambertMaterial({ vertexColors: true, stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp }), false),
+        water: waterLook(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, transparent: true, opacity: 0.85, emissive: 0x0a2a40 })),
         lava: new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, color: 0xffd0a0 }),
       };
     });
@@ -362,7 +462,7 @@ export class View3D {
     const a = this.atlas;
     const r = a ? tileRect(gid, a.rpgH) : null;
     if (!a || !r) return null;
-    const e = 0.06;
+    const e = 0.3;
     return [(r.x + e) / a.w, (r.y + e) / a.h, (r.x + 16 - e) / a.w, (r.y + 16 - e) / a.h] as const;
   };
 
@@ -376,6 +476,20 @@ export class View3D {
     const t = parseTerrain(await res.json());
     if (this.mapName !== name) return;
     this.terrain = t;
+    // Real 3D buildings and ruins for the whole map (a few thousand triangles; always shown).
+    this.townscape = findTownscape(t, name);
+    const built = buildTownscape(this.townscape);
+    const town = polyGeometry(built.solid);
+    if (town && this.mats) {
+      const mesh = new THREE.Mesh(town, this.mats.hiders);
+      mesh.castShadow = this.shadows;
+      mesh.receiveShadow = this.shadows;
+      this.world.add(mesh);
+    }
+    const glow = polyGeometry(built.glow);
+    if (glow) this.world.add(new THREE.Mesh(glow, this.glowMat));
+    // Door lanterns give real light at night.
+    for (const l of built.lamps) this.lightSources.push({ x: l.x, z: l.z, radius: 3.2, strength: 0.75, flicker: 0.06, chunk: "town" });
     // A bed of the map's commonest ground colour underneath, so see-through tile edges never show the sky.
     const count = new Map<number, number>();
     for (const c of t.ground) if (c !== NO_COLOUR) count.set(c, (count.get(c) ?? 0) + 1);
@@ -437,7 +551,7 @@ export class View3D {
           if (this.chunks.get(key) === "loading") this.chunks.delete(key);
           return;
         }
-        const built = buildChunk(chunk, this.terrain, this.uvOf, map);
+        const built = buildChunk(chunk, this.terrain, this.uvOf, map, this.townscape?.covered);
         const group = new THREE.Group();
         const add = (m: MeshArrays, mat: THREE.Material, cast: boolean, receive = true) => {
           const g = geometryOf(m);
@@ -452,6 +566,15 @@ export class View3D {
         add(built.overhead, this.mats.overhead, true, false);
         add(built.water, this.mats.water, false);
         add(built.lava, this.mats.lava, false, false);
+        const popt = { snow: map === "highpass", dry: map === "ruins" };
+        for (const tall of [true, false]) {
+          const props = polyGeometry(buildProps(built.props.filter((p) => TALL_PROPS.has(p.kind) === tall), popt));
+          if (!props) continue;
+          const mesh = new THREE.Mesh(props, tall ? this.mats.hiders : this.mats.models);
+          mesh.castShadow = this.shadows;
+          mesh.receiveShadow = this.shadows;
+          group.add(mesh);
+        }
         this.world.add(group);
         this.chunks.set(key, group);
         for (const l of built.lights) this.lightSources.push({ ...l, chunk: key });
@@ -469,6 +592,26 @@ export class View3D {
   private sheetLoading = false;
   private readonly figureGeoms = new Map<string, { parts: Partial<Record<PartName, THREE.BufferGeometry>>; model: Figure3 & { scale?: number; quadruped?: boolean } }>();
   private readonly figureMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  /** Silhouettes drawn only where something stands in front (depth test reversed). */
+  private readonly ghostMats: Record<string, THREE.MeshBasicMaterial> = Object.fromEntries(
+    ([["me", 0x7fd8ff], ["player", 0xc8e8ff], ["npc", 0xffe0a0], ["mob", 0xff5a4a]] as const).map(([k, c]) => [
+      k,
+      new THREE.MeshBasicMaterial({
+        color: c,
+        // See-through, so a hidden monster reads as a shape behind the wall, not a painted blob.
+        transparent: true,
+        opacity: k === "me" ? 0.7 : 0.5,
+        depthFunc: THREE.GreaterDepth,
+        depthWrite: false,
+        stencilWrite: true,
+        stencilFunc: THREE.EqualStencilFunc,
+        stencilRef: 1,
+        stencilFail: THREE.KeepStencilOp,
+        stencilZFail: THREE.KeepStencilOp,
+        stencilZPass: THREE.KeepStencilOp,
+      }),
+    ]),
+  );
 
   private readonly pixels: FramePixels = (frame) => {
     const s = this.sheet;
@@ -553,6 +696,11 @@ export class View3D {
       const p = model.pivots[name];
       m.position.set(p[0] * VS, p[1] * VS, p[2] * VS);
       m.castShadow = this.shadows;
+      m.renderOrder = 2;
+      // Seen through walls and trees as a coloured silhouette, so danger (and you) is never hidden.
+      const ghost = new THREE.Mesh(geo, this.ghostMats[e.me ? "me" : e.kind]);
+      ghost.renderOrder = 1;
+      m.add(ghost);
       body.add(m);
       return m;
     };
@@ -563,19 +711,20 @@ export class View3D {
     const legL = mesh("legL");
     const legR = mesh("legR");
     const top = model.top * VS * scale;
-    const label = this.textSprite(e.name, e.me ? "#9fe3ff" : e.kind === "npc" ? "#ffe3a3" : e.kind === "mob" ? "#ff9a8a" : "#f3e6c8", 28, e.me ? 80 : 96);
-    label.position.y = top + 0.22;
+    const label = this.textSprite(e.name, e.me ? "#9fe3ff" : e.kind === "npc" ? "#ffe3a3" : e.kind === "mob" ? "#ff9a8a" : "#f3e6c8", 30, e.me ? 64 : 72);
+    const labelY = top + 0.2 + label.scale.y / 2;
+    label.position.y = labelY;
     root.add(label);
     let bar: Figure["bar"] = null;
     if (e.kind === "mob") {
       const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthTest: false }));
       bg.scale.set(0.9, 0.08, 1);
-      bg.position.y = top + 0.5;
+      bg.position.y = labelY + label.scale.y / 2 + 0.06;
       bg.renderOrder = 11;
       const fill = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x7fc85a, transparent: true, depthTest: false }));
       fill.center.set(0, 0.5);
       fill.scale.set(0.86, 0.05, 1);
-      fill.position.set(-0.43, top + 0.5, 0);
+      fill.position.set(-0.43, labelY + label.scale.y / 2 + 0.06, 0);
       fill.renderOrder = 12;
       root.add(bg, fill);
       bar = { bg, fill };
@@ -589,11 +738,51 @@ export class View3D {
     const sideOn = model.quadruped || /serpent|wyrm|crab|lurker/.test(e.mobKind ?? "");
     const heading = sideOn ? side * (Math.PI / 2 - 0.35) : e.me ? 0 : side * (0.15 + ((h >> 3) % 5) * 0.08);
     root.rotation.y = heading;
-    const f: Figure = { root, pose, head, legL, legR, armL, armR, body, label, bar, last: new THREE.Vector2(e.x, e.y), walk: 0, speed: 0, heading, key: fullKey, action: e.action ?? "", actAt: -10, quadruped: !!model.quadruped };
+    const f: Figure = { root, pose, head, legL, legR, armL, armR, body, label, labelY, bar, last: new THREE.Vector2(e.x, e.y), walk: 0, speed: 0, heading, key: fullKey, action: e.action ?? "", actAt: -10, quadruped: !!model.quadruped };
     this.figures.set(e.id, f);
     // Arrive with a little pop.
     root.scale.setScalar(0.01);
     return f;
+  }
+
+  /** Names never pile on top of each other: crowded ones step up a line, or hide if still crowded (you and monsters first). */
+  private declutterLabels(me: SnapEntity | null) {
+    const placed: [number, number, number, number][] = [];
+    const v = new THREE.Vector3();
+    const list = [...this.figures.entries()].map(([id, f]) => {
+      const pri = me && id === me.id ? -1e9 : f.bar ? -1e6 : 0;
+      return { f, d: pri + f.root.position.distanceToSquared(this.camTarget) };
+    });
+    list.sort((a, b) => a.d - b.d);
+    const h = this.renderer.domElement.clientHeight || 720;
+    const w = this.renderer.domElement.clientWidth || 1280;
+    for (const { f } of list) {
+      const s = f.label.scale;
+      let shown = false;
+      for (let step = 0; step < 3 && !shown; step++) {
+        const y = f.labelY + step * s.y * 0.9;
+        v.set(f.root.position.x, y, f.root.position.z).project(this.camera);
+        const cx = (v.x * 0.5 + 0.5) * w;
+        const cy = (-v.y * 0.5 + 0.5) * h;
+        // Size on screen from the sprite's world size at this distance.
+        const dist = this.camera.position.distanceTo(f.root.position);
+        const px = h / (2 * Math.tan(((this.camera as THREE.PerspectiveCamera).fov * Math.PI) / 360) * dist);
+        const hw = (s.x * px) / 2 + 2;
+        const hh = (s.y * px) / 2 - 2;
+        const r: [number, number, number, number] = [cx - hw, cy - hh, cx + hw, cy + hh];
+        if (placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1])) continue;
+        placed.push(r);
+        f.label.position.y = y;
+        if (f.bar) {
+          const by = y + s.y / 2 + 0.06;
+          f.bar.bg.position.y = by;
+          f.bar.fill.position.y = by;
+          placed.push([cx - hw, cy - hh - 12, cx + hw, cy - hh]);
+        }
+        shown = true;
+      }
+      f.label.visible = shown;
+    }
   }
 
   private textSprite(text: string, colour: string, px: number, perUnit = 64): THREE.Sprite {
@@ -886,16 +1075,25 @@ export class View3D {
       const sky = d < 0.5 ? DAY_SKY.clone().lerp(DUSK_SKY, d * 1.2) : DUSK_SKY.clone().lerp(NIGHT_SKY, Math.min(1, (d - 0.5) * 2.2));
       sky.lerp(GLOOM_SKY, g * (1 - d) * 0.8);
       bg.copy(sky);
-      this.hemi.color.copy(new THREE.Color(0xf4f0ff).lerp(new THREE.Color(0x6a7cb0), d));
-      this.hemi.intensity = 1.75 * (1 - 0.72 * d) * (1 - 0.3 * g);
-      this.sun.intensity = 1.7 * (1 - 0.9 * d) * (1 - 0.55 * g);
-      this.sun.color.copy(new THREE.Color(0xfff0d8).lerp(new THREE.Color(0xffa070), Math.min(1, d * 1.6)));
+      // Sky light: cool blue from above (so shade is blue), warm bounce from the ground; moonlit blue at night.
+      this.hemi.color.copy(new THREE.Color(0xd2e0ff).lerp(new THREE.Color(0x4a62b0), d));
+      this.hemi.groundColor.copy(new THREE.Color(0x7a6440).lerp(new THREE.Color(0x14182a), d));
+      this.hemi.intensity = (1.6 - 1.2 * d) * (1 - 0.25 * g);
+      // The sun: warm gold by day, orange at dusk, then pale blue moonlight that still casts shadows.
+      this.sun.intensity = (d < 0.6 ? 2.25 - 2.5 * d : 0.75 - 0.3 * (d - 0.6)) * (1 - 0.5 * g);
+      this.sun.color.copy(d < 0.5 ? new THREE.Color(0xffd89a).lerp(new THREE.Color(0xff9a5a), d * 2) : new THREE.Color(0xff9a5a).lerp(new THREE.Color(0x9ab4ff), Math.min(1, (d - 0.5) * 3)));
       const fogNear = light.weather === "fog" ? 6 : 26;
       fog.near = fogNear;
       fog.far = light.weather === "fog" ? 22 : 64;
-      this.lantern.intensity = 3 * Math.max(0, d - 0.25);
+      this.lantern.intensity = 7 * Math.max(0, d - 0.25);
       lampBoost = Math.max(0, d - 0.15) * 1.3;
     }
+    nightUniform.value = this.indoors ? 0 : Math.min(1, Math.max(0, (light.darkness - 0.3) * 1.8));
+    // Windows light up as it gets dark.
+    const night = this.indoors ? 1 : Math.min(1, Math.max(0, (light.darkness - 0.3) * 2.2));
+    // Glowing pools (lava, bog-light) dim at night instead of shining like daylight.
+    if (this.mats) this.mats.lava.color.setRGB(1, 0.82, 0.63).multiplyScalar(this.indoors ? 1 : 1 - 0.6 * Math.min(1, light.darkness));
+    this.glowMat.color.setRGB(0.09 + 1.05 * night, 0.15 + 0.95 * night, 0.42 + 0.5 * night);
     if (this.flash > 0) {
       this.hemi.intensity += this.flash * 3;
       this.flash = Math.max(0, this.flash - 0.08);
@@ -943,6 +1141,7 @@ export class View3D {
     }
     this.lastT = t;
     this.clock += dt;
+    timeUniform.value = this.clock;
     const snap = this.snapshot();
     if (!snap || snap.map !== this.mapName || !this.terrain) {
       this.renderer.render(this.scene, this.camera);
@@ -1006,6 +1205,9 @@ export class View3D {
     }
     this.updateLight(snap.light, mePos);
     this.updateWeather(snap.light.weather, dt, this.camTarget);
+    // Labels are sorted out against this frame's camera, so names never sit on top of each other.
+    this.camera.updateMatrixWorld();
+    this.declutterLabels(me);
     this.renderer.render(this.scene, this.camera);
   };
 
