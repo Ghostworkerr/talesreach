@@ -3,6 +3,15 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — 2D v5 body-aware labels, side spots, amber light — overall 7.1/10 (no line under 7)
+
+World 7, Buildings 7, Characters 7, NPCs 7, Monsters 8, Props 7, Lighting 7, Weather 7, UI in world 7 (was 6), Cohesion 7. No regressions.
+Fragile 7s to improve next: firelight on grass reads lime (make the tint ground-aware); pointer ticks are faint and missing on upward moves; the stepped snow-to-grass border in greyspire and the hard grass rectangles in ruins-night. Also wanted: a ridge and chimney on the big roofs, a 1-px outline on the faded player, more varied NPC shirts, and stall awnings seated on their counters.
+
+## 2026-12-07 — 2D v4 nearest-first labels, 12-ring firelight — overall 7.0/10
+
+UI 6 (Hale unnamed; Frost Giant over Yara; detached fallback names); the banding is fixed, but the light turned salmon-pink. Both were fixed in v5.
+
 ## 2026-12-07 — 2D v3 shingles, amber firelight, body-aware labels — overall 6.9/10 (v2: 6.8)
 
 | Line | v2 | v3 | Most important fix |
