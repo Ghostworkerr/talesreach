@@ -3,6 +3,22 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — v9 crops, ponds, snow path, interiors — overall 7.0/10
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 7 | No overlaps; bubble clear of labels. But monsters-small labels drifted onto the wrong creature (Bog Lurker over the Goblin Shaman); Tamsin unnamed under a bubble. |
+| Character variety | 7 | Unchanged: Sly Wren cube, alike guards, Bandit sword. |
+| Architecture | 7 | Inn interior much better: chairs with backs, a real bed, darkness outside. Inn front windows and bare hall walls hold it back. |
+| Nature & props | 8 | Farms lovely (tidy 3D plots), round pond with murky shallows, market and camp hold up. |
+| Lighting & mood | 7 | millbrook-night lovely; ruins-night unchanged. |
+| Consistency | 6 | Greyspire path, inn void and pond rim fixed. New: square patches on the saltcove waterline; greyspire snow/grass blocks; rectangular see-through on the ruins pillar. |
+| Faithfulness | 7 | Farms now match 2D; smuggler on its side. |
+| Polish | 7 | Farms, life, market, inn hall, people, forest, millbrook-night shareable; ruins-night not yet. |
+
+**Top 5 next:** saltcove waterline patches; greyspire snow/grass edges; ruins pillar fade + warm lights; labels above their own creature; inn front variety and hall dressing.
+
+**Regressions:** saltcove square patches; misattributed monster labels; Tamsin's name hidden.
+
 ## 2026-12-07 — v8 shorelines, market life, camp — overall 6.8/10
 | Line | Score | Evidence |
 |---|:-:|---|

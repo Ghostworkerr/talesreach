@@ -1,6 +1,6 @@
 import { INDOOR_MAPS, KIND_HEIGHT, NO_COLOUR, TERRAIN_KINDS, kindAt, type Terrain, type TerrainKind } from "@talesreach/shared";
 import { hash3 } from "./voxelKit.js";
-import { GROUND_DETAIL, INDOOR_MODELS, PROP_TILES, PROP_TOPS, type PlacedProp, type PropKind } from "./props.js";
+import { GROUND_DETAIL, INDOOR_MODELS, PROP_TILES, graveLit, PROP_TOPS, type PlacedProp, type PropKind } from "./props.js";
 
 /**
  * 3D upgrade: turning the map's own tiles into voxels. Nothing here touches the browser, so the
@@ -219,7 +219,9 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
         // Only at corners (land on 4+ of the 8 sides): along a straight coast the water's own edge is right.
         let landAround = 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && !isW(tx + dx, ty + dy)) landAround++;
-        if (!indoors && landAround >= 4) {
+        // ...and only by grass (ponds): on a sandy coast the drawn sand edges made square patches.
+        const grassNear = [[0, -1], [-1, 0], [1, 0], [0, 1]].some(([dx, dy]) => !isW(tx + dx!, ty + dy!) && grassAt(tx + dx!, ty + dy!));
+        if (!indoors && landAround >= 4 && grassNear) {
           let luv: ReturnType<UvOf> | null = null;
           // Prefer land two tiles away (clean ground, not a tile with a drawn water edge).
           const dirs = [[0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
@@ -315,6 +317,7 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
           out.props.push({ kind: model, x: tx, z: ty });
           // Mourners' candles burn on the tombs: a warm light among the cold ruins.
           if (model === "tomb") out.lights.push({ x: tx + 0.5, z: ty + 0.5, radius: 40 / 16, strength: 0.9, flicker: 0.12 });
+          if (model === "grave" && graveLit(tx, ty)) out.lights.push({ x: tx + 0.7, z: ty + 0.86, radius: 34 / 16, strength: 0.8, flicker: 0.14 });
           continue;
         }
         const uv = uvOf(gid);

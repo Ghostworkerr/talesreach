@@ -35,6 +35,9 @@ export const PROP_TILES: Record<number, PropKind> = {
 export const GROUND_DETAIL: Record<number, PropKind> = {
   599: "tuft", 656: "tuft", 593: "tuft", 650: "tuft", 596: "yellowFlowers", 542: "flowers", 653: "daisies",
 };
+/** Which graves have a lantern burning (the model draws it, the map lights it). */
+export const graveLit = (x: number, z: number) => hash3(x, z, 21, 5) < 0.5;
+
 /** Indoor furniture tiles drawn as 3D models instead of flat pictures (gid → kind). */
 export const INDOOR_MODELS: Record<number, PropKind> = {
   73: "bedHead", 130: "bedFoot", 75: "bedHeadB", 132: "bedFootB", 191: "chairS", 192: "chairN",
@@ -278,6 +281,12 @@ function prop(p: Poly, { kind, x, z }: PlacedProp, opt: PropOptions) {
       lump(p, x + 0.5, 0.6, z + 0.49, 0.22, 0.12, 0.07, g, s, 6);
       p.box(x + 0.22, 0, z + 0.4, x + 0.78, 0.06, z + 0.95, tint(0x5a7a3a, 0.9)); // grave mound
       p.box(x + 0.38, 0.38, z + 0.56, x + 0.62, 0.42, z + 0.57, 0x707068);
+      // Some graves have a grave lantern burning at the foot (voxels.ts lights the same ones).
+      if (graveLit(x, z)) {
+        p.box(x + 0.62, 0, z + 0.78, x + 0.78, 0.05, z + 0.94, 0x3a3a36);
+        p.box(x + 0.64, 0.05, z + 0.8, x + 0.76, 0.2, z + 0.92, 0xffb040);
+        p.box(x + 0.62, 0.2, z + 0.78, x + 0.78, 0.25, z + 0.94, 0x3a3a36);
+      }
       break;
     }
     case "cross": {

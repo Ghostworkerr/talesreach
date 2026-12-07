@@ -178,10 +178,10 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night 
       vec3 cW = vWorld3 - cP;
       float cT = dot(cW, cD);
       float cR = length(cW - cD * cT);
-      float cMax = ${overhead ? "1.8" : "1.3"};
+      float cMax = ${overhead ? "1.6" : "1.05"};
       if (cT > 0.4) {
         // A soft edge over the last third of a tile: fine noise (no visible pattern), not a dotted grid.
-        float fade = (cR - cMax) / 0.35;
+        float fade = (cR - cMax) / 0.7;
         if (fade < 1.0) {
           float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           if (fade < ign) discard;
@@ -928,7 +928,12 @@ export class View3D {
       const hostile = !!f.bar;
       const tries: [number, number][] = [];
       // Monsters may climb higher still: their name must show, but never on top of another.
-      for (let step = 0; step < (hostile ? 8 : 4); step++) for (const side of [0, -1, 1]) tries.push([step, side]);
+      // Monsters: straight up a little (far up, perspective drifts the name away from its owner),
+      // then only a small sideways nudge (a big one landed over the wrong creature).
+      if (hostile) {
+        for (let step = 0; step < 4; step++) tries.push([step, 0]);
+        for (let step = 0; step < 3; step++) for (const side of [-1, 1]) tries.push([step, side]);
+      } else for (let step = 0; step < 4; step++) for (const side of [0, -1, 1]) tries.push([step, side]);
       let shown = false;
       for (let t = 0; t <= tries.length && !shown; t++) {
         const last = t === tries.length;
@@ -943,7 +948,7 @@ export class View3D {
         f.label.getWorldScale(size);
         right.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
         if (side) {
-          centre.addScaledVector(right, side * size.x * 0.55);
+          centre.addScaledVector(right, side * size.x * (hostile ? 0.3 : 0.55));
           if (f.label.parent) f.label.position.copy(f.label.parent.worldToLocal(centre.clone()));
         }
         right.multiplyScalar(size.x / 2);
