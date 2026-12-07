@@ -199,13 +199,17 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night 
     sh.uniforms.uShore = shoreTex;
     sh.uniforms.uShoreSize = shoreSize;
     sh.uniforms.uShoreOn = shoreOn;
+    sh.uniforms.uSnow = snowTex;
+    sh.uniforms.uSnowOn = snowOn;
     const shoreCut = shore
       ? "\n  float shoreM = uShoreOn > 0.5 && abs(vWorld3.y) < 0.03 ? texture2D(uShore, vWorld3.xz / uShoreSize).r : 0.0;\n  if (shoreM > 0.5) discard;"
       : "";
     // Bank land: the 2D tiles' drawn water rims are painted over with the colour of the land around
     // (sand on a beach, grass by a pond), then the ground darkens toward the water.
     const shoreDamp = shore
-      ? "\n  vec3 landCol = pow(texture2D(uShore, vWorld3.xz / uShoreSize).gba, vec3(2.2));\n  float paleRim = step(0.02, shoreM) * smoothstep(0.04, 0.14, diffuseColor.b - diffuseColor.r);\n  diffuseColor.rgb = mix(diffuseColor.rgb, landCol, paleRim);\n  diffuseColor.rgb *= mix(1.0, 0.6, smoothstep(0.18, 0.5, shoreM));"
+      ? "\n  vec3 landCol = pow(texture2D(uShore, vWorld3.xz / uShoreSize).gba, vec3(2.2));\n  float paleRim = step(0.02, shoreM) * smoothstep(0.04, 0.14, diffuseColor.b - diffuseColor.r);\n  diffuseColor.rgb = mix(diffuseColor.rgb, landCol, paleRim);\n  diffuseColor.rgb *= mix(1.0, 0.6, smoothstep(0.18, 0.5, shoreM));" +
+        // Snow country: snow drifts over the corners of grass patches along a soft, slightly ragged curve.
+        "\n  if (uSnowOn > 0.5 && abs(vWorld3.y) < 0.03 && diffuseColor.g > diffuseColor.r + 0.02) {\n    float sn = (fract(sin(dot(floor(vWorld3.xz * 6.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.12;\n    float cover = smoothstep(0.46, 0.56, texture2D(uSnow, vWorld3.xz / uShoreSize).r + sn);\n    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.74, 0.82), cover);\n  }"
       : "";
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;\nuniform float uNight;${SHORE_PARS}`)
@@ -226,6 +230,9 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night 
 const shoreTex = { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture };
 const shoreSize = { value: new THREE.Vector2(1, 1) };
 const shoreOn = { value: 0 };
+/** Snow country: one pixel per tile, white where the ground is snow (softly blurred), for round snow edges. */
+const snowTex = { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture };
+const snowOn = { value: 0 };
 function setShore(t: Terrain | null, indoors: boolean) {
   shoreTex.value.dispose();
   if (!t || indoors) {
@@ -278,7 +285,32 @@ function setShore(t: Terrain | null, indoors: boolean) {
   shoreSize.value.set(t.w, t.h);
   shoreOn.value = 1;
 }
-const SHORE_PARS = "\nuniform sampler2D uShore;\nuniform vec2 uShoreSize;\nuniform float uShoreOn;";
+function setSnow(t: Terrain, on: boolean) {
+  snowTex.value.dispose();
+  snowOn.value = on ? 1 : 0;
+  if (!on) {
+    snowTex.value = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    return;
+  }
+  const grass = (x: number, y: number) => {
+    const c = t.ground[Math.min(t.h - 1, Math.max(0, y)) * t.w + Math.min(t.w - 1, Math.max(0, x))] ?? NO_COLOUR;
+    return c !== NO_COLOUR && ((c >> 4) & 15) > ((c >> 8) & 15) + 1 && ((c >> 4) & 15) > (c & 15) + 1;
+  };
+  const px = new Uint8Array(t.w * t.h * 4);
+  for (let y = 0; y < t.h; y++)
+    for (let x = 0; x < t.w; x++) {
+      let v = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) v += (grass(x + dx, y + dy) ? 0 : 1) * (dx ? 1 : 2) * (dy ? 1 : 2);
+      px[(y * t.w + x) * 4] = Math.round((v / 16) * 255);
+    }
+  const tex = new THREE.DataTexture(px, t.w, t.h);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  snowTex.value = tex;
+}
+const SHORE_PARS = "\nuniform sampler2D uSnow;\nuniform float uSnowOn;\nuniform sampler2D uShore;\nuniform vec2 uShoreSize;\nuniform float uShoreOn;";
 
 /** Seconds since start, for moving water. */
 const timeUniform = { value: 0 };
@@ -294,6 +326,8 @@ function waterLook<M extends THREE.Material>(mat: M): M {
     sh.uniforms.uShore = shoreTex;
     sh.uniforms.uShoreSize = shoreSize;
     sh.uniforms.uShoreOn = shoreOn;
+    sh.uniforms.uSnow = snowTex;
+    sh.uniforms.uSnowOn = snowOn;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWorldW;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorldW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
@@ -615,6 +649,7 @@ export class View3D {
     if (this.mapName !== name) return;
     this.terrain = t;
     setShore(t, this.indoors);
+    setSnow(t, name === "highpass");
     // Real 3D buildings and ruins for the whole map (a few thousand triangles; always shown).
     this.townscape = findTownscape(t, name);
     const built = buildTownscape(this.townscape);

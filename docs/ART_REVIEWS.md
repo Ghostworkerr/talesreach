@@ -3,6 +3,22 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — v10 waterline, label anchoring, grave lanterns — overall 7.1/10 (no line under 7)
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 7 | Labels anchored to their creatures; no overlaps or misattribution. Tamsin unnamed under a bubble in life; Goblin Shaman small and flat. |
+| Character variety | 7 | Unchanged: Sly Wren cube, alike guards, Bandit sword. |
+| Architecture | 7 | Inn chairs and bed good; inn front windows and bare hall walls remain. |
+| Nature & props | 8 | Dense varied farms, round murky ponds, dressed market and camp. |
+| Lighting & mood | 7 | millbrook-night lovely; ruins-night needed visible lantern pools (added after this review: lanterns on every grave and cross). |
+| Consistency | 7 | Saltcove waterline clean, labels fixed, greyspire path smooth. Remaining: greyspire grass blocks (softened after this review), ruins pillar see-through. |
+| Faithfulness | 7 | Layouts kept; smuggler on its side. |
+| Polish | 7 | Most scenes shareable; ruins-night, greyspire bottom, bare lower millbrook square hold it back. |
+
+**Top 5 next:** ruins-night warm pools + mossy cobble; greyspire snow/grass edges; character pass (Sly Wren face, guard colours, Bandit sword, upright smuggler, bigger Goblin Shaman); inn front variety and hall dressing; small dressing (speaker's name, fishing into water, rowboat in frame, well and cart in millbrook square).
+
+**Regressions:** none.
+
 ## 2026-12-07 — v9 crops, ponds, snow path, interiors — overall 7.0/10
 | Line | Score | Evidence |
 |---|:-:|---|

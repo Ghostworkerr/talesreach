@@ -250,14 +250,8 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
       if (floorUv) {
         const gc = terrain.ground[ty * terrain.w + tx] ?? NO_COLOUR;
         const grassy = gc !== NO_COLOUR && ((gc >> 4) & 15) > ((gc >> 8) & 15) + 1 && ((gc >> 4) & 15) > (gc & 15) + 1;
-        // Snow country: path-edge pictures are drawn over grass, which showed as dark wedges beside
-        // the path. A tile touching snow counts as snow (its green pixels whiten, its earth stays).
-        const isGrassAt = (x: number, y: number) => {
-          const c = x < 0 || y < 0 || x >= terrain.w || y >= terrain.h ? NO_COLOUR : (terrain.ground[y * terrain.w + x] ?? NO_COLOUR);
-          return c === NO_COLOUR || (((c >> 4) & 15) > ((c >> 8) & 15) + 1 && ((c >> 4) & 15) > (c & 15) + 1);
-        };
-        const touchesSnow = !isGrassAt(tx - 1, ty) || !isGrassAt(tx + 1, ty) || !isGrassAt(tx, ty - 1) || !isGrassAt(tx, ty + 1);
-        const snowy = snowMap && (!grassy || touchesSnow);
+        // Snow country: grass patches keep their grass; the shader drifts snow over their corners.
+        const snowy = snowMap && !grassy;
         quad(out.solid, [[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], floorUv, 1, indoors ? undefined : (p) => mottle(p[0], p[2], snowy, grassy));
       }
 
@@ -317,6 +311,7 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
           out.props.push({ kind: model, x: tx, z: ty });
           // Mourners' candles burn on the tombs: a warm light among the cold ruins.
           if (model === "tomb") out.lights.push({ x: tx + 0.5, z: ty + 0.5, radius: 40 / 16, strength: 0.9, flicker: 0.12 });
+          if (model === "cross") out.lights.push({ x: tx + 0.68, z: ty + 0.7, radius: 34 / 16, strength: 0.8, flicker: 0.14 });
           if (model === "grave" && graveLit(tx, ty)) out.lights.push({ x: tx + 0.7, z: ty + 0.86, radius: 34 / 16, strength: 0.8, flicker: 0.14 });
           continue;
         }
