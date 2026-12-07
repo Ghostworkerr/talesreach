@@ -38,3 +38,5 @@ export * from "./realm.js";
 export * from "./commerce.js";
 export * from "./legacy.js";
 export * from "./events.js";
+export * from "./i18n.js";
+export * from "./emotes.js";

@@ -5,6 +5,14 @@ import { mountSettings } from "./ui/settings";
 import { audio } from "./audio";
 import { UIScene } from "./scenes/UIScene";
 import { WorldScene } from "./scenes/WorldScene";
+import { ASSET_BASE, initPortal, isPortal } from "./portal";
+import { initLang } from "./i18n";
+import { chooseRegion } from "./net";
+
+// Task 5.3: the player's language and the nearest world server, before the first screen.
+// (The portal SDK loads alongside and never holds the game up.)
+void initPortal();
+await Promise.all([initLang(), chooseRegion()]);
 
 const size = canvasSize();
 const game = new Phaser.Game({
@@ -21,7 +29,7 @@ const game = new Phaser.Game({
   pixelArt: true,
   roundPixels: true,
   // The game lives at /play/; art, sound and maps are served from the site root.
-  loader: { baseURL: "/" },
+  loader: { baseURL: ASSET_BASE },
   scene: [WorldScene, UIScene],
 });
 
@@ -34,7 +42,7 @@ window.addEventListener("resize", () => {
 });
 
 // Installable app + faster repeat visits (production only; the dev server reloads too often for caching).
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
+if (import.meta.env.PROD && !isPortal() && "serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 }
 

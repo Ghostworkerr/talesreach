@@ -1,8 +1,65 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { DEFAULT_SERVER_PORT, WORLD_ROOM } from "@talesreach/shared";
+import { DEFAULT_SERVER_PORT, WORLD_ROOM, fastestRegion, parseRegions, type ServerRegion } from "@talesreach/shared";
+import { prefs } from "./prefs";
 
-/** Server address: VITE_SERVER_URL in production, otherwise the same host on the game port. */
+/**
+ * Task 5.3: world servers in several regions. A build may list them in VITE_SERVER_REGIONS
+ * ("eu=wss://…,us=wss://…"); with none listed there is just the one server.
+ */
+export function serverRegions(): ServerRegion[] {
+  return parseRegions(import.meta.env.VITE_SERVER_REGIONS as string | undefined);
+}
+let activeRegion: string | null = null;
+
+/** The region in use ("" when there's only one server). */
+export function currentRegion(): string {
+  const regions = serverRegions();
+  if (regions.length < 2) return "";
+  const chosen = prefs.get().region;
+  if (regions.some((r) => r.id === chosen)) return chosen;
+  return activeRegion && regions.some((r) => r.id === activeRegion) ? activeRegion : regions[0]!.id;
+}
+
+/** Before the game starts: if the player hasn't picked a region, ping each and use the fastest. */
+export async function chooseRegion(): Promise<void> {
+  const regions = serverRegions();
+  if (regions.length < 2 || regions.some((r) => r.id === prefs.get().region)) return;
+  try {
+    const saved = sessionStorage.getItem("talesreach.region");
+    if (saved && regions.some((r) => r.id === saved)) {
+      activeRegion = saved;
+      return;
+    }
+  } catch {
+    /* private mode */
+  }
+  const pings: Record<string, number> = {};
+  await Promise.all(
+    regions.map(async (r) => {
+      const started = performance.now();
+      try {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 3000);
+        const res = await fetch(`${r.url.replace(/^ws/, "http").replace(/\/$/, "")}/health`, { cache: "no-store", signal: ctl.signal });
+        clearTimeout(timer);
+        pings[r.id] = res.ok ? performance.now() - started : Infinity;
+      } catch {
+        pings[r.id] = Infinity;
+      }
+    }),
+  );
+  activeRegion = fastestRegion(pings, regions);
+  try {
+    if (activeRegion) sessionStorage.setItem("talesreach.region", activeRegion);
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Server address: the region's, else VITE_SERVER_URL in production, otherwise the same host on the game port. */
 export function serverUrl(): string {
+  const region = currentRegion();
+  if (region) return serverRegions().find((r) => r.id === region)!.url;
   const fromEnv = import.meta.env.VITE_SERVER_URL as string | undefined;
   if (fromEnv) return fromEnv;
   const proto = location.protocol === "https:" ? "wss" : "ws";

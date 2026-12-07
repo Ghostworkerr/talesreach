@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AdRewardMessage, CosmeticsMessage, EmoteMessage } from "./emotes.js";
 import { ChestMessage, InteractMessage, RestMessage, SongRequestMessage } from "./economy.js";
 import { AttackMessage, DodgeMessage, GuardMessage, ReviveMessage } from "./combat.js";
 import { EquipMessage, SpecialMessage } from "./weapons.js";
@@ -144,6 +145,9 @@ export const ClientMessageSchemas = {
   greatHouses: GreatHousesMessage,
   calendar: CalendarMessage,
   festivalGift: FestivalGiftMessage,
+  emote: EmoteMessage,
+  adReward: AdRewardMessage,
+  cosmetics: CosmeticsMessage,
   declareWar: DeclareWarMessage,
   suePeace: SuePeaceMessage,
   stallOpen: StallOpenMessage,

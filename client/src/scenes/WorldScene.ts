@@ -15,6 +15,8 @@ import {
   INDOOR_MAPS,
   WEATHER_LABELS,
   SNOWY_MAPS,
+  EMOTE_ICONS,
+  type EmoteId,
   type WeatherKind,
   stepMovement,
   zoneAt,
@@ -80,6 +82,9 @@ import { GuildPanel } from "../ui/guildPanel";
 import { HeartsPanel } from "../ui/heartsPanel";
 import { RealmPanel } from "../ui/realmPanel";
 import { CalendarPanel } from "../ui/calendarPanel";
+import { t } from "../i18n";
+import { EmotePanel } from "../ui/emotePanel";
+import { gameplayStart } from "../portal";
 import { HousePanel } from "../ui/housePanel";
 import { MealPanel } from "../ui/mealPanel";
 import { Minimap } from "../ui/minimap";
@@ -594,9 +599,9 @@ export class WorldScene extends Phaser.Scene {
     };
     const uiRoot = document.getElementById("ui");
     const waiting = (secs: number) =>
-      say(`The world is waking up… (${secs}s — the free server sleeps when nobody plays, this can take a minute)`);
+      say(t("waking.secs", { secs }));
     try {
-      say("The world is waking up…");
+      say(t("waking"));
       await wakeServer(waiting);
       let room: Room | null = null;
       for (let attempt = 0; attempt < 3 && !room; attempt++) {
@@ -611,7 +616,7 @@ export class WorldScene extends Phaser.Scene {
           await this.playOpening(uiRoot);
           await showCreator(uiRoot, this.textures.get(SHEETS.chars.key).getSourceImage() as CanvasImageSource);
         }
-        say("The world is waking up…");
+        say(t("waking"));
         try {
           room = await joinWorld(account.token ?? "", waiting);
         } catch (err) {
@@ -772,6 +777,10 @@ export class WorldScene extends Phaser.Scene {
         // Festivals and rare world events (task 5.2).
         this.calendar = new CalendarPanel(uiRoot, room, { toast: (text) => combatUi.toast(text), effect: (kind, id) => this.eventEffect(kind, id) });
         room.onMessage("calendar", (v: { rare: { id: string } | null }) => (this.rareNow = v.rare?.id ?? ""));
+        // Emotes and portal cosmetics (task 5.3).
+        new EmotePanel(uiRoot, room, { toast: (text) => combatUi.toast(text) });
+        room.onMessage("emote", (m: { id: string; emote: EmoteId }) => this.playEmote(m.id, m.emote));
+        gameplayStart();
         // While Comet Day lasts, a comet crosses the sky now and then.
         this.time.addEvent({ delay: 40_000, loop: true, callback: () => this.rareNow === "comet_day" && this.eventEffect("rare", "comet_day") });
         // Houses (task 3.6b).
@@ -1919,6 +1928,87 @@ export class WorldScene extends Phaser.Scene {
           this.tweens.add({ targets: s, y: s.y + cam.worldView.height * (0.5 + Math.random() * 0.5), alpha: 0, duration: 2200 + Math.random() * 1200, delay: Math.random() * 900, onComplete: () => s.destroy() });
         }
       }
+    }
+  }
+
+  /** Task 5.3: an emote over someone's head — each with its own little animation. */
+  private playEmote(id: string, emote: EmoteId) {
+    const a = this.avatars.get(id);
+    if (!a) return;
+    const x = a.view.feet.x;
+    const y = a.view.feet.y - 30;
+    const txt = (s: string, size: number, dx = 0, dy = 0) => this.add.text(x + dx, y + dy, s, { fontSize: `${size}px`, resolution: 4 }).setOrigin(0.5).setDepth(200_003);
+    const icon = txt(EMOTE_ICONS[emote], 10).setScale(0.2);
+    this.tweens.add({ targets: icon, scale: 1, y: y - 6, duration: 260, ease: "Back.easeOut" });
+    this.tweens.add({ targets: icon, alpha: 0, y: y - 14, delay: 1600, duration: 400, onComplete: () => icon.destroy() });
+    switch (emote) {
+      case "wave":
+        this.tweens.add({ targets: icon, angle: { from: -25, to: 25 }, yoyo: true, repeat: 3, duration: 180 });
+        break;
+      case "laugh":
+        a.view.bob(3, -2, 90);
+        this.tweens.add({ targets: icon, scaleX: 1.2, yoyo: true, repeat: 4, duration: 110, delay: 260 });
+        break;
+      case "cheer":
+        a.view.bob(2, -5, 150);
+        for (let i = 0; i < 8; i++) {
+          const c = txt(i % 2 ? "✨" : "🎊", 5);
+          this.tweens.add({ targets: c, x: x + (Math.random() - 0.5) * 30, y: y - 10 - Math.random() * 16, alpha: 0, duration: 800, delay: i * 40, onComplete: () => c.destroy() });
+        }
+        break;
+      case "bow":
+        this.tweens.add({ targets: a.view.root, scaleY: 0.85, yoyo: true, duration: 300, hold: 400 });
+        break;
+      case "fireworks":
+        for (let b = 0; b < 3; b++) {
+          const bx = x + (b - 1) * 18;
+          const by = y - 24 - b * 4;
+          const colour = [0xffd84a, 0xff6ad5, 0x6ad8ff][b]!;
+          const rocket = this.add.circle(x, y, 1.2, colour).setDepth(200_003);
+          this.tweens.add({
+            targets: rocket, x: bx, y: by, duration: 500, delay: b * 280, ease: "Quad.easeOut",
+            onComplete: () => {
+              rocket.destroy();
+              audio.play("thud", { volume: 0.25, detune: 900 });
+              for (let i = 0; i < 14; i++) {
+                const ang = (i / 14) * Math.PI * 2;
+                const s = this.add.circle(bx, by, 1, colour).setDepth(200_003).setBlendMode(Phaser.BlendModes.ADD);
+                this.tweens.add({ targets: s, x: bx + Math.cos(ang) * 14, y: by + Math.sin(ang) * 14 + 4, alpha: 0, duration: 700, ease: "Cubic.easeOut", onComplete: () => s.destroy() });
+              }
+            },
+          });
+        }
+        break;
+      case "balloons":
+        for (let i = 0; i < 5; i++) {
+          const b = txt("🎈", 7, (i - 2) * 5, 6);
+          this.tweens.add({ targets: b, y: b.y - 60 - Math.random() * 20, x: b.x + (Math.random() - 0.5) * 20, alpha: 0, duration: 2600, delay: i * 120, ease: "Sine.easeIn", onComplete: () => b.destroy() });
+        }
+        break;
+      case "rainbow": {
+        const colours = [0xff4a4a, 0xffa24a, 0xffe14a, 0x5ad86a, 0x4aa8ff, 0x9a6aff];
+        colours.forEach((c, i) => {
+          const arc = this.add.arc(x, y + 14, 22 - i * 2, 180, 360, false).setStrokeStyle(1.6, c, 0.85).setDepth(200_002).setAlpha(0);
+          this.tweens.add({ targets: arc, alpha: 1, duration: 300, delay: i * 70, yoyo: true, hold: 1200, onComplete: () => arc.destroy() });
+        });
+        break;
+      }
+      case "butterflies":
+        for (let i = 0; i < 6; i++) {
+          const b = txt("🦋", 5, (Math.random() - 0.5) * 10, 10);
+          this.tweens.add({ targets: b, x: b.x + (Math.random() - 0.5) * 50, y: b.y - 30 - Math.random() * 20, duration: 2000, delay: i * 90, ease: "Sine.easeInOut", onComplete: () => b.destroy() });
+          this.tweens.add({ targets: b, scaleX: 0.4, yoyo: true, repeat: -1, duration: 120 });
+          this.tweens.add({ targets: b, alpha: 0, delay: 1500 + i * 90, duration: 500 });
+        }
+        break;
+      case "lanterns":
+        for (let i = 0; i < 4; i++) {
+          const l = txt("🏮", 6, (i - 1.5) * 8, 8).setAlpha(0);
+          const glow = this.add.circle(l.x, l.y, 5, 0xffb84a, 0.35).setDepth(200_002).setBlendMode(Phaser.BlendModes.ADD);
+          this.tweens.add({ targets: [l, glow], alpha: { from: 0, to: 1 }, y: l.y - 50, duration: 3000, delay: i * 200, ease: "Sine.easeOut" });
+          this.tweens.add({ targets: [l, glow], alpha: 0, delay: 2600 + i * 200, duration: 600, onComplete: () => { l.destroy(); glow.destroy(); } });
+        }
+        break;
     }
   }
 

@@ -1089,3 +1089,16 @@ form.retire .heir { display: inline-flex; gap: 4px; align-items: center; margin-
 .gift-box .box { display: inline-block; font-size: 64px; }
 .gift-box .pop { position: absolute; left: 50%; top: 10px; margin-left: -18px; font-size: 36px; opacity: 0; }
 .gift-box p { margin: 4px 0 0; font: 700 18px/1.2 Georgia, serif; color: #fff2c0; text-shadow: 0 2px 4px #000; }
+
+/* ---- Emotes and portal cosmetics (task 5.3) ---- */
+.emote-btn { position: absolute; right: calc(10px + var(--safe-right)); bottom: calc(66px + var(--safe-bottom)); }
+.emote-panel { position: absolute; right: calc(66px + var(--safe-right)); bottom: calc(66px + var(--safe-bottom)); width: min(300px, calc(100vw - 90px)); padding: 8px; }
+.emote-panel .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.emote-panel .emote { position: relative; min-height: 56px; border: 1px solid #8a6a40; border-radius: 8px; background: #fff8e6; font-size: 24px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.emote-panel .emote small { font-size: 10px; color: var(--wood); }
+.emote-panel .emote.locked { filter: grayscale(1); opacity: 0.55; }
+.emote-panel .emote .lock { position: absolute; top: 2px; right: 4px; font-size: 11px; }
+.emote-panel .ad-box { margin-top: 8px; padding: 6px; border-radius: 8px; background: rgba(201, 162, 39, 0.18); }
+.emote-panel .ad-box p { margin: 2px 0 6px; }
+.settings .select-row, #settings .select-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; }
+#settings .select-row select { font: inherit; padding: 5px 6px; border-radius: 6px; border: 1px solid #8a6a40; background: #fff8e6; }

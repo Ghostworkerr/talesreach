@@ -1,6 +1,7 @@
 import type { Room } from "@colyseus/sdk";
 import { ITEMS, type CalendarView } from "@talesreach/shared";
 import { audio } from "../audio";
+import { t } from "../i18n";
 
 interface Host {
   toast(text: string): void;
@@ -17,9 +18,9 @@ export interface WorldEventMsg {
   endsAt?: number;
 }
 
-const REFUSALS: Record<string, string> = {
-  "no festival": "There's no festival on right now — check the 📅 calendar.",
-  "gift taken": "You've already collected this festival's gift.",
+const REFUSALS: Record<string, () => string> = {
+  "no festival": () => t("cal.noFestival"),
+  "gift taken": () => t("cal.giftTaken"),
 };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -55,8 +56,8 @@ export class CalendarPanel {
     this.button.type = "button";
     this.button.className = "btn square icon-btn calendar-btn";
     this.button.textContent = "📅";
-    this.button.setAttribute("aria-label", "Calendar (K)");
-    this.button.title = "Calendar (K)";
+    this.button.setAttribute("aria-label", t("cal.button"));
+    this.button.title = t("cal.button");
     this.button.addEventListener("click", () => this.toggle());
     this.panel = document.createElement("div");
     this.panel.className = "panel calendar-panel";
@@ -77,8 +78,8 @@ export class CalendarPanel {
       host.effect("gift", m.id);
     });
     room.onMessage("rejected", (m: { reason: string }) => {
-      const t = REFUSALS[m.reason];
-      if (t) host.toast(t);
+      const why = REFUSALS[m.reason];
+      if (why) host.toast(why());
     });
     document.addEventListener("keydown", (e) => {
       const a = document.activeElement;
@@ -87,9 +88,9 @@ export class CalendarPanel {
       if (e.key === "Escape" && this.open) this.toggle();
     });
     this.panel.addEventListener("click", (e) => {
-      const t = e.target as HTMLElement;
-      if (t.closest(".close")) this.toggle();
-      else if (t.closest(".gift-btn")) {
+      const el = e.target as HTMLElement;
+      if (el.closest(".close")) this.toggle();
+      else if (el.closest(".gift-btn")) {
         audio.play("click", { volume: 0.5 });
         this.room.send("festivalGift", {});
       }
@@ -135,9 +136,9 @@ export class CalendarPanel {
 
   private render() {
     const v = this.view;
-    const head = `<div class="head"><h2>📅 The Vale's Calendar</h2><button type="button" class="close" aria-label="Close">✕</button></div>`;
+    const head = `<div class="head"><h2>${t("cal.title")}</h2><button type="button" class="close" aria-label="Close">✕</button></div>`;
     if (!v) {
-      this.panel.innerHTML = `${head}<p>Reading the almanac…</p>`;
+      this.panel.innerHTML = `${head}<p>${t("cal.reading")}</p>`;
       return;
     }
     const now = this.now();
@@ -145,33 +146,33 @@ export class CalendarPanel {
     if (v.festival) {
       const f = v.festival;
       const gifts = f.gift.map((g) => `<li>${esc(ITEMS[g.def]?.name ?? g.def)} ×${g.qty}</li>`).join("");
-      parts.push(`<section class="fest now"><div class="big">${f.icon}</div><div><h3>${esc(f.name)} <span class="tag">on now · ${timeLeft(f.endsAt - now)} left</span></h3><p>${esc(f.blurb)}</p>
-        <p class="gift-line">🎁 Festival gift:</p><ul class="gifts">${gifts}</ul>
-        ${f.giftTaken ? `<p class="note">✔ You've collected your gift.</p>` : `<button type="button" class="btn gift-btn">🎁 Collect gift</button><p class="note">Stand by any quest board (or Sister Ama) to collect.</p>`}</div></section>`);
+      parts.push(`<section class="fest now"><div class="big">${f.icon}</div><div><h3>${esc(f.name)} <span class="tag">${t("cal.onNow", { left: timeLeft(f.endsAt - now) })}</span></h3><p>${esc(f.blurb)}</p>
+        <p class="gift-line">${t("cal.gift")}</p><ul class="gifts">${gifts}</ul>
+        ${f.giftTaken ? `<p class="note">${t("cal.collected")}</p>` : `<button type="button" class="btn gift-btn">${t("cal.collect")}</button><p class="note">${t("cal.where")}</p>`}</div></section>`);
     } else {
-      parts.push(`<p class="note">No festival today. Each season has one, on its fourth day.</p>`);
+      parts.push(`<p class="note">${t("cal.none")}</p>`);
     }
     if (v.rare) {
-      parts.push(`<section class="fest rare"><div class="big">${v.rare.icon}</div><div><h3>${esc(v.rare.name)} <span class="tag">${timeLeft(v.rare.endsAt - now)} left</span></h3><p>${esc(v.rare.blurb)}</p></div></section>`);
+      parts.push(`<section class="fest rare"><div class="big">${v.rare.icon}</div><div><h3>${esc(v.rare.name)} <span class="tag">${t("cal.left", { left: timeLeft(v.rare.endsAt - now) })}</span></h3><p>${esc(v.rare.blurb)}</p></div></section>`);
     }
     if (v.upcoming.length) {
-      parts.push(`<h3>Coming up</h3><ul class="upcoming">${v.upcoming
-        .map((u) => `<li><span class="ico">${u.icon}</span> <b>${esc(u.name)}</b> <span class="when">in ${timeLeft(u.startsAt - now)}</span></li>`)
+      parts.push(`<h3>${t("cal.coming")}</h3><ul class="upcoming">${v.upcoming
+        .map((u) => `<li><span class="ico">${u.icon}</span> <b>${esc(u.name)}</b> <span class="when">${t("cal.in", { left: timeLeft(u.startsAt - now) })}</span></li>`)
         .join("")}</ul>`);
     }
-    parts.push(`<p class="note">Rare events — rat plagues, comets, dragon sightings — come without warning. Everyone online hears the bells.</p>`);
+    parts.push(`<p class="note">${t("cal.rareNote")}</p>`);
     this.panel.innerHTML = parts.join("");
   }
 
   private onEvent(m: WorldEventMsg) {
     if (m.kind === "festival") {
-      this.banner(`${m.icon} ${m.name} has begun!`, m.blurb ?? "", "festival");
+      this.banner(t("cal.begun", { icon: m.icon, name: m.name }), m.blurb ?? "", "festival");
       audio.play("jingleWelcome", { volume: 0.6 });
     } else if (m.kind === "rare") {
       this.banner(`${m.icon} ${m.name}!`, m.blurb ?? "", `rare ${m.id}`);
       audio.play("jingleQuest", { volume: 0.55, detune: m.id === "dragon_sighting" ? -600 : 0 });
     } else {
-      this.host.toast(`${m.icon} ${m.name} is over.`);
+      this.host.toast(t("cal.over", { icon: m.icon, name: m.name }));
     }
     this.host.effect(m.kind, m.id);
     this.room.send("calendar", {});
@@ -218,7 +219,7 @@ export class CalendarPanel {
     audio.play("jingleQuest", { volume: 0.55 });
     const box = document.createElement("div");
     box.className = "gift-box";
-    box.innerHTML = `<span class="box">🎁</span><span class="pop">${icon}</span><p>${esc(name)} gift!</p>`;
+    box.innerHTML = `<span class="box">🎁</span><span class="pop">${icon}</span><p>${esc(t("cal.giftOpen", { name }))}</p>`;
     this.root.append(box);
     const b = box.querySelector<HTMLElement>(".box")!;
     const pop = box.querySelector<HTMLElement>(".pop")!;

@@ -13,6 +13,7 @@ import {
 } from "@talesreach/shared";
 import { account, ApiError } from "../account";
 import { audio } from "../audio";
+import { t } from "../i18n";
 import { drawDoll } from "../doll";
 import { DRAW_ORDER, PIECES, idlePose, walkPose, type Pose } from "../character";
 import { DPR } from "../display";
@@ -191,7 +192,7 @@ export function showCreator(root: HTMLElement, sheet: CanvasImageSource, start?:
         begin.disabled = false;
         begin.textContent = "Begin your tale";
         error.textContent =
-          err instanceof ApiError ? (NAME_MESSAGES[err.code] ?? "Something went wrong. Please try again.") : "The world is still waking up. Try again in a moment.";
+          err instanceof ApiError ? (NAME_MESSAGES[err.code] ?? "Something went wrong. Please try again.") : t("waking.retry");
         audio.play("error");
       }
     });

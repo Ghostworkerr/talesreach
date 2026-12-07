@@ -11,6 +11,10 @@ export type Quality = "low" | "medium" | "high";
 export interface Prefs {
   quality: Quality;
   lowData: boolean;
+  /** Task 5.3: a language code, or "auto" for the browser's language. */
+  lang: string;
+  /** Task 5.3: a world server region id, or "auto" for the fastest. */
+  region: string;
 }
 
 const KEY = "talesreach.prefs";
@@ -33,7 +37,7 @@ interface DeviceHints {
 export function defaultPrefs(hints: DeviceHints): Prefs {
   const weak = (hints.deviceMemory !== undefined && hints.deviceMemory <= 2) || (hints.cores !== undefined && hints.cores <= 2);
   const mid = (hints.deviceMemory !== undefined && hints.deviceMemory <= 4) || (hints.cores !== undefined && hints.cores <= 4);
-  return { quality: weak ? "low" : mid ? "medium" : "high", lowData: hints.saveData === true };
+  return { quality: weak ? "low" : mid ? "medium" : "high", lowData: hints.saveData === true, lang: "auto", region: "auto" };
 }
 
 /** Read saved prefs, falling back to the defaults for anything missing or broken. */
@@ -44,6 +48,8 @@ export function parsePrefs(raw: string | null, fallback: Prefs): Prefs {
     return {
       quality: QUALITIES.includes(v.quality as Quality) ? (v.quality as Quality) : fallback.quality,
       lowData: typeof v.lowData === "boolean" ? v.lowData : fallback.lowData,
+      lang: typeof v.lang === "string" && /^[a-z]{2,8}$/.test(v.lang) ? v.lang : fallback.lang,
+      region: typeof v.region === "string" && /^[a-z]{2,8}$/.test(v.region) ? v.region : fallback.region,
     };
   } catch {
     return { ...fallback };

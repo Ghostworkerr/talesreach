@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -43,16 +43,36 @@ function webPages(): Plugin {
   };
 }
 
-export default defineConfig({
+/**
+ * Task 5.3: the CrazyGames build (`vite build --mode crazygames`). One self-contained folder with
+ * relative paths, the game page as index.html at its root, and no website pages (portals don't
+ * allow links out). Zip dist-crazygames/ and upload it.
+ */
+function portalPage(): Plugin {
+  return {
+    name: "talesreach-portal-page",
+    closeBundle() {
+      const out = resolve(here, "dist-crazygames");
+      const page = resolve(out, "play/index.html");
+      if (!existsSync(page)) return;
+      writeFileSync(resolve(out, "index.html"), readFileSync(page, "utf8").replaceAll('"../', '"./'));
+      rmSync(resolve(out, "play"), { recursive: true, force: true });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
   // Art, UI, audio, maps and credits live in the repo's assets/ folder and are served as-is.
   publicDir: "../assets",
-  plugins: [webPages()],
+  base: mode === "crazygames" ? "./" : "/",
+  plugins: [mode === "crazygames" ? portalPage() : webPages()],
   server: { port: 5173 },
   build: {
+    outDir: mode === "crazygames" ? "dist-crazygames" : "dist",
     target: "es2022",
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
       input: { play: resolve(here, "play/index.html") },
     },
   },
-});
+}));

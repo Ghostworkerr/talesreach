@@ -1,13 +1,17 @@
 import { audio, type AudioSettings } from "../audio";
 import { account, ApiError } from "../account";
 import { prefs, type Prefs, type Quality } from "../prefs";
+import { LANGS, LANG_NAMES, REGION_NAMES } from "@talesreach/shared";
+import { t } from "../i18n";
+import { currentRegion, serverRegions } from "../net";
+import { isPortal } from "../portal";
 
 /** Gear button + settings panel (sound sliders). Built as HTML so it's sharp and accessible. */
 export function mountSettings(root: HTMLElement) {
   const button = document.createElement("button");
   button.className = "btn square icon-btn";
   button.type = "button";
-  button.setAttribute("aria-label", "Settings");
+  button.setAttribute("aria-label", t("set.title"));
   button.setAttribute("aria-expanded", "false");
   button.textContent = "⚙";
 
@@ -15,18 +19,18 @@ export function mountSettings(root: HTMLElement) {
   panel.id = "settings";
   panel.className = "panel";
   panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", "Settings");
+  panel.setAttribute("aria-label", t("set.title"));
 
   const title = document.createElement("h2");
-  title.textContent = "Settings";
+  title.textContent = t("set.title");
   panel.append(title);
 
   const rows: Record<"music" | "ambience" | "effects", { input: HTMLInputElement; out: HTMLOutputElement }> =
     {} as never;
   for (const [key, label] of [
-    ["music", "Music"],
-    ["ambience", "Ambience"],
-    ["effects", "Effects"],
+    ["music", t("set.music")],
+    ["ambience", t("set.ambience")],
+    ["effects", t("set.effects")],
   ] as const) {
     const row = document.createElement("label");
     row.className = "slider-row";
@@ -50,7 +54,7 @@ export function mountSettings(root: HTMLElement) {
   const muteRow = document.createElement("label");
   muteRow.className = "toggle-row";
   const muteText = document.createElement("span");
-  muteText.textContent = "Mute all sound";
+  muteText.textContent = t("set.mute");
   const mute = document.createElement("input");
   mute.type = "checkbox";
   mute.addEventListener("change", () => audio.set({ muted: mute.checked }));
@@ -69,11 +73,15 @@ export function mountSettings(root: HTMLElement) {
   audio.onChange(render);
 
   panel.append(graphicsSection());
+  panel.append(languageSection());
   panel.append(accountSection());
-  const links = document.createElement("p");
-  links.className = "note links";
-  links.innerHTML = `<a href="/rules.html" target="_blank" rel="noopener">Rules</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/credits.html" target="_blank" rel="noopener">Credits</a> · <a href="/">Homepage</a>`;
-  panel.append(links);
+  // Portals don't allow links out of the game (task 5.3).
+  if (!isPortal()) {
+    const links = document.createElement("p");
+    links.className = "note links";
+    links.innerHTML = `<a href="/rules.html" target="_blank" rel="noopener">${t("set.rules")}</a> · <a href="/privacy.html" target="_blank" rel="noopener">${t("set.privacy")}</a> · <a href="/credits.html" target="_blank" rel="noopener">${t("set.credits")}</a> · <a href="/">${t("set.home")}</a>`;
+    panel.append(links);
+  }
 
   const setOpen = (open: boolean) => {
     panel.classList.toggle("open", open);
@@ -88,6 +96,53 @@ export function mountSettings(root: HTMLElement) {
   root.append(button, panel);
 }
 
+/** Task 5.3: language, and (when there are several) which world server. Changing either reloads. */
+function languageSection(): HTMLElement {
+  const box = document.createElement("section");
+  box.className = "language";
+  const row = document.createElement("label");
+  row.className = "select-row";
+  const name = document.createElement("span");
+  name.textContent = `🌐 ${t("set.language")}`;
+  const pick = document.createElement("select");
+  pick.innerHTML = [`<option value="auto">${t("set.auto")}</option>`, ...LANGS.map((l) => `<option value="${l}">${LANG_NAMES[l]}</option>`)].join("");
+  pick.value = prefs.get().lang;
+  pick.addEventListener("change", () => {
+    prefs.set({ lang: pick.value });
+    audio.play("select", { volume: 0.6 });
+    setTimeout(() => location.reload(), 250);
+  });
+  row.append(name, pick);
+  box.append(row);
+
+  const regions = serverRegions();
+  if (regions.length > 1) {
+    const rRow = document.createElement("label");
+    rRow.className = "select-row";
+    const rName = document.createElement("span");
+    rName.textContent = `🗺️ ${t("set.server")}`;
+    const rPick = document.createElement("select");
+    const now = currentRegion();
+    rPick.innerHTML = [`<option value="auto">${t("set.auto")}${now ? ` (${REGION_NAMES[now] ?? now})` : ""}</option>`, ...regions.map((r) => `<option value="${r.id}">${REGION_NAMES[r.id] ?? r.id}</option>`)].join("");
+    rPick.value = prefs.get().region;
+    rPick.addEventListener("change", () => {
+      prefs.set({ region: rPick.value });
+      try {
+        sessionStorage.removeItem("talesreach.region");
+      } catch {
+        /* private mode */
+      }
+      setTimeout(() => location.reload(), 250);
+    });
+    rRow.append(rName, rPick);
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = t("set.serverNote");
+    box.append(rRow, note);
+  }
+  return box;
+}
+
 /** Quality (Low/Medium/High) and Low-data mode (task 2.12). */
 function graphicsSection(): HTMLElement {
   const box = document.createElement("section");
@@ -95,16 +150,16 @@ function graphicsSection(): HTMLElement {
   const qRow = document.createElement("div");
   qRow.className = "quality-row";
   const qName = document.createElement("span");
-  qName.textContent = "Quality";
+  qName.textContent = t("set.quality");
   const group = document.createElement("div");
   group.className = "seg";
   group.setAttribute("role", "radiogroup");
   group.setAttribute("aria-label", "Graphics quality");
   const buttons = new Map<Quality, HTMLButtonElement>();
   for (const [q, label] of [
-    ["low", "Low"],
-    ["medium", "Medium"],
-    ["high", "High"],
+    ["low", t("set.low")],
+    ["medium", t("set.medium")],
+    ["high", t("set.high")],
   ] as const) {
     const b = document.createElement("button");
     b.type = "button";
@@ -124,7 +179,7 @@ function graphicsSection(): HTMLElement {
   const dRow = document.createElement("label");
   dRow.className = "toggle-row";
   const dText = document.createElement("span");
-  dText.textContent = "Low-data mode (no music downloads)";
+  dText.textContent = t("set.lowData");
   const data = document.createElement("input");
   data.type = "checkbox";
   data.addEventListener("change", () => prefs.set({ lowData: data.checked }));
@@ -147,18 +202,17 @@ function graphicsSection(): HTMLElement {
 function accountSection(): HTMLElement {
   const box = document.createElement("section");
   box.innerHTML = `
-    <h3>Your save</h3>
-    <div class="account-row"><button class="btn" type="button" data-act="code">Show my save code</button></div>
+    <h3>${t("set.saveTitle")}</h3>
+    <div class="account-row"><button class="btn" type="button" data-act="code">${t("set.showCode")}</button></div>
     <div class="code-out" hidden>
       <p class="code" aria-live="polite"></p>
-      <p class="note">Write this down and keep it secret. Use it to play this character on another device.
-      Showing it again makes a new code and the old one stops working.</p>
+      <p class="note">${t("set.codeNote")}</p>
     </div>
-    <h3>Play on this device with a save code</h3>
+    <h3>${t("set.useCodeTitle")}</h3>
     <div class="field">
       <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14"
         placeholder="ABCD-EFGH-JKMN" aria-label="Save code" />
-      <button class="btn" type="button" data-act="login">Use</button>
+      <button class="btn" type="button" data-act="login">${t("set.use")}</button>
     </div>
     <p class="note" data-msg role="status"></p>`;
   const msg = box.querySelector<HTMLElement>("[data-msg]")!;
@@ -170,7 +224,7 @@ function accountSection(): HTMLElement {
       out.querySelector(".code")!.textContent = code;
       audio.play("page");
     } catch {
-      msg.textContent = "Couldn't make a code right now. Try again in a moment.";
+      msg.textContent = t("set.codeFail");
       audio.play("error");
     }
   });
@@ -178,12 +232,12 @@ function accountSection(): HTMLElement {
   box.querySelector<HTMLButtonElement>('[data-act="login"]')!.addEventListener("click", async () => {
     try {
       await account.loginWithCode(input.value);
-      msg.textContent = "Welcome back! Reloading…";
+      msg.textContent = t("set.welcomeBack");
       audio.play("confirm");
       setTimeout(() => location.reload(), 600);
     } catch (e) {
       msg.textContent =
-        e instanceof ApiError && e.status === 429 ? "Too many tries. Please wait a minute." : "That code didn't work. Check it and try again.";
+        e instanceof ApiError && e.status === 429 ? t("set.tooMany") : t("set.badCode");
       audio.play("error");
     }
   });

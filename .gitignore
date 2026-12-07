@@ -11,3 +11,4 @@ coverage/
 Thumbs.db
 *.log
 .neon
+client/dist-crazygames/

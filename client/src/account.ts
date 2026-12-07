@@ -1,4 +1,4 @@
-import { serverUrl } from "./net";
+import { currentRegion, serverRegions, serverUrl } from "./net";
 import type { AccountInfo, Appearance } from "@talesreach/shared";
 
 export interface Me {
@@ -22,17 +22,26 @@ const KEYS = {
 } as const;
 const BLOCK_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Each world server (task 5.3) has its own characters, so the login and profile copy are kept per
+ * region. The first region uses the plain keys, so existing players keep their save.
+ */
+function scoped(k: string): string {
+  if (k !== KEYS.token && k !== KEYS.profile) return k;
+  const region = currentRegion();
+  return region && region !== serverRegions()[0]?.id ? `${k}@${region}` : k;
+}
 const read = (k: string) => {
   try {
-    return localStorage.getItem(k);
+    return localStorage.getItem(scoped(k));
   } catch {
     return null;
   }
 };
 const write = (k: string, v: string | null) => {
   try {
-    if (v === null) localStorage.removeItem(k);
-    else localStorage.setItem(k, v);
+    if (v === null) localStorage.removeItem(scoped(k));
+    else localStorage.setItem(scoped(k), v);
   } catch {
     // Storage blocked (private mode): the session still works, it just won't be remembered.
   }

@@ -58,6 +58,7 @@ import { Family, parseFamily } from "./family.js";
 import { treasury } from "../treasury.js";
 import { Realm } from "./realm.js";
 import { WorldEvents } from "./events.js";
+import { Cosmetics } from "./cosmetics.js";
 import { Stalls } from "./stalls.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
@@ -110,6 +111,9 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   greatHouses: 2_000,
   calendar: 1_000,
   festivalGift: 1_000,
+  emote: 1_500,
+  adReward: 5_000,
+  cosmetics: 1_000,
   grant: 500,
 };
 
@@ -435,6 +439,16 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     nearBoard: (sid) => this.quests.nearBoard(sid) || this.nearNpcSid(sid, "priestess"),
     refreshInventory: (sid) => this.inventory.refresh(sid),
     wakeBoss: () => this.combat?.wakeBosses(),
+  });
+
+  /** Task 5.3: emotes and portal cosmetics. */
+  readonly cosmetics = new Cosmetics({
+    account: (sid) => this.accountBySession.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    showEmote: (sid, id) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, "emote", { id: sid, emote: id });
+    },
   });
 
   private readonly vendors = new Vendors({
@@ -772,6 +786,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("greatHouses", (client) => void this.family.sendGreatHouses(client).catch(() => undefined));
     this.handle("calendar", (client) => this.events.send(client));
     this.handle("festivalGift", (client) => void this.events.gift(client).catch(() => undefined));
+    this.handle("emote", (client, msg) => void this.cosmetics.emote(client, msg.id).catch(() => undefined));
+    this.handle("adReward", (client) => void this.cosmetics.adReward(client).catch(() => undefined));
+    this.handle("cosmetics", (client) => void this.cosmetics.send(client).catch(() => undefined));
     this.handle("answerChallenge", (client, msg) => void this.realm.answerChallenge(client, msg).catch(() => undefined));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
@@ -1058,6 +1075,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     for (const other of this.clients) if (other !== client) this.refreshView(other);
     await this.inn.sendWallet(client);
     this.events.send(client);
+    await this.cosmetics.send(client);
   }
 
   /** Connection dropped (phone locked, network blip): keep the character for a while so the player can reconnect. */
@@ -1082,7 +1100,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   override onLeave(client: Client) {
     const account = this.accountBySession.get(client.sessionId);
     this.accountBySession.delete(client.sessionId);
-    if (account && this.sessionsByAccount.get(account.id) === client.sessionId) this.sessionsByAccount.delete(account.id);
+    if (account && this.sessionsByAccount.get(account.id) === client.sessionId) {
+      this.sessionsByAccount.delete(account.id);
+      this.cosmetics.forget(account.id);
+    }
     this.social.remove(client.sessionId);
     this.guilds.leave(client.sessionId);
     this.housing.leave(client.sessionId);
