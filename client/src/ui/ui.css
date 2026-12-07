@@ -1053,3 +1053,8 @@ form.retire .heir { display: inline-flex; gap: 4px; align-items: center; margin-
 .legacy-scene .arrow { font-size: 28px; opacity: 0.7; }
 .legacy-scene h2 { margin: 0; font-size: 1.6em; }
 .legacy-scene .note { color: #d8c49a; }
+
+/* Task 5.1: a world boss wakes or falls */
+.boss-banner.awake { background: linear-gradient(180deg, #4a120c, #2a0806); border-color: #ff7a2a; color: #ffe0c0; box-shadow: 0 0 24px #ff5a1a88; }
+.boss-banner.slain { background: linear-gradient(180deg, #5a4210, #2a1e06); border-color: #ffd84a; color: #fff2c0; box-shadow: 0 0 24px #ffd84a88; }
+.boss-banner .note { color: inherit; opacity: 0.85; }

@@ -19,6 +19,8 @@ export interface MonsterLook {
   beast?: boolean;
   /** A spirit: glows and fades to light. */
   spirit?: boolean;
+  /** Has wings: they beat while it moves and flare before it strikes (task 5.1). */
+  wings?: boolean;
 }
 
 export const MONSTER_LOOKS: Record<string, MonsterLook> = {
@@ -32,7 +34,20 @@ export const MONSTER_LOOKS: Record<string, MonsterLook> = {
   ghoul: { shadow: 10, height: 17, bits: 0xb8c4b0, fade: 0xb8c4b0 },
   bandit: { shadow: 10, height: 21, bits: 0x8a2b1a, fade: 0x8a2b1a },
   hollow_stag: { shadow: 26, height: 36, bits: 0xcfe8ff, fade: 0xcfe8ff, heavy: true, beast: true, spirit: true },
+  // Task 5.1.
+  harpy: { shadow: 12, height: 18, bits: 0x9a7a5a, fade: 0x9a7a5a, wings: true },
+  rock_golem: { shadow: 22, height: 28, bits: 0x9aa0a6, fade: 0x8a9096, heavy: true },
+  frost_giant: { shadow: 26, height: 38, bits: 0xcfe6ff, fade: 0xcfe6ff, heavy: true },
+  shore_crab: { shadow: 12, height: 8, bits: 0xd8603a, fade: 0xd8603a, beast: true },
+  smuggler: { shadow: 10, height: 21, bits: 0x2a4a7a, fade: 0x2a4a7a },
+  sea_serpent: { shadow: 24, height: 26, bits: 0x2e6a5a, fade: 0x5ab8a8, heavy: true },
+  skeleton: { shadow: 10, height: 19, bits: 0xe8e2d0, fade: 0xe8e2d0 },
+  cultist: { shadow: 10, height: 21, bits: 0x7a1e1e, fade: 0xff8a3a },
+  elder_wyrm: { shadow: 46, height: 46, bits: 0x8a2a1a, fade: 0xff7a2a, heavy: true, beast: true, wings: true },
 };
+
+/** Big foes whose health shows across the top of the screen when you're near (task 5.1 adds more). */
+export const BOSS_KINDS: Record<string, number> = { hollow_stag: 220, frost_giant: 220, sea_serpent: 220, elder_wyrm: 320 };
 
 export function monsterLook(kind: string): MonsterLook {
   return MONSTER_LOOKS[kind] ?? { shadow: 12, height: 16, bits: 0xd8b45a, fade: 0xd8b45a };
@@ -154,6 +169,115 @@ const DRAW: Record<string, (g: G) => void> = {
     g.lineBetween(14, -30, 16, -38).lineBetween(16, -38, 14, -42).lineBetween(16, -38, 19, -41).lineBetween(15, -34, 18, -34); // antler
     g.fillStyle(0xbfefff, 1).fillCircle(6, -41, 0.9).fillCircle(10, -43, 0.9).fillCircle(14, -42, 0.9).fillCircle(19, -41, 0.9); // glowing tips
     g.fillStyle(0xcfe0ea, 1).fillTriangle(-12, -17, -15, -21, -11, -14); // tail
+  },
+  // ---------------------------------------------------------------- task 5.1
+  harpy(g) {
+    g.fillStyle(0xd8b04a, 1).fillTriangle(-2.5, 0, -1, 0, -1.5, -4).fillTriangle(1, 0, 2.5, 0, 1.5, -4); // taloned legs
+    g.fillStyle(0x7a5a3a, 1).fillTriangle(-9, -14, -3, -9, -6, -4).fillTriangle(9, -15, 3, -9, 7, -4); // wings
+    g.fillStyle(0x9a7a5a, 1).fillTriangle(-8, -13, -4, -10, -9, -8).fillTriangle(8, -14, 4, -10, 9, -8); // wing tips
+    g.fillStyle(0x8a6a4a, 1).fillEllipse(0, -8, 7, 9); // feathered body
+    g.fillStyle(0xe8c8a8, 1).fillCircle(1, -14, 3); // face
+    g.fillStyle(0x3a2a1a, 1).fillTriangle(-3, -16, 2, -17.5, -4, -10); // wild hair
+    g.fillStyle(0xff4a3a, 1).fillCircle(2.2, -14.5, 0.7); // red eye
+    g.fillStyle(0xd8b04a, 1).fillTriangle(3.5, -13.5, 5.5, -13, 3.5, -12.5); // sharp nose
+  },
+  rock_golem(g) {
+    g.fillStyle(0x6a7076, 1).fillRect(-7, -9, 5, 9).fillRect(2, -9, 5, 9); // stone legs
+    g.fillStyle(0x8a9096, 1).fillRoundedRect(-10, -24, 20, 16, 3); // boulder body
+    g.fillStyle(0x9aa0a6, 1).fillRoundedRect(-6, -30, 12, 8, 2); // head stone
+    g.fillStyle(0x6a7076, 1).fillRoundedRect(-14, -22, 6, 13, 2).fillRoundedRect(8, -22, 6, 13, 2); // fists
+    g.lineStyle(0.8, 0x4a5056, 1).lineBetween(-6, -20, -2, -14).lineBetween(3, -22, 6, -16).lineBetween(-8, -12, -3, -10); // cracks
+    g.fillStyle(0x7a9a5a, 1).fillCircle(-5, -24, 1.3).fillCircle(4, -26, 1); // moss
+    g.fillStyle(0xffa63c, 1).fillCircle(0, -17, 2.2); // glowing core
+    g.fillStyle(0xffd27a, 1).fillCircle(2.5, -27, 0.9); // eye
+  },
+  frost_giant(g) {
+    g.fillStyle(0x9ab8d8, 1).fillRect(-7, -10, 5, 10).fillRect(2, -10, 5, 10); // legs
+    g.fillStyle(0x8a6a4a, 1).fillRect(-8, -14, 16, 5); // fur loincloth
+    g.fillStyle(0xb8d4f0, 1).fillRoundedRect(-9, -30, 18, 17, 5); // chest
+    g.fillStyle(0xb8d4f0, 1).fillEllipse(-11, -21, 5, 13).fillEllipse(11, -21, 5, 13); // arms
+    g.fillStyle(0xcfe6ff, 1).fillCircle(2, -33, 5); // head
+    g.fillStyle(0xf4fbff, 1).fillTriangle(-1, -31, 7, -31, 3, -24); // icy beard
+    g.fillStyle(0x3a6aa8, 1).fillCircle(3.5, -34.5, 0.9); // eye
+    g.fillStyle(0xe8f6ff, 1).fillTriangle(-2, -37, 0, -37, -1.5, -40).fillTriangle(4, -37.5, 6, -37.5, 5.5, -41); // frost crown
+    g.fillStyle(0xa8e0ff, 1).fillRoundedRect(11, -28, 4, 18, 1.5); // club of ice
+    g.fillStyle(0xe8f8ff, 0.8).fillTriangle(11, -28, 15, -28, 13, -33);
+  },
+  shore_crab(g) {
+    g.lineStyle(1, 0xb8482a, 1);
+    for (const x of [-5, -2.5, 2.5, 5]) g.lineBetween(x, -2.5, x + (x < 0 ? -2 : 2), 0); // legs
+    g.fillStyle(0xd8603a, 1).fillEllipse(0, -4, 12, 6); // shell
+    g.fillStyle(0xf08a5a, 1).fillEllipse(-1, -5, 7, 3); // shine
+    g.fillStyle(0xd8603a, 1).fillCircle(8, -6, 2.4).fillCircle(-8, -6, 2); // claws
+    g.fillStyle(0xb8482a, 1).fillTriangle(8, -6, 11, -8, 10, -5); // claw notch
+    g.lineStyle(0.8, 0xb8482a, 1).lineBetween(1, -7, 1.5, -9.5).lineBetween(3, -7, 3.5, -9.5); // eye stalks
+    g.fillStyle(0x1a1410, 1).fillCircle(1.5, -9.8, 0.7).fillCircle(3.5, -9.8, 0.7);
+  },
+  smuggler(g) {
+    g.fillStyle(0x2a2a34, 1).fillRect(-2.5, -6, 2, 6).fillRect(0.5, -6, 2, 6); // legs
+    g.fillStyle(0xe8e2d0, 1).fillRoundedRect(-4, -15, 8, 10, 1.5); // striped shirt
+    g.fillStyle(0x2a4a7a, 1).fillRect(-4, -13, 8, 1.2).fillRect(-4, -10.5, 8, 1.2).fillRect(-4, -8, 8, 1.2);
+    g.fillStyle(0x6e4a2c, 1).fillRect(-4, -7, 8, 1.2); // belt
+    g.fillStyle(0xd8a47a, 1).fillCircle(0, -17.5, 3.2); // face
+    g.fillStyle(0x2a4a7a, 1).fillRect(-3.4, -21, 6.8, 2.4).fillTriangle(-3.4, -20, -6, -18, -3.4, -18.6); // bandana
+    g.fillStyle(0x1a1410, 1).fillRect(0.8, -18, 1.2, 0.9); // eye
+    g.fillStyle(0x3a2a1a, 1).fillRect(-1.5, -15.5, 3.5, 1); // stubble
+    g.lineStyle(1.2, 0xc9d2da, 1).lineBetween(4, -9, 9, -15); // cutlass
+    g.lineStyle(0.6, 0xc9d2da, 1).lineBetween(9, -15, 10, -13);
+  },
+  sea_serpent(g) {
+    g.fillStyle(0x1e4a42, 1).fillEllipse(-8, -3, 14, 6).fillEllipse(2, -3, 12, 6); // coils on the ground
+    g.fillStyle(0x2e6a5a, 1).fillEllipse(-8, -4, 12, 4).fillEllipse(2, -4, 10, 4);
+    g.fillStyle(0x2e6a5a, 1).fillRoundedRect(5, -20, 5, 18, 2.5); // neck rising
+    g.fillStyle(0x5ab8a8, 1).fillTriangle(5, -18, 2, -14, 5, -10).fillTriangle(5, -10, 2, -6, 5, -3); // fin
+    g.fillStyle(0x2e6a5a, 1).fillEllipse(10, -22, 10, 6); // head
+    g.fillStyle(0xd8e8a0, 1).fillTriangle(12, -20, 13, -20, 12.5, -18).fillTriangle(14, -20, 15, -20, 14.5, -18); // fangs
+    g.fillStyle(0xffe14a, 1).fillCircle(11, -23.5, 1); // eye
+    g.fillStyle(0x1a1410, 1).fillRect(10.8, -24.2, 0.5, 1.4);
+    g.fillStyle(0xc8f0ff, 0.6).fillEllipse(-3, 0, 26, 3); // foam
+  },
+  skeleton(g) {
+    g.lineStyle(1.2, 0xe8e2d0, 1).lineBetween(-1.5, 0, -1, -6).lineBetween(1.5, 0, 1, -6); // leg bones
+    g.fillStyle(0xe8e2d0, 1).fillRect(-1, -13, 2, 7); // spine
+    g.lineStyle(0.9, 0xe8e2d0, 1).lineBetween(-3.5, -12, 3.5, -12).lineBetween(-3, -10.5, 3, -10.5).lineBetween(-2.5, -9, 2.5, -9); // ribs
+    g.lineStyle(1, 0xe8e2d0, 1).lineBetween(-3.5, -12.5, -5, -7).lineBetween(3.5, -12.5, 5, -8); // arms
+    g.fillStyle(0xe8e2d0, 1).fillCircle(0.5, -16, 3.3); // skull
+    g.fillStyle(0x1a1410, 1).fillCircle(1.8, -16.5, 0.9).fillCircle(-0.4, -16.5, 0.8); // eye sockets
+    g.fillStyle(0x7fd8ff, 0.9).fillCircle(1.8, -16.5, 0.35); // ghost-light
+    g.fillStyle(0x1a1410, 1).fillRect(0, -14.2, 2.4, 0.6); // jaw
+    g.lineStyle(1.2, 0x9a6a3a, 1).lineBetween(5, -8, 9, -15); // rusty sword
+  },
+  cultist(g) {
+    g.fillStyle(0x5a1414, 1).fillTriangle(-6, 0, 6, 0, 0, -16); // robe
+    g.fillStyle(0x7a1e1e, 1).fillTriangle(-4, 0, 4, 0, 0, -14);
+    g.fillStyle(0x3a0e0e, 1).fillCircle(0, -16, 4); // deep hood
+    g.fillStyle(0x1a0a0a, 1).fillCircle(1, -15.5, 2.4); // shadowed face
+    g.fillStyle(0xffa63c, 1).fillCircle(1.8, -16, 0.6).fillCircle(0.2, -16, 0.6); // burning eyes
+    g.fillStyle(0x1a1410, 1).fillTriangle(-2, -6, 2, -6, 0, -3); // sigil on the robe
+    g.fillStyle(0xffd27a, 1).fillTriangle(-1, -5.6, 1, -5.6, 0, -4);
+    g.fillStyle(0xff8a3a, 0.9).fillCircle(5.5, -9, 1.8); // fire in the hand
+    g.fillStyle(0xffe14a, 1).fillCircle(5.5, -9.2, 0.8);
+  },
+  elder_wyrm(g) {
+    // Ashmaw: a great charcoal-red dragon, wings half raised, embers glowing between its scales.
+    g.fillStyle(0x4a1410, 1).fillTriangle(-26, -10, -14, -16, -12, -8); // tail
+    g.fillStyle(0x5a1a12, 1).fillTriangle(-30, -6, -24, -12, -26, -8); // tail spade
+    g.fillStyle(0x3a100c, 1).fillRect(-12, -9, 5, 9).fillRect(-3, -9, 5, 9).fillRect(6, -9, 5, 9); // legs
+    g.fillStyle(0xe8e2d0, 1).fillTriangle(-12, 0, -11, 0, -12, 2).fillTriangle(6, 0, 7, 0, 6, 2).fillTriangle(10, 0, 11, 0, 10, 2); // claws
+    g.fillStyle(0x6a1e14, 1).fillTriangle(-6, -18, -24, -44, 6, -24); // far wing
+    g.fillStyle(0x8a2a1a, 1).fillTriangle(-2, -20, -14, -48, 14, -26); // near wing
+    g.lineStyle(1, 0x3a100c, 1).lineBetween(-2, -20, -14, -48).lineBetween(-14, -48, -6, -30).lineBetween(-14, -48, 4, -27); // wing bones
+    g.fillStyle(0x7a2416, 1).fillEllipse(0, -14, 30, 14); // body
+    g.fillStyle(0xc8642a, 1).fillEllipse(2, -10, 18, 5); // belly plates
+    g.fillStyle(0xffa63c, 0.9).fillCircle(3, -12, 2.2); // ember in the chest
+    g.fillStyle(0x7a2416, 1).fillTriangle(10, -18, 18, -18, 18, -32); // neck
+    g.fillStyle(0x8a2a1a, 1).fillEllipse(20, -32, 12, 7); // head
+    g.fillStyle(0x6a1e14, 1).fillTriangle(22, -30, 30, -31, 22, -28); // snout
+    g.fillStyle(0xe8e2d0, 1).fillTriangle(17, -35, 15, -41, 19, -35).fillTriangle(20, -35, 20, -42, 22, -35); // horns
+    g.fillStyle(0xffe14a, 1).fillCircle(22, -33.5, 1.1); // eye
+    g.fillStyle(0x1a1410, 1).fillRect(21.8, -34.4, 0.5, 1.8);
+    g.fillStyle(0xff8a3a, 0.8).fillCircle(29.5, -30.5, 1).fillCircle(31, -32, 0.7); // smoke-and-ember breath
+    g.fillStyle(0x4a1410, 1).fillTriangle(-6, -21, -3, -21, -4.5, -25).fillTriangle(0, -21, 3, -21, 1.5, -25).fillTriangle(6, -20, 9, -20, 7.5, -24); // spines
   },
 };
 

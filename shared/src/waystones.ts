@@ -18,6 +18,9 @@ export const WAYSTONES: readonly Waystone[] = [
   { id: "oldoak", name: "Old Oak Clearing", map: "crossroads", point: "waystone_oldoak" },
   { id: "millbrook", name: "Millbrook Green", map: "millbrook", point: "waystone_millbrook" },
   { id: "ward", name: "Hearthside Ward", map: "ward", point: "waystone_ward" },
+  // Task 5.1: the wild regions.
+  { id: "greyspire", name: "Greyspire Foothills", map: "highpass", point: "waystone_greyspire" },
+  { id: "saltcove", name: "Saltcove Heath", map: "saltcove", point: "waystone_saltcove" },
 ];
 export const WAYSTONE_IDS = WAYSTONES.map((w) => w.id) as [string, ...string[]];
 /** How close you must be to find a waystone or use it. */

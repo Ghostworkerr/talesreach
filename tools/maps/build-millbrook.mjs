@@ -144,6 +144,26 @@ const clearSpot = (x, y) => {
   for (const layer of ["decor", "furniture", "above"]) m.put(layer, x, y, 0);
   m.clear(x, y);
 };
+// Task 5.1: a trail north through the Northwood up to Greyspire Pass (cut after the trees so the
+// rest of the village is unchanged), and the road runs on east to Saltcove.
+const NORTH_TRAIL = (x, y) => (x === 22 || x === 23) && y < ROAD_Y[0];
+for (let y = 0; y <= ROAD_Y[0]; y++) {
+  for (let x = 21; x <= 24; x++) {
+    if (m.get("furniture", x, y) === rpg(T.pineTrunk) || m.get("furniture", x, y) === rpg(T.treeTrunk) || m.get("furniture", x, y) === rpg(T.fruitTrunk)) {
+      m.put("furniture", x, y, 0);
+      m.put("above", x, y - 1, 0);
+      m.clear(x, y);
+    }
+    if (NORTH_TRAIL(x, y)) clearSpot(x, y);
+  }
+}
+paintTerrain(m, (x, y) => (roadMask(x, y) || inField(x, y) || NORTH_TRAIL(x, y)) && !water(x, y), DIRT);
+m.zone("north_trail_exit", "door", 22, 0, 2, 2, { to: "highpass", spot: "south_trail" });
+m.point("north_trail", "arrival", 22, 5);
+clearSpot(25, 36);
+m.put("furniture", 25, 36, rpg(T.signpost), true);
+m.zone("east_road_exit", "door", W - 2, ROAD_Y[0], 2, 2, { to: "saltcove", spot: "west_road" });
+m.point("east_gate", "arrival", W - 6, ROAD_Y[0]);
 m.zone("inn_door", "door", inn.x, inn.y, 1, 1, { to: "millbrook_inn", spot: "millbrook_inn_entry" });
 m.point("inn_front", "arrival", inn.x, inn.y + 2);
 // Back west along the road to the Crossroads.
@@ -182,7 +202,7 @@ for (let y = 1; y < H - 1; y++) {
 const nrand = makeRandom(3606);
 const nodes = [];
 const freeTile = (x, y) =>
-  x > 2 && y > 2 && x < W - 3 && y < H - 3 && !m.isSolid(x, y) && !m.isSolid(x, y - 1) && !roadMask(x, y) && !inVillage(x, y) && !inField(x, y) && !water(x, y) && !m.get("walls", x, y) && !m.get("above", x, y);
+  x > 2 && y > 2 && x < W - 3 && y < H - 3 && !m.isSolid(x, y) && !m.isSolid(x, y - 1) && !roadMask(x, y) && !NORTH_TRAIL(x, y) && !NORTH_TRAIL(x - 1, y) && !NORTH_TRAIL(x + 1, y) && !inVillage(x, y) && !inField(x, y) && !water(x, y) && !m.get("walls", x, y) && !m.get("above", x, y);
 function placeNodes(kind, count, where, solid) {
   let placed = 0;
   for (let tries = 0; tries < 6000 && placed < count; tries++) {

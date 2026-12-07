@@ -13,6 +13,8 @@ const STONES = [
   { point: "waystone_oldoak", map: "crossroads", x: 66, y: 24 },
   { point: "waystone_millbrook", map: "millbrook", x: 48, y: 49 },
   { point: "waystone_ward", map: "ward", x: 25, y: 37 },
+  { point: "waystone_greyspire", map: "highpass", x: 36, y: 62 },
+  { point: "waystone_saltcove", map: "saltcove", x: 52, y: 34 },
 ];
 
 for (const map of new Set(STONES.map((s) => s.map))) {

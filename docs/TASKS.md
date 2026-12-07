@@ -99,7 +99,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - **Gate:** 200+ weekly active players.
 
 ## Phase 5 — The living world
-- [ ] 5.1 New regions (mountains, coast, ruins) and their monsters; dragon world boss.
+- [x] 5.1 New regions (mountains, coast, ruins) and their monsters; dragon world boss.
 - [ ] 5.2 Seasonal festivals and rare world events calendar.
 - [ ] 5.3 Translations; more server regions; CrazyGames version with opt-in rewarded ads.
 - [ ] 5.4 Opt-in party voice chat (adults only) with moderation tools.

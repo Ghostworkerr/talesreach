@@ -18,7 +18,17 @@ export type MonsterKind =
   | "forest_troll"
   | "ghoul"
   | "bandit"
-  | "hollow_stag";
+  | "hollow_stag"
+  // Task 5.1: the mountains, the coast, the ruins, and the dragon.
+  | "harpy"
+  | "rock_golem"
+  | "frost_giant"
+  | "shore_crab"
+  | "smuggler"
+  | "sea_serpent"
+  | "skeleton"
+  | "cultist"
+  | "elder_wyrm";
 
 export interface MonsterAttack {
   id: string;
@@ -83,6 +93,13 @@ export interface MonsterDef {
   fleeBelow?: number;
   /** Boss: second phase below this share of health (faster, new attacks). */
   phase2Below?: number;
+  /** What everyone nearby reads when the second phase begins. */
+  phase2Text?: string;
+  /**
+   * Task 5.1: a world boss. The whole server hears when it wakes and when it falls, and every
+   * player who did a real share of the damage gets their own loot (not just the top hitter).
+   */
+  worldBoss?: boolean;
   /** Practice for the Hunting skill when it falls (beasts only). */
   huntingXp?: number;
   coins: [number, number];
@@ -189,6 +206,110 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
       { id: "moonburst", shape: "circle", reach: 80, arc: 360, windupMs: 1700, recoverMs: 1300, damage: 28, type: "holy", status: "weakened", range: [0, 70], cooldownMs: 14_000, phase2: true },
     ],
     coins: [80, 160], drops: [{ item: "spirit_antler", chance: 1 }, { item: "moonsilver_shard", chance: 0.3 }],
+    phase2Text: "The Hollow Stag blazes with moonlight!",
+  },
+  // ---------------------------------------------------------------- task 5.1: Greyspire Pass
+  harpy: {
+    kind: "harpy", name: "Harpy", danger: 3, hp: 60, speed: 40, chaseSpeed: 96, aggro: 150, leash: 320, wander: 70, size: 8,
+    // Arrows bring them down; they dive from above, so blocking works well.
+    resist: { pierce: 1.4, frost: 0.8, lightning: 1.3 }, pack: true, huntingXp: 3,
+    attacks: [
+      { id: "talons", shape: "cone", reach: 22, arc: 90, windupMs: 450, recoverMs: 500, damage: 9, type: "slash", status: "bleed", statusChance: 0.35, range: [0, 24], cooldownMs: 0, weight: 2 },
+      { id: "dive", shape: "line", reach: 92, arc: 16, windupMs: 850, recoverMs: 800, damage: 12, type: "pierce", range: [36, 92], cooldownMs: 4500, dash: true },
+      { id: "screech", shape: "circle", reach: 50, arc: 360, windupMs: 1000, recoverMs: 800, damage: 5, type: "lightning", status: "stun", statusChance: 0.5, range: [0, 44], cooldownMs: 9000 },
+    ],
+    coins: [2, 8], drops: [{ item: "harpy_feather", chance: 0.7 }],
+  },
+  rock_golem: {
+    kind: "rock_golem", name: "Rock golem", danger: 4, hp: 380, speed: 18, chaseSpeed: 46, aggro: 90, leash: 240, wander: 20, size: 13,
+    // Blades and arrows glance off stone; hammers crack it.
+    resist: { slash: 0.6, pierce: 0.5, blunt: 1.6, fire: 0.8, frost: 0.8, poison: 0, lightning: 1.3 },
+    attacks: [
+      { id: "pound", shape: "circle", reach: 40, arc: 360, windupMs: 1300, recoverMs: 1100, damage: 22, type: "blunt", status: "stun", range: [0, 38], cooldownMs: 5000 },
+      { id: "smash", shape: "cone", reach: 34, arc: 120, windupMs: 1000, recoverMs: 900, damage: 16, type: "blunt", range: [0, 32], cooldownMs: 0, weight: 2 },
+      { id: "boulder", shape: "bolt", reach: 170, arc: 12, windupMs: 1300, recoverMs: 1000, damage: 20, type: "blunt", status: "stun", range: [60, 170], cooldownMs: 7000, bolt: { look: "spear", speed: 150, radius: 11 } },
+    ],
+    coins: [15, 35], drops: [{ item: "golem_core", chance: 0.35 }, { item: "stone", chance: 0.9 }, { item: "iron_ore", chance: 0.5 }],
+  },
+  frost_giant: {
+    kind: "frost_giant", name: "Frost giant", danger: 5, hp: 700, speed: 22, chaseSpeed: 56, aggro: 140, leash: 260, wander: 30, size: 16,
+    // Made of winter: fire is its bane, frost does nothing.
+    resist: { fire: 1.6, frost: 0, blunt: 0.9, slash: 0.9 }, huntingXp: 10,
+    attacks: [
+      { id: "sweep", shape: "cone", reach: 46, arc: 150, windupMs: 1100, recoverMs: 1000, damage: 24, type: "blunt", range: [0, 44], cooldownMs: 0, weight: 2 },
+      { id: "stomp", shape: "circle", reach: 56, arc: 360, windupMs: 1300, recoverMs: 1100, damage: 20, type: "frost", status: "chill", range: [0, 50], cooldownMs: 6000 },
+      { id: "shards", shape: "bolt", reach: 170, arc: 40, windupMs: 1100, recoverMs: 900, damage: 12, type: "frost", status: "chill", statusChance: 0.6, range: [50, 170], cooldownMs: 6000, bolt: { look: "wisp", speed: 170, radius: 8, count: 3, spread: 40 } },
+    ],
+    coins: [40, 90], drops: [{ item: "frost_shard", chance: 0.8 }, { item: "giant_tooth", chance: 0.25 }],
+  },
+  // ---------------------------------------------------------------- task 5.1: Saltcove
+  shore_crab: {
+    kind: "shore_crab", name: "Shore crab", danger: 1, hp: 40, speed: 30, chaseSpeed: 60, aggro: 60, leash: 200, wander: 50, size: 7,
+    // A hard shell: crack it with something heavy.
+    resist: { slash: 0.7, pierce: 0.7, blunt: 1.5, frost: 1.3 }, huntingXp: 2,
+    attacks: [{ id: "pinch", shape: "cone", reach: 18, arc: 90, windupMs: 450, recoverMs: 500, damage: 6, type: "slash", range: [0, 20], cooldownMs: 0 }],
+    coins: [0, 3], drops: [{ item: "crab_shell", chance: 0.6 }, { item: "raw_meat", chance: 0.5 }],
+  },
+  smuggler: {
+    kind: "smuggler", name: "Smuggler", danger: 3, hp: 75, speed: 34, chaseSpeed: 86, aggro: 130, leash: 300, wander: 36, size: 7,
+    resist: { pierce: 1.2 }, pack: true, fleeBelow: 0.2,
+    attacks: [
+      { id: "cutlass", shape: "cone", reach: 26, arc: 110, windupMs: 450, recoverMs: 500, damage: 9, type: "slash", status: "bleed", statusChance: 0.3, range: [0, 26], cooldownMs: 0, weight: 2 },
+      { id: "knife", shape: "bolt", reach: 130, arc: 10, windupMs: 650, recoverMs: 600, damage: 8, type: "pierce", range: [50, 130], cooldownMs: 4000, bolt: { look: "dagger", speed: 260, radius: 7 } },
+      { id: "pepper", shape: "circle", reach: 40, arc: 360, windupMs: 900, recoverMs: 800, damage: 4, type: "poison", status: "weakened", range: [0, 34], cooldownMs: 9000 },
+    ],
+    coins: [10, 28], drops: [{ item: "stolen_goods", chance: 0.5 }, { item: "ale", chance: 0.3 }],
+  },
+  sea_serpent: {
+    kind: "sea_serpent", name: "Sea serpent", danger: 4, hp: 420, speed: 26, chaseSpeed: 70, aggro: 120, leash: 220, wander: 30, size: 14,
+    // It waits in the surf; lightning and frost stiffen it.
+    resist: { frost: 1.3, lightning: 1.5, fire: 0.7, pierce: 0.9 }, ambush: 80, huntingXp: 8,
+    attacks: [
+      { id: "strike", shape: "line", reach: 72, arc: 20, windupMs: 900, recoverMs: 900, damage: 18, type: "pierce", status: "bleed", range: [0, 72], cooldownMs: 3000, dash: true, weight: 2 },
+      { id: "lash", shape: "cone", reach: 46, arc: 160, windupMs: 1000, recoverMs: 900, damage: 16, type: "blunt", status: "stun", range: [0, 44], cooldownMs: 0 },
+      { id: "spray", shape: "bolt", reach: 160, arc: 50, windupMs: 1000, recoverMs: 900, damage: 9, type: "frost", status: "chill", statusChance: 0.5, range: [40, 160], cooldownMs: 6000, bolt: { look: "wisp", speed: 160, radius: 8, count: 3, spread: 50 } },
+    ],
+    coins: [25, 60], drops: [{ item: "serpent_scale", chance: 0.8 }, { item: "sea_pearl", chance: 0.15 }],
+  },
+  // ---------------------------------------------------------------- task 5.1: the Ashen Ruins
+  skeleton: {
+    kind: "skeleton", name: "Skeleton", danger: 2, hp: 45, speed: 30, chaseSpeed: 70, aggro: 120, leash: 260, wander: 30, size: 7,
+    // Arrows pass between the ribs; maces shatter bone; holy light unmakes them.
+    resist: { holy: 2, blunt: 1.6, pierce: 0.5, slash: 0.8, poison: 0, frost: 0.7 }, pack: true,
+    attacks: [
+      { id: "blade", shape: "cone", reach: 24, arc: 100, windupMs: 500, recoverMs: 550, damage: 8, type: "slash", range: [0, 24], cooldownMs: 0, weight: 2 },
+      { id: "bone", shape: "bolt", reach: 120, arc: 10, windupMs: 700, recoverMs: 650, damage: 6, type: "blunt", range: [40, 120], cooldownMs: 4500, bolt: { look: "dagger", speed: 220, radius: 7 } },
+    ],
+    coins: [1, 6], drops: [{ item: "bone_dust", chance: 0.6 }, { item: "ancient_coin", chance: 0.2 }],
+  },
+  cultist: {
+    kind: "cultist", name: "Ashen cultist", danger: 3, hp: 65, speed: 30, chaseSpeed: 64, aggro: 140, leash: 260, wander: 24, size: 7,
+    resist: { holy: 1.4, fire: 0.6 },
+    attacks: [
+      { id: "firebolt", shape: "bolt", reach: 140, arc: 10, windupMs: 800, recoverMs: 700, damage: 10, type: "fire", status: "burn", statusChance: 0.5, range: [0, 140], cooldownMs: 1500, bolt: { look: "firebolt", speed: 180, radius: 8 }, weight: 2 },
+      { id: "ashmend", shape: "heal", reach: 90, arc: 360, windupMs: 1600, recoverMs: 600, damage: 0, type: "fire", heal: 30, range: [0, 200], cooldownMs: 9000, weight: 2 },
+      { id: "nova", shape: "circle", reach: 50, arc: 360, windupMs: 1300, recoverMs: 900, damage: 10, type: "fire", status: "burn", range: [0, 44], cooldownMs: 8000 },
+    ],
+    coins: [6, 16], drops: [{ item: "cult_sigil", chance: 0.4 }, { item: "herbs", chance: 0.4 }],
+  },
+  /**
+   * The world boss: Ashmaw the Elder Wyrm sleeps on its hoard in the Ashen Ruins. Every attack is
+   * telegraphed and has an answer: step aside from the breath, out of the tail's ring, between the
+   * fireballs; in the second phase, run clear of the inferno. Fire does nothing; frost bites deep.
+   */
+  elder_wyrm: {
+    kind: "elder_wyrm", name: "Ashmaw the Elder Wyrm", danger: 5, hp: 6000, speed: 26, chaseSpeed: 62, aggro: 170, leash: 240, wander: 30, size: 22,
+    resist: { fire: 0, frost: 1.5, slash: 0.9, pierce: 0.9, blunt: 0.8, poison: 0.5 },
+    phase2Below: 0.5, phase2Text: "Ashmaw rears up and the sky burns!", worldBoss: true, huntingXp: 40,
+    attacks: [
+      { id: "claw", shape: "cone", reach: 46, arc: 120, windupMs: 900, recoverMs: 800, damage: 26, type: "slash", status: "bleed", range: [0, 44], cooldownMs: 0, weight: 2 },
+      { id: "tail", shape: "circle", reach: 62, arc: 360, windupMs: 1200, recoverMs: 1000, damage: 22, type: "blunt", status: "stun", range: [0, 56], cooldownMs: 6000 },
+      { id: "breath", shape: "cone", reach: 120, arc: 60, windupMs: 1500, recoverMs: 1200, damage: 32, type: "fire", status: "burn", range: [0, 120], cooldownMs: 7000, weight: 2 },
+      { id: "fireballs", shape: "bolt", reach: 180, arc: 90, windupMs: 1200, recoverMs: 900, damage: 16, type: "fire", status: "burn", statusChance: 0.6, range: [60, 180], cooldownMs: 8000, bolt: { look: "firebolt", speed: 170, radius: 9, count: 5, spread: 90 } },
+      { id: "inferno", shape: "circle", reach: 110, arc: 360, windupMs: 2200, recoverMs: 1400, damage: 40, type: "fire", status: "burn", range: [0, 100], cooldownMs: 15_000, phase2: true },
+      { id: "firerain", shape: "bolt", reach: 200, arc: 160, windupMs: 1300, recoverMs: 1000, damage: 14, type: "fire", status: "burn", statusChance: 0.5, range: [0, 200], cooldownMs: 9000, phase2: true, bolt: { look: "firebolt", speed: 150, radius: 9, count: 9, spread: 160 } },
+    ],
+    coins: [200, 400], drops: [{ item: "dragon_scale", chance: 1 }, { item: "dragon_scale", chance: 0.5 }, { item: "dragon_heart", chance: 0.15 }],
   },
 };
 
@@ -242,6 +363,23 @@ export const SPAWNS: SpawnArea[] = [
   { id: "war_crossroads", kind: "bandit", name: "Thornmarch raider", map: "crossroads", area: { x0: 100, y0: 70, x1: 122, y1: 80 }, count: 6, respawnMs: 45_000, when: "war" },
   { id: "war_millbrook", kind: "bandit", name: "Thornmarch raider", map: "millbrook", area: { x0: 4, y0: 34, x1: 18, y1: 47 }, count: 4, respawnMs: 60_000, when: "war" },
   { id: "mb_goblins", kind: "goblin_scout", map: "millbrook", area: { x0: 80, y0: 60, x1: 92, y1: 74 }, count: 3, respawnMs: 90_000, when: "always", mix: { kind: "goblin_shaman", every: 3 } },
+  // Task 5.1 — Greyspire Pass: wolves in the foothills, harpies on the crags, golems in the boulder
+  // fields, and a frost giant up in the snow.
+  { id: "gp_wolves", kind: "grey_wolf", map: "highpass", area: { x0: 4, y0: 72, x1: 26, y1: 90 }, count: 4, respawnMs: 90_000, when: "always" },
+  { id: "gp_harpies", kind: "harpy", map: "highpass", area: { x0: 40, y0: 28, x1: 60, y1: 46 }, count: 5, respawnMs: 80_000, when: "always" },
+  { id: "gp_golems", kind: "rock_golem", map: "highpass", area: { x0: 40, y0: 50, x1: 60, y1: 66 }, count: 3, respawnMs: 150_000, when: "always" },
+  { id: "gp_giant", kind: "frost_giant", map: "highpass", area: { x0: 4, y0: 4, x1: 24, y1: 20 }, count: 1, respawnMs: 300_000, when: "always" },
+  // Saltcove: crabs scuttle on the strand, smugglers hold the cove, a serpent lurks in the surf.
+  { id: "sc_crabs", kind: "shore_crab", map: "saltcove", area: { x0: 64, y0: 18, x1: 76, y1: 62 }, count: 8, respawnMs: 40_000, when: "always" },
+  { id: "sc_smugglers", kind: "smuggler", map: "saltcove", area: { x0: 55, y0: 4, x1: 71, y1: 14 }, count: 5, respawnMs: 120_000, when: "always" },
+  { id: "sc_serpent", kind: "sea_serpent", map: "saltcove", area: { x0: 70, y0: 36, x1: 76, y1: 58 }, count: 1, respawnMs: 300_000, when: "always" },
+  { id: "sc_wolves", kind: "grey_wolf", map: "saltcove", area: { x0: 6, y0: 4, x1: 40, y1: 24 }, count: 3, respawnMs: 90_000, when: "night" },
+  // The Ashen Ruins: skeletons walk the old town (more at night), cultists keep the temple.
+  { id: "ar_skeletons", kind: "skeleton", map: "ruins", area: { x0: 6, y0: 28, x1: 64, y1: 62 }, count: 6, respawnMs: 60_000, when: "always" },
+  { id: "ar_graves", kind: "skeleton", map: "ruins", area: { x0: 6, y0: 30, x1: 20, y1: 44 }, count: 5, respawnMs: 45_000, when: "night" },
+  { id: "ar_cultists", kind: "cultist", map: "ruins", area: { x0: 29, y0: 36, x1: 43, y1: 46 }, count: 4, respawnMs: 90_000, when: "always", mix: { kind: "skeleton", every: 4 } },
+  // Ashmaw sleeps on its hoard; slain, it returns after three hours.
+  { id: "ar_wyrm", kind: "elder_wyrm", map: "ruins", area: { x0: 28, y0: 8, x1: 44, y1: 16 }, count: 1, respawnMs: 3 * 3_600_000, when: "always" },
 ];
 
 /**

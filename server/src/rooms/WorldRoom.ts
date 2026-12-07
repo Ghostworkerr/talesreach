@@ -3,6 +3,9 @@ import { StateView } from "@colyseus/schema";
 import {
   type SkillId,
   LEGACY_MIN_MS,
+  MAP_TITLES,
+  SNOWY_MAPS,
+  type WorldMapName,
   type StallId,
   stallDef,
   BLESSING_COOLDOWN_MS,
@@ -64,6 +67,8 @@ import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
 
 /** How often changed skills are written to the database. */
+/** Task 5.1: Fame for everyone who helped bring down a world boss. */
+const WORLD_BOSS_FAME = 25;
 const SKILL_SAVE_MS = 20_000;
 /** How often everyone's hunger, thirst and warmth are written (and always when they leave). */
 const NEEDS_SAVE_MS = 60_000;
@@ -131,6 +136,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   private tickCount = 0;
   /** The Crossroads region's weather. */
   readonly weather = new WeatherSystem();
+  /** Task 5.1: up in the mountains it's colder, and it can snow. */
+  readonly peakWeather = new WeatherSystem(Date.now(), Math.random, true);
   /** Which session each account is playing in (one character per account at a time). */
   private readonly sessionsByAccount = new Map<string, string>();
   private readonly accountBySession = new Map<string, Account>();
@@ -485,7 +492,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
       reject: (client, reason) => this.reject(client, reason),
       combat: () => this.combat,
-      weather: () => this.weather.kind,
+      weather: (map?: string) => this.weatherAt(map).kind,
       refreshInventory: (sid) => this.inventory.refresh(sid),
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
@@ -515,7 +522,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       deed: (sid, deed) => this.reps.deed(sid, deed),
       reject: (client, reason) => this.reject(client, reason),
       combat: () => this.combat,
-      weather: () => this.weather.kind,
+      weather: (map?: string) => this.weatherAt(map).kind,
       sendWallet: (client) => this.inn.sendWallet(client),
       refreshInventory: (sid) => this.inventory.refresh(sid),
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
@@ -600,7 +607,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       account: (sid) => this.accountBySession.get(sid),
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
       reject: (client, reason) => this.reject(client, reason),
-      weatherFire: (map) => (INDOOR_MAPS.includes(map) ? 1 : this.weather.effects.fire),
+      weatherFire: (map) => (INDOOR_MAPS.includes(map) ? 1 : this.weatherAt(map).effects.fire),
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
       wake: (sid) => this.wakeUp(sid),
       sendWallet: (client) => this.inn.sendWallet(client),
@@ -609,6 +616,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       onLoot: (sid, accountId, items) => void this.inventory.loot(sid, accountId, items, "loot").catch(() => undefined),
       atWar: () => this.realm.atWar(),
       onWarKill: (sids) => void this.realm.warKill(sids).catch(() => undefined),
+      onWorldBoss: (event, name, map, heroes) => this.worldBoss(event, name, map, heroes),
       onKill: (kind, sids) => {
         this.quests.onKill(kind, sids);
         for (const sid of sids) this.reps.deed(sid, "kill");
@@ -864,7 +872,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // Share the server clock once a second (clients run the world clock from it).
     this.clock.setInterval(() => {
       this.state.serverMs = Date.now();
-      if (this.weather.update()) this.publishWeather();
+      const valley = this.weather.update();
+      if (this.peakWeather.update() || valley) this.publishWeather();
     }, 1000);
   }
 
@@ -1168,11 +1177,33 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (spot) this.travel(sessionId, player, START_MAP, spot.name, null);
   }
 
+  /**
+   * Task 5.1: a world boss woke or fell. Everyone online hears it; its fall goes to the Herald
+   * with the heroes' names (minors are never named publicly — the Herald takes care of that).
+   */
+  private worldBoss(event: "awake" | "slain", name: string, map: string, heroes: string[]) {
+    const where = MAP_TITLES[map as WorldMapName] ?? map;
+    const players = heroes.map((sid) => ({ sid, p: this.state.players.get(sid), a: this.accountBySession.get(sid) })).filter((h) => h.p && h.a);
+    this.broadcast("worldBoss", { event, name, map, where, heroes: players.map((h) => h.p!.name).slice(0, 12) });
+    if (event !== "slain") return;
+    const subjects = players.slice(0, 6).map((h) => ({ name: h.p!.name, dob: h.a!.dob }));
+    void news().post("boss", subjects, (...names) => `🐉 ${name} has fallen in ${where}!${names.length ? ` Heroes of the realm: ${names.join(", ")}${players.length > 6 ? ` and ${players.length - 6} more` : ""}.` : ""}`);
+    for (const h of players) this.reps.apply(h.sid, { fame: WORLD_BOSS_FAME }, `slew ${name}`);
+  }
+
   /** Copy the weather into the shared state (everyone sees the same sky). */
   publishWeather() {
     this.state.weather = this.weather.kind;
     this.state.weatherPrev = this.weather.previous;
     this.state.weatherSince = this.weather.since;
+    this.state.peakWeather = this.peakWeather.kind;
+    this.state.peakWeatherPrev = this.peakWeather.previous;
+    this.state.peakWeatherSince = this.peakWeather.since;
+  }
+
+  /** The weather over a map: the valley's, or the mountains' own. */
+  weatherAt(map?: string): WeatherSystem {
+    return map && SNOWY_MAPS.includes(map) ? this.peakWeather : this.weather;
   }
 
   /**
@@ -1240,7 +1271,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (fresh || !client.view) client.view = new StateView();
     const view = client.view;
     // Fog and storms shorten sight outdoors: you really can't see (or be seen) as far.
-    const sight = INDOOR_MAPS.includes(me.map) ? 1 : this.weather.effects.sight;
+    const sight = INDOOR_MAPS.includes(me.map) ? 1 : this.weatherAt(me.map).effects.sight;
     const sees = (o: { x: number; y: number; map: string }) => {
       if (o.map !== me.map) return false;
       const d = Math.hypot(o.x - me.x, o.y - me.y);

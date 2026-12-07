@@ -20,6 +20,15 @@ export const MONSTER_NAMES = {
   ghoul: "Ghoul",
   bandit: "Bandit",
   hollow_stag: "The Hollow Stag",
+  harpy: "Harpy",
+  rock_golem: "Rock golem",
+  frost_giant: "Frost giant",
+  shore_crab: "Shore crab",
+  smuggler: "Smuggler",
+  sea_serpent: "Sea serpent",
+  skeleton: "Skeleton",
+  cultist: "Ashen cultist",
+  elder_wyrm: "Ashmaw the Elder Wyrm",
 } as const;
 export type QuestMonster = keyof typeof MONSTER_NAMES;
 /** "Grey wolves", not "Grey wolfs". */
@@ -34,6 +43,15 @@ export const MONSTER_PLURALS: Record<QuestMonster, string> = {
   ghoul: "Ghouls",
   bandit: "Bandits",
   hollow_stag: "The Hollow Stag",
+  harpy: "Harpies",
+  rock_golem: "Rock golems",
+  frost_giant: "Frost giants",
+  shore_crab: "Shore crabs",
+  smuggler: "Smugglers",
+  sea_serpent: "Sea serpents",
+  skeleton: "Skeletons",
+  cultist: "Ashen cultists",
+  elder_wyrm: "Ashmaw the Elder Wyrm",
 };
 
 /** What a quest asks of you. */

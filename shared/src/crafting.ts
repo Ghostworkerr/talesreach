@@ -93,6 +93,12 @@ export const RECIPES: Recipe[] = [
   r("smelt_scrap", "Melt down scrap", "anvil", "smithing", 1, { scrap_metal: 3 }, "iron_ingot", 3000, 12),
   r("forge_helm", "Forge an iron helm", "anvil", "smithing", 5, { iron_ingot: 2, leather: 1 }, "iron_helm", 4000, 40),
   r("forge_sword", "Forge an iron sword & shield", "anvil", "smithing", 10, { iron_ingot: 3, leather: 1, logs: 1 }, "iron_sword", 5000, 70),
+  // Task 5.1: gear from the wild regions' monsters.
+  r("sew_frostfur", "Sew a frostfur cloak", "loom", "tailoring", 12, { wolf_pelt: 2, frost_shard: 1, linen: 2 }, "frostfur_cloak", 6000, 80),
+  r("sew_serpent_boots", "Stitch serpentscale boots", "loom", "tailoring", 10, { serpent_scale: 2, leather: 1 }, "serpent_boots", 5000, 70),
+  r("forge_stoneguard", "Forge a stoneguard helm", "anvil", "smithing", 14, { iron_ingot: 2, golem_core: 1 }, "stoneguard_helm", 5500, 90),
+  r("forge_dragonscale", "Forge dragonscale mail", "anvil", "smithing", 25, { dragon_scale: 3, iron_ingot: 3, leather: 2 }, "dragonscale_mail", 9000, 200),
+  r("carve_harpy_bow", "Carve a harpwing bow", "workbench", "carpentry", 14, { planks: 3, harpy_feather: 4, leather: 1 }, "harpy_bow", 6000, 90),
 ];
 export const RECIPE_IDS = RECIPES.map((x) => x.id) as [string, ...string[]];
 export const RECIPE_BY_ID: Record<string, Recipe> = Object.fromEntries(RECIPES.map((x) => [x.id, x]));

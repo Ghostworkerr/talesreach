@@ -18,7 +18,7 @@ import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
 import { audio, type SfxName } from "./audio";
 import type { CombatUi } from "./ui/combatUi";
-import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook, drawWorkbench, drawLoom, drawAlchemy, drawBrewery, drawJail, drawMillWheel, drawAltarGlow, drawDoorSign } from "./monsterArt";
+import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook, drawWorkbench, drawLoom, drawAlchemy, drawBrewery, drawJail, drawMillWheel, drawAltarGlow, drawDoorSign, BOSS_KINDS } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
 interface HitMessage {
@@ -880,6 +880,17 @@ export class CombatView {
         a.walk += deltaMs * (look.heavy ? 0.009 : look.beast ? 0.022 : 0.016);
         a.art.y = -Math.abs(Math.sin(a.walk)) * (look.heavy ? 1.2 : 1.6);
         a.art.angle = Math.sin(a.walk) * (look.beast ? 2 : 4);
+        // Winged things beat their wings and lift a little as they go (task 5.1).
+        if (look.wings) {
+          a.art.y -= 1.5 + Math.abs(Math.sin(a.walk * 1.7)) * 2.5;
+          a.art.scaleY = 1 + Math.sin(a.walk * 3.4) * 0.06;
+        }
+      } else if (look.wings && a.action === "") {
+        // Hovering in place: a slow wingbeat.
+        a.walk += deltaMs * 0.006;
+        a.art.y = -1.5 - Math.abs(Math.sin(a.walk)) * 2;
+        a.art.angle = Phaser.Math.Linear(a.art.angle, 0, 0.2);
+        a.art.scaleY = 1 + Math.sin(a.walk * 2) * 0.05;
       } else if (a.action === "") {
         // Breathing while standing.
         a.walk += deltaMs * 0.003;
@@ -887,6 +898,11 @@ export class CombatView {
         a.art.angle = Phaser.Math.Linear(a.art.angle, 0, 0.2);
         a.art.scaleY = 1 + Math.sin(a.walk) * 0.025;
       }
+    }
+    // Ashmaw smoulders: embers drift up off its back.
+    if (a.kind === "elder_wyrm" && a.action !== "die" && Math.random() < deltaMs / 160) {
+      const e = this.scene.add.circle(a.root.x + (Math.random() - 0.5) * 30, a.root.y - 14 - Math.random() * 14, 0.9, Math.random() < 0.5 ? 0xffa63c : 0xff5a1a, 0.9).setDepth(a.root.depth + 1).setBlendMode(Phaser.BlendModes.ADD);
+      this.scene.tweens.add({ targets: e, y: e.y - 18 - Math.random() * 10, x: e.x + (Math.random() - 0.5) * 8, alpha: 0, duration: 900 + Math.random() * 600, onComplete: () => e.destroy() });
     }
     // A charge kicks up dust behind it.
     if (a.action === "dash" && Math.random() < deltaMs / 40) {
@@ -920,8 +936,9 @@ export class CombatView {
       } else if (shape === "bolt") {
         // Draws back to throw / gathers a spell.
         tw.add({ targets: art, angle: art.scaleX > 0 ? -14 : 14, duration: 500, ease: "Sine.easeOut" });
-        if (a.kind === "goblin_shaman" || a.kind === "hollow_stag") {
-          const glow = this.scene.add.circle(x + face.x * 6, y - look.height * 0.7, 1, a.kind === "hollow_stag" ? 0x9fd8ff : 0xffa63c, 0.9).setDepth(DEPTH_FX - 2).setBlendMode(Phaser.BlendModes.ADD);
+        const casterGlow: Record<string, number> = { goblin_shaman: 0xffa63c, hollow_stag: 0x9fd8ff, cultist: 0xff7a2a, elder_wyrm: 0xff5a1a, frost_giant: 0xbfe8ff, sea_serpent: 0x9fe8d8 };
+        if (casterGlow[a.kind] !== undefined) {
+          const glow = this.scene.add.circle(x + face.x * 6, y - look.height * 0.7, 1, casterGlow[a.kind], 0.9).setDepth(DEPTH_FX - 2).setBlendMode(Phaser.BlendModes.ADD);
           tw.add({ targets: glow, radius: 5, alpha: 0.3, duration: 700, onComplete: () => glow.destroy() });
         }
       } else {
@@ -1015,8 +1032,9 @@ export class CombatView {
     let boss: MobAvatar | null = null;
     if (me) {
       for (const a of this.mobs.values()) {
-        if (a.kind !== "hollow_stag" || a.action === "die") continue;
-        if (Math.hypot(a.state.x - me.x, a.state.y - me.y) < 220) boss = a;
+        const range = BOSS_KINDS[a.kind];
+        if (!range || a.action === "die") continue;
+        if (Math.hypot(a.state.x - me.x, a.state.y - me.y) < range) boss = a;
       }
     }
     this.ui.setBoss(boss ? { name: boss.state.name, hp: boss.hp, maxHp: boss.maxHp } : null);

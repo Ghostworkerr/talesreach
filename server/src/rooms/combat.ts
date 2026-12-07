@@ -179,6 +179,8 @@ const CORPSE_MS = 1600;
 const MONSTER_FREE_ZONES = new Set(["town"]);
 /** Fire (and burning) stops a troll healing for this long. */
 const FIRE_STOPS_REGEN_MS = 6000;
+/** Task 5.1: a world boss rewards everyone who dealt at least this share of its health. */
+export const WORLD_BOSS_SHARE = 0.02;
 /** Everyday actions (and equipping) that end by themselves when their time is up. */
 const CHORES = new Set([
   "equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting",
@@ -266,6 +268,8 @@ export interface CombatHooks {
   /** Is the Vale at war (Thornmarch raiders come)? And a raider was downed by these players (task 4.3). */
   atWar?(): boolean;
   onWarKill?(sessionIds: string[]): void;
+  /** Task 5.1: a world boss woke (`heroes` empty) or fell (session ids of the players who brought it down). */
+  onWorldBoss?(event: "awake" | "slain", name: string, map: string, heroes: string[]): void;
   /** Turn wandering monsters off (some tests). */
   noMonsters?: boolean;
 }
@@ -1429,6 +1433,7 @@ export class Combat {
     });
     this.room.state.mobs.set(id, s);
     a.alive.add(id);
+    if (def.worldBoss) this.room.onWorldBoss?.("awake", def.name, a.def.map, []);
   }
 
   /** Take a monster out of the world (it faded after dying, or slunk away at dawn). */
@@ -1905,7 +1910,7 @@ export class Combat {
       b.mode = "recover";
       b.until = now + 1200;
       this.actMob(m, "roar");
-      this.room.notifyNear(m.state.map, m.state.x, m.state.y, "phase", { id: m.id, text: `${def.name} blazes with moonlight!` });
+      this.room.notifyNear(m.state.map, m.state.x, m.state.y, "phase", { id: m.id, text: def.phase2Text ?? `${def.name} grows fierce!` });
     }
     this.syncMob(m, now);
   }
@@ -1929,16 +1934,28 @@ export class Combat {
     }
     this.room.onKill?.(def.kind, [...b.threat.keys()]);
     if (b.area.def.when === "war") this.room.onWarKill?.([...b.threat.keys()]);
+    if (def.worldBoss) {
+      // Everyone who did a real share of the work gets their own loot.
+      const heroes = [...b.threat].filter(([, dmg]) => dmg >= m.maxHp * WORLD_BOSS_SHARE).map(([sid]) => sid);
+      for (const sid of heroes) this.loot(m, sid, b.accounts.get(sid));
+      this.room.onWorldBoss?.("slain", def.name, m.state.map, heroes);
+      return;
+    }
     let top: string | null = null;
     for (const [sid, dmg] of b.threat) if (!top || dmg > (b.threat.get(top) ?? 0)) top = sid;
-    const accountId = top ? b.accounts.get(top) : undefined;
-    if (!top || !accountId) return;
+    if (top) this.loot(m, top, b.accounts.get(top));
+  }
+
+  /** Coins and drops from a fallen monster, for one player. */
+  private loot(m: MobFighter, sid: string, accountId: string | undefined) {
+    const def = m.def!;
+    if (!accountId) return;
+    const top = sid;
     const coins = def.coins[0] + Math.floor(this.random() * (def.coins[1] - def.coins[0] + 1));
     const items = def.drops.filter((d) => this.random() < d.chance).map((d) => d.item);
     const f = this.players.get(top);
     if (f && def.huntingXp) this.practise(top, f, "hunting", def.huntingXp, false);
     if (items.length) this.room.onLoot?.(top, accountId, items);
-    const sid = top;
     void (async () => {
       const after = coins > 0 ? await getAccountStore().reward(accountId, coins, `loot:${def.kind}`) : null;
       const client = this.room.client(sid);

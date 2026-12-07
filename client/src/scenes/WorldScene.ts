@@ -14,6 +14,7 @@ import {
   START_MAP,
   INDOOR_MAPS,
   WEATHER_LABELS,
+  SNOWY_MAPS,
   type WeatherKind,
   stepMovement,
   zoneAt,
@@ -123,6 +124,9 @@ interface WorldView {
   weather: string;
   weatherPrev: string;
   weatherSince: number;
+  peakWeather?: string;
+  peakWeatherPrev?: string;
+  peakWeatherSince?: number;
   npcs: { forEach(cb: (n: NpcView, id: string) => void): void };
   mobs?: { forEach(cb: (m: MobView, id: string) => void): void };
   players: {
@@ -760,6 +764,7 @@ export class WorldScene extends Phaser.Scene {
         room.onMessage("childPlay", (m: { id: string; child: string }) => this.childPlay(m.id, m.child));
         room.onMessage("crestGlow", (m: { id: string }) => this.crestGlow(m.id));
         room.onMessage("passing", (m: { id: string }) => this.passing(m.id));
+        room.onMessage("worldBoss", (m: WorldBossNews) => this.worldBossNews(m));
         // Houses (task 3.6b).
         this.housePanel = new HousePanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
@@ -1862,6 +1867,51 @@ export class WorldScene extends Phaser.Scene {
     this.tweens.add({ targets: art, alpha: 0, delay: 2400, duration: 500, onComplete: () => art.destroy() });
   }
 
+  /**
+   * Task 5.1: a world boss woke or fell. Everyone sees the banner and hears a distant roar; those
+   * in the same place feel the ground shake (waking) or see the sky light up (its fall).
+   */
+  private worldBossNews(m: WorldBossNews) {
+    const root = document.getElementById("ui");
+    const here = m.map === this.world?.name;
+    if (root) {
+      const b = document.createElement("div");
+      b.className = `romance-banner boss-banner ${m.event}`;
+      const heroes = m.heroes.length ? `<p class="note">Heroes: ${m.heroes.map(escapeText).join(", ")}</p>` : "";
+      b.innerHTML = m.event === "awake"
+        ? `<h2>🐉 ${escapeText(m.name)} wakes!</h2><p>A roar rolls down from ${escapeText(m.where)}. Gather your friends — fire won't hurt it, frost will.</p>`
+        : `<h2>🏆 ${escapeText(m.name)} has fallen!</h2><p>The realm cheers — the wyrm is slain in ${escapeText(m.where)}.</p>${heroes}`;
+      root.append(b);
+      b.animate(
+        [
+          { opacity: 0, transform: "translate(-50%, -50%) scale(0.7)" },
+          { opacity: 1, transform: "translate(-50%, -50%) scale(1.06)", offset: 0.12 },
+          { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.9 },
+          { opacity: 0, transform: "translate(-50%, -56%) scale(1)" },
+        ],
+        { duration: 7000, easing: "ease-out" },
+      ).onfinish = () => b.remove();
+    }
+    if (m.event === "awake") {
+      audio.play("thunderFar", { volume: here ? 0.9 : 0.5, detune: -500 });
+      audio.play("hitHeavy", { volume: here ? 0.6 : 0.25, detune: -1400 });
+      if (here) {
+        this.cameras.main.shake(900, 0.008);
+        this.cameras.main.flash(500, 120, 30, 10);
+      }
+    } else {
+      audio.play("jingleQuest", { volume: 0.6 });
+      if (here) {
+        this.cameras.main.flash(700, 255, 210, 120);
+        const cam = this.cameras.main;
+        for (let i = 0; i < 40; i++) {
+          const s = this.add.text(cam.worldView.x + Math.random() * cam.worldView.width, cam.worldView.y - 10, i % 3 ? "✨" : "⭐", { fontSize: "6px", resolution: 4 }).setOrigin(0.5).setDepth(200_003);
+          this.tweens.add({ targets: s, y: s.y + cam.worldView.height * (0.5 + Math.random() * 0.5), alpha: 0, duration: 2200 + Math.random() * 1200, delay: Math.random() * 900, onComplete: () => s.destroy() });
+        }
+      }
+    }
+  }
+
   /** Task 4.4: someone passes the family on — a candle, soft light, and they fade gently away. */
   private passing(id: string) {
     const a = this.avatars.get(id);
@@ -2189,7 +2239,10 @@ export class WorldScene extends Phaser.Scene {
     const time = worldTime(Date.now() + this.serverOffset + this.devTimeShift);
     const me = this.predictor?.position ?? null;
     const indoors = INDOOR_MAPS.includes(this.world?.name ?? "");
-    const sky = devWeather() ?? (this.room?.state as WorldView | undefined);
+    const state = this.room?.state as WorldView | undefined;
+    // Up in the mountains the sky is the mountains' own (task 5.1).
+    const peak = state && SNOWY_MAPS.includes(this.world?.name ?? "") ? { weather: state.peakWeather ?? state.weather, weatherPrev: state.peakWeatherPrev ?? state.weatherPrev, weatherSince: state.peakWeatherSince ?? state.weatherSince } : null;
+    const sky = devWeather() ?? peak ?? state;
     if (sky && this.weatherView) {
       this.weatherView.update(deltaMs, sky, Date.now() + this.serverOffset, indoors);
       const wet = this.weatherView.wet && !indoors;
@@ -2380,4 +2433,17 @@ function showHowToPlay(root: HTMLElement) {
     }
     card.remove();
   });
+}
+
+/** Task 5.1: a world boss woke or fell (sent to everyone online). */
+interface WorldBossNews {
+  event: "awake" | "slain";
+  name: string;
+  map: string;
+  where: string;
+  heroes: string[];
+}
+
+function escapeText(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }

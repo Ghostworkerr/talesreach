@@ -178,6 +178,10 @@ export class WorldState extends Schema {
   @type("string") weather = "clear";
   @type("string") weatherPrev = "clear";
   @type("float64") weatherSince = 0;
+  /** Task 5.1: the mountains' own weather (snow can fall there). */
+  @type("string") peakWeather = "clear";
+  @type("string") peakWeatherPrev = "clear";
+  @type("float64") peakWeatherSince = 0;
   @type("uint8") bardSong = 0;
   @type("uint16") bardSongSeq = 0;
 }

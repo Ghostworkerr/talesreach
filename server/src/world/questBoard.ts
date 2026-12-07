@@ -28,6 +28,12 @@ export const HUNTS: Partial<Record<QuestMonster, { min: number; max: number; pay
   bog_lurker: { min: 2, max: 3, pay: 14, text: "Lurkers in the Fenmarsh have dragged off a fisherman's boat. Again." },
   ghoul: { min: 3, max: 4, pay: 13, text: "The dead walk at the Old Barrow Graveyard. The priest asks for help." },
   bandit: { min: 2, max: 3, pay: 16, text: "Bandits at the hideout robbed a cart on the west road. Teach them a lesson." },
+  // Task 5.1: the wild regions.
+  harpy: { min: 2, max: 4, pay: 14, text: "Harpies are snatching packs from travellers on Greyspire Pass. Arrows work best." },
+  shore_crab: { min: 4, max: 6, pay: 5, text: "Crabs have overrun the Saltcove strand. The cook at the Mill Wheel wants the shells cleared." },
+  smuggler: { min: 2, max: 3, pay: 17, text: "Smugglers at Saltcove are dodging the crown's tax. Break up their cove." },
+  skeleton: { min: 3, max: 5, pay: 12, text: "The dead of the Ashen Ruins are stirring. Lay them to rest — maces and holy light work best." },
+  cultist: { min: 2, max: 3, pay: 18, text: "Ashen cultists chant in the Sunken Temple, trying to wake something. Stop them." },
 };
 
 /** Deliveries the board can post (for the trader): how many and the pay per item. */
@@ -77,6 +83,43 @@ export const BOUNTIES: (BoardQuest & { waitMs: number })[] = [
     objectives: [{ type: "kill", monster: "hollow_stag", count: 1 }],
     reward: { coins: 250 },
     waitMs: 20 * 3600_000,
+  },
+  // Task 5.1.
+  {
+    id: "bounty_golem",
+    kind: "bounty",
+    title: "Wanted: rock golems on the pass",
+    text: "Golems have woken in Greyspire's boulder fields and the miners won't go up. Bring a hammer. — Captain Hale",
+    objectives: [{ type: "kill", monster: "rock_golem", count: 2 }],
+    reward: { coins: 140 },
+    waitMs: 20 * 3600_000,
+  },
+  {
+    id: "bounty_giant",
+    kind: "bounty",
+    title: "Wanted: the frost giant of the Frostpeaks",
+    text: "A frost giant has closed the high pass. Fire melts its temper. Go with friends. — Captain Hale",
+    objectives: [{ type: "kill", monster: "frost_giant", count: 1 }],
+    reward: { coins: 220 },
+    waitMs: 20 * 3600_000,
+  },
+  {
+    id: "bounty_serpent",
+    kind: "bounty",
+    title: "Wanted: the Saltcove serpent",
+    text: "Something long and green lurks in the Saltcove surf and the fishermen won't go out. — Captain Hale",
+    objectives: [{ type: "kill", monster: "sea_serpent", count: 1 }],
+    reward: { coins: 200 },
+    waitMs: 20 * 3600_000,
+  },
+  {
+    id: "bounty_wyrm",
+    kind: "bounty",
+    title: "The realm's call: slay Ashmaw",
+    text: "Ashmaw the Elder Wyrm sleeps on its hoard in the Ashen Ruins, beyond Greyspire Pass. When it wakes, the realm needs every blade. Fire won't hurt it; frost will. — By order of the crown",
+    objectives: [{ type: "kill", monster: "elder_wyrm", count: 1 }],
+    reward: { coins: 500, items: [{ def: "healing_draught", qty: 3 }] },
+    waitMs: 48 * 3600_000,
   },
 ];
 export const BOUNTY_BY_ID: Record<string, (typeof BOUNTIES)[number]> = Object.fromEntries(BOUNTIES.map((b) => [b.id, b]));

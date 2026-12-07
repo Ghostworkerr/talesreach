@@ -56,7 +56,7 @@ export interface SurvivalHooks {
   client(sessionId: string): Client | undefined;
   reject(client: Client, reason: string): void;
   combat(): Combat | null;
-  weather(): WeatherKind;
+  weather(map?: string): WeatherKind;
   /** Send the player their fresh bags. */
   refreshInventory(sessionId: string): Promise<unknown>;
   notifyNear(map: string, x: number, y: number, type: string, msg: unknown): void;
@@ -148,7 +148,7 @@ export class Survival {
   climate(sid: string, p: PlayerState, now = Date.now()): Climate {
     const indoors = INDOOR_MAPS.includes(p.map);
     const t = worldTime(now);
-    const kind = this.h.weather();
+    const kind = this.h.weather(p.map);
     return {
       indoors,
       darkness: t.darkness,

@@ -24,7 +24,7 @@
     "test": "npm run build --workspace shared && vitest run",
     "check": "npm run lint && npm run typecheck && npm run test",
     "loadtest": "npm run build --workspace shared && vitest run --config tools/loadtest/vitest.config.ts",
-    "maps": "node tools/maps/build-inn.mjs && node tools/maps/build-region.mjs && node tools/maps/build-interiors.mjs && node tools/maps/build-millbrook.mjs && node tools/maps/build-ward.mjs && node tools/maps/add-seats.mjs && node tools/maps/add-waystones.mjs && node tools/maps/build-chunks.mjs"
+    "maps": "node tools/maps/build-inn.mjs && node tools/maps/build-region.mjs && node tools/maps/build-interiors.mjs && node tools/maps/build-millbrook.mjs && node tools/maps/build-ward.mjs && node tools/maps/build-wilds.mjs && node tools/maps/add-seats.mjs && node tools/maps/add-waystones.mjs && node tools/maps/build-chunks.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
