@@ -267,6 +267,10 @@ export interface CombatHooks {
   onKill?(kind: MonsterKind, sessionIds: string[]): void;
   /** Is the Vale at war (Thornmarch raiders come)? And a raider was downed by these players (task 4.3). */
   atWar?(): boolean;
+  /** Task 5.2: is this rare world event running (the rat plague brings its own spawns)? */
+  eventActive?(id: string): boolean;
+  /** Task 5.2: festival and event practice bonus for a skill. */
+  eventXp?(skill: SkillId): number;
   onWarKill?(sessionIds: string[]): void;
   /** Task 5.1: a world boss woke (`heroes` empty) or fell (session ids of the players who brought it down). */
   onWorldBoss?(event: "awake" | "slain", name: string, map: string, heroes: string[]): void;
@@ -682,7 +686,7 @@ export class Combat {
     const before = this.level(f, skill);
     if (before >= 100 || (training && before >= TRAINING_CAP)) return;
     if (skillTotal(f.skills) >= SKILL_TOTAL_CAP) return;
-    f.skills[skill] = (f.skills[skill] ?? 0) + amount * (this.room.practiceBonus?.(sid) ?? 1);
+    f.skills[skill] = (f.skills[skill] ?? 0) + amount * (this.room.practiceBonus?.(sid) ?? 1) * (this.room.eventXp?.(skill) ?? 1);
     this.room.skillsChanged?.(sid);
     const after = this.level(f, skill);
     const p = this.player(sid);
@@ -1375,12 +1379,24 @@ export class Combat {
     return this.room.isNight ? this.room.isNight(now) : isNight(now);
   }
 
+  /** Is this spawn area in use right now (time of day, war, a plague)? */
+  private areaActive(def: SpawnArea, night: boolean): boolean {
+    if (def.when === "war") return !!this.room.atWar?.();
+    if (def.when === "plague") return !!this.room.eventActive?.("rat_plague");
+    return def.when === "always" || (def.when === "night") === night;
+  }
+
+  /** Task 5.2 (a dragon sighting): sleeping world bosses wake now instead of after their wait. */
+  wakeBosses() {
+    for (const a of this.areas) if (MONSTERS[a.def.kind].worldBoss) a.waits = a.waits.map(() => 0);
+  }
+
   /** Once a second: fill spawn areas, bring back the fallen, send night creatures away at dawn. */
   private spawner(now: number) {
     const rate = spawnRate();
     const night = this.night(now);
     for (const a of this.areas) {
-      const active = a.def.when === "war" ? !!this.room.atWar?.() : a.def.when === "always" || (a.def.when === "night") === night;
+      const active = this.areaActive(a.def, night);
       const want = active ? Math.round(a.def.count * rate) : 0;
       if (!active) {
         a.waits = [];
@@ -1929,7 +1945,7 @@ export class Combat {
     this.actMob(m, "die");
     this.syncMob(m, now);
     b.area.alive.delete(m.id);
-    if (b.area.def.when === "war" ? !!this.room.atWar?.() : b.area.def.when === "always" || (b.area.def.when === "night") === this.night(now)) {
+    if (this.areaActive(b.area.def, this.night(now))) {
       b.area.waits.push(now + b.area.def.respawnMs / Math.max(0.25, spawnRate()));
     }
     this.room.onKill?.(def.kind, [...b.threat.keys()]);

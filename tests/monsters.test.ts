@@ -142,8 +142,8 @@ describe("monsters in the world", () => {
   it("spawn into their areas (the stag and ghouls only at night)", () => {
     for (const s of SPAWNS) {
       const n = [...state.mobs.keys()].filter((id) => id.startsWith(`${s.id}_`)).length;
-      // Thornmarch raiders come only in wartime (task 4.3); the Vale is at peace here.
-      expect(n, s.id).toBe(s.when === "war" ? 0 : s.count);
+      // Thornmarch raiders come only in wartime (task 4.3), plague rats only in a plague (task 5.2).
+      expect(n, s.id).toBe(s.when === "war" || s.when === "plague" ? 0 : s.count);
     }
     expect(monsters("hollow_stag")).toHaveLength(1);
     // Day breaks: night creatures that aren't fighting slink away.

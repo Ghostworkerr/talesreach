@@ -22,6 +22,7 @@ import { BondEndMessage, BondRequestMessage, BondRespondMessage, FriendRemoveMes
 import { AnswerChallengeMessage, AppointMessage, ChallengeMessage, DismissMessage, KnightMessage, PledgeMessage, ProclaimMessage, RebelMessage, SetPolicyMessage, SetStyleMessage, StandMessage, VoteMessage } from "./realm.js";
 import { DeclareWarMessage, GrantMessage, StallBuyMessage, StallLeaveMessage, StallNameMessage, StallOpenMessage, StallRentMessage, StallStockMessage, StallTakeMessage, SuePeaceMessage } from "./commerce.js";
 import { GreatHousesMessage, RetireMessage } from "./legacy.js";
+import { CalendarMessage, FestivalGiftMessage } from "./events.js";
 import { AdoptMessage, ChildPlayMessage, FamilyCrestMessage, FamilyNameMessage } from "./family.js";
 import { GuildBannerMessage, GuildChestPutMessage, GuildChestTakeMessage, GuildTreasuryMessage, GuildUpgradeMessage } from "./guildHall.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
@@ -141,6 +142,8 @@ export const ClientMessageSchemas = {
   grant: GrantMessage,
   retire: RetireMessage,
   greatHouses: GreatHousesMessage,
+  calendar: CalendarMessage,
+  festivalGift: FestivalGiftMessage,
   declareWar: DeclareWarMessage,
   suePeace: SuePeaceMessage,
   stallOpen: StallOpenMessage,

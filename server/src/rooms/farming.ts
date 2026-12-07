@@ -29,6 +29,8 @@ import type { Combat } from "./combat.js";
 import { PlotState, type WorldState } from "./WorldState.js";
 
 export interface FarmHooks {
+  /** Task 5.2: festivals make crops grow faster. */
+  growthBonus?(): number;
   state: WorldState;
   maps: Record<string, GameMap>;
   account(sessionId: string): Account | undefined;
@@ -330,7 +332,7 @@ export class Farming {
         }
         if (!here || !inSeason(t.crop, season) || t.water <= 0 || dt <= 0) continue;
         const step = Math.min(dt, t.water);
-        t.grown = Math.min(CROPS[t.crop].growMs, t.grown + step);
+        t.grown = Math.min(CROPS[t.crop].growMs, t.grown + step * (this.h.growthBonus?.() ?? 1));
         t.water -= step;
         p.dirty = true;
       }

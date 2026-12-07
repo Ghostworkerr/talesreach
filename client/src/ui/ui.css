@@ -1058,3 +1058,34 @@ form.retire .heir { display: inline-flex; gap: 4px; align-items: center; margin-
 .boss-banner.awake { background: linear-gradient(180deg, #4a120c, #2a0806); border-color: #ff7a2a; color: #ffe0c0; box-shadow: 0 0 24px #ff5a1a88; }
 .boss-banner.slain { background: linear-gradient(180deg, #5a4210, #2a1e06); border-color: #ffd84a; color: #fff2c0; box-shadow: 0 0 24px #ffd84a88; }
 .boss-banner .note { color: inherit; opacity: 0.85; }
+
+/* ---- Festivals and world events (task 5.2) ---- */
+.calendar-btn { right: calc(514px + var(--safe-right)); }
+.calendar-btn.festive { box-shadow: 0 0 0 2px #ffd84a, 0 0 12px #ffd84a99; }
+.calendar-btn.gift-ready::after { content: "🎁"; position: absolute; top: -6px; right: -6px; font-size: 13px; animation: gift-bounce 1.2s ease-in-out infinite; }
+@keyframes gift-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+.calendar-panel {
+  position: absolute; top: calc(66px + var(--safe-top)); right: calc(10px + var(--safe-right));
+  width: min(420px, calc(100vw - 20px)); max-height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; font-size: 13px;
+}
+.calendar-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.calendar-panel h2 { margin: 2px 0 4px; font: 700 18px/1.2 Georgia, serif; color: var(--wood); }
+.calendar-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.calendar-panel h3 { margin: 6px 0 4px; }
+.calendar-panel .fest { display: flex; gap: 10px; padding: 8px; border-radius: 8px; margin: 6px 0; background: rgba(201, 162, 39, 0.18); }
+.calendar-panel .fest.rare { background: rgba(90, 120, 200, 0.18); }
+.calendar-panel .fest .big { font-size: 34px; line-height: 1; }
+.calendar-panel .tag { font: 600 11px/1 system-ui, sans-serif; padding: 2px 6px; border-radius: 10px; background: #6a4a20; color: #fff4d0; white-space: nowrap; }
+.calendar-panel .gifts, .calendar-panel .upcoming { margin: 2px 0 6px; padding-left: 18px; }
+.calendar-panel .upcoming { list-style: none; padding-left: 0; }
+.calendar-panel .upcoming li { padding: 4px 0; border-bottom: 1px dashed #c8a96a; }
+.calendar-panel .when { float: right; opacity: 0.8; }
+.calendar-panel .gift-btn { min-height: 44px; margin: 4px 0; }
+.event-banner.festival { background: linear-gradient(180deg, #6a3a14, #3a1e08); border-color: #ffd84a; color: #fff2c0; box-shadow: 0 0 24px #ffd84a88; }
+.event-banner.rare { background: linear-gradient(180deg, #1c2a5a, #0c1430); border-color: #8ab8ff; color: #e6f0ff; box-shadow: 0 0 24px #8ab8ff88; }
+.event-banner.dragon_sighting { background: linear-gradient(180deg, #4a120c, #2a0806); border-color: #ff7a2a; color: #ffe0c0; }
+.event-confetti { position: absolute; top: 18%; font-size: 18px; pointer-events: none; z-index: 60; }
+.gift-box { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; z-index: 60; }
+.gift-box .box { display: inline-block; font-size: 64px; }
+.gift-box .pop { position: absolute; left: 50%; top: 10px; margin-left: -18px; font-size: 36px; opacity: 0; }
+.gift-box p { margin: 4px 0 0; font: 700 18px/1.2 Georgia, serif; color: #fff2c0; text-shadow: 0 2px 4px #000; }

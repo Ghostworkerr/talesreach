@@ -79,6 +79,7 @@ import { LawPanel } from "../ui/lawPanel";
 import { GuildPanel } from "../ui/guildPanel";
 import { HeartsPanel } from "../ui/heartsPanel";
 import { RealmPanel } from "../ui/realmPanel";
+import { CalendarPanel } from "../ui/calendarPanel";
 import { HousePanel } from "../ui/housePanel";
 import { MealPanel } from "../ui/mealPanel";
 import { Minimap } from "../ui/minimap";
@@ -229,6 +230,9 @@ export class WorldScene extends Phaser.Scene {
   private hearts: HeartsPanel | null = null;
   /** The Kingdom of the Vale (task 4.1). */
   private realmPanel: RealmPanel | null = null;
+  /** Festivals and rare events (task 5.2). */
+  private calendar: CalendarPanel | null = null;
+  private rareNow = "";
   private atHome = false;
   private spouseArt: { view: CharacterView; label: Phaser.GameObjects.Text; timer: Phaser.Time.TimerEvent } | null = null;
   /** Who lives in the cottage we're in (task 3.7c): children wandering, the crest over the hearth. */
@@ -765,6 +769,11 @@ export class WorldScene extends Phaser.Scene {
         room.onMessage("crestGlow", (m: { id: string }) => this.crestGlow(m.id));
         room.onMessage("passing", (m: { id: string }) => this.passing(m.id));
         room.onMessage("worldBoss", (m: WorldBossNews) => this.worldBossNews(m));
+        // Festivals and rare world events (task 5.2).
+        this.calendar = new CalendarPanel(uiRoot, room, { toast: (text) => combatUi.toast(text), effect: (kind, id) => this.eventEffect(kind, id) });
+        room.onMessage("calendar", (v: { rare: { id: string } | null }) => (this.rareNow = v.rare?.id ?? ""));
+        // While Comet Day lasts, a comet crosses the sky now and then.
+        this.time.addEvent({ delay: 40_000, loop: true, callback: () => this.rareNow === "comet_day" && this.eventEffect("rare", "comet_day") });
         // Houses (task 3.6b).
         this.housePanel = new HousePanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
@@ -824,6 +833,7 @@ export class WorldScene extends Phaser.Scene {
           this.hud.onChoice = (id, speaker) => {
             if (this.hearts?.choose(id)) return true;
             if (this.realmPanel?.choose(id)) return true;
+            if (this.calendar?.choose(id)) return true;
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
             else if (id.startsWith("pickpocket:")) this.lawPanel?.pickpocket(id.slice(11));
             else if (id === "pray") room.send("pray", {});
@@ -1909,6 +1919,81 @@ export class WorldScene extends Phaser.Scene {
           this.tweens.add({ targets: s, y: s.y + cam.worldView.height * (0.5 + Math.random() * 0.5), alpha: 0, duration: 2200 + Math.random() * 1200, delay: Math.random() * 900, onComplete: () => s.destroy() });
         }
       }
+    }
+  }
+
+  /** Task 5.2: the world reacts to a festival or rare event — bunting, a comet, rats, a dragon's shadow. */
+  private eventEffect(kind: "festival" | "rare" | "rareEnd" | "gift", id: string) {
+    const cam = this.cameras.main;
+    const v = cam.worldView;
+    const txt = (x: number, y: number, s: string, size: number) => this.add.text(x, y, s, { fontSize: `${size}px`, resolution: 4 }).setOrigin(0.5).setDepth(200_003);
+    if (kind === "rare") this.rareNow = id;
+    if (kind === "rareEnd") {
+      this.rareNow = "";
+      return;
+    }
+    if (kind === "gift") {
+      const me = this.room ? this.avatars.get(this.room.sessionId) : undefined;
+      if (!me) return;
+      const x = me.view.feet.x;
+      const y = me.view.feet.y - 14;
+      me.view.bob(2, -3, 140);
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        const s = txt(x, y, i % 2 ? "✨" : "🎉", 5);
+        this.tweens.add({ targets: s, x: x + Math.cos(a) * 22, y: y + Math.sin(a) * 16 - 8, alpha: 0, duration: 900, ease: "Cubic.easeOut", onComplete: () => s.destroy() });
+      }
+      return;
+    }
+    if (kind === "festival") {
+      cam.flash(500, 255, 230, 170);
+      // Strings of bunting sway down from the top of the view, then lanterns drift up.
+      const flags = ["🚩", "🎏", "🏳️", "🎀"];
+      for (let i = 0; i < 16; i++) {
+        const f = txt(v.x + (i + 0.5) * (v.width / 16), v.y - 6, flags[i % flags.length]!, 7);
+        this.tweens.add({ targets: f, y: v.y + 8 + Math.sin(i) * 3, duration: 700, delay: i * 60, ease: "Back.easeOut" });
+        this.tweens.add({ targets: f, angle: { from: -10, to: 10 }, yoyo: true, repeat: 5, duration: 500, delay: i * 60 });
+        this.tweens.add({ targets: f, alpha: 0, delay: 6000, duration: 900, onComplete: () => f.destroy() });
+      }
+      for (let i = 0; i < 12; i++) {
+        const l = txt(v.x + Math.random() * v.width, v.y + v.height + 10, "🏮", 7).setAlpha(0.9);
+        this.tweens.add({ targets: l, y: v.y - 20, x: l.x + (Math.random() - 0.5) * 40, duration: 5000 + Math.random() * 2500, delay: 800 + Math.random() * 2500, onComplete: () => l.destroy() });
+      }
+      return;
+    }
+    if (id === "comet_day") {
+      // A bright head and a fading tail streak across the sky.
+      const sx = v.x - 20;
+      const sy = v.y + v.height * (0.1 + Math.random() * 0.2);
+      const head = this.add.circle(sx, sy, 3, 0xfff6d0).setDepth(200_003).setBlendMode(Phaser.BlendModes.ADD);
+      const halo = this.add.circle(sx, sy, 8, 0x9ad8ff, 0.4).setDepth(200_002).setBlendMode(Phaser.BlendModes.ADD);
+      const ex = v.x + v.width + 20;
+      const ey = sy + v.height * 0.25;
+      this.tweens.add({
+        targets: [head, halo], x: ex, y: ey, duration: 2600, ease: "Sine.easeIn",
+        onUpdate: () => {
+          const t = this.add.circle(head.x, head.y, 2, 0xbfe6ff, 0.8).setDepth(200_002).setBlendMode(Phaser.BlendModes.ADD);
+          this.tweens.add({ targets: t, alpha: 0, scale: 0.2, duration: 700, onComplete: () => t.destroy() });
+        },
+        onComplete: () => { head.destroy(); halo.destroy(); },
+      });
+      audio.play("select", { volume: 0.35, detune: 900 });
+    } else if (id === "rat_plague") {
+      // A swarm of rats scurries across the screen.
+      for (let i = 0; i < 22; i++) {
+        const y = v.y + v.height * (0.3 + Math.random() * 0.65);
+        const left = Math.random() < 0.5;
+        const r = txt(left ? v.x - 10 : v.x + v.width + 10, y, "🐀", 6).setFlipX(left);
+        this.tweens.add({ targets: r, x: left ? v.x + v.width + 20 : v.x - 20, duration: 1800 + Math.random() * 1600, delay: Math.random() * 1500, onComplete: () => r.destroy() });
+        this.tweens.add({ targets: r, y: y - 2, yoyo: true, repeat: -1, duration: 90 });
+      }
+    } else if (id === "dragon_sighting") {
+      // A great winged shadow sweeps over the land.
+      const d = txt(v.x - 40, v.y + v.height * 0.35, "🐉", 40).setTint(0x000000).setAlpha(0.28).setFlipX(true);
+      this.tweens.add({ targets: d, x: v.x + v.width + 60, y: d.y + 30, duration: 4200, ease: "Sine.easeInOut", onComplete: () => d.destroy() });
+      this.tweens.add({ targets: d, scaleY: 0.8, yoyo: true, repeat: 7, duration: 260 });
+      cam.shake(700, 0.004);
+      audio.play("thunderFar", { volume: 0.6, detune: -500 });
     }
   }
 

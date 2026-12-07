@@ -6,6 +6,7 @@ import {
   MAP_TITLES,
   SNOWY_MAPS,
   type WorldMapName,
+  type RareEventId,
   type StallId,
   stallDef,
   BLESSING_COOLDOWN_MS,
@@ -56,6 +57,7 @@ import { Bonds } from "./bonds.js";
 import { Family, parseFamily } from "./family.js";
 import { treasury } from "../treasury.js";
 import { Realm } from "./realm.js";
+import { WorldEvents } from "./events.js";
 import { Stalls } from "./stalls.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
@@ -106,6 +108,8 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   marketOpen: 500,
   stallOpen: 300,
   greatHouses: 2_000,
+  calendar: 1_000,
+  festivalGift: 1_000,
   grant: 500,
 };
 
@@ -422,7 +426,19 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   /** Gathering spots, fishing and recipes (task 2.9). */
   crafting!: Crafting;
   /** NPC shops (task 2.9). */
+  /** Task 5.2: festivals and rare world events. */
+  readonly events: WorldEvents = new WorldEvents({
+    broadcast: (type, msg) => this.broadcast(type, msg),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    account: (sid) => this.accountBySession.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    nearBoard: (sid) => this.quests.nearBoard(sid) || this.nearNpcSid(sid, "priestess"),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    wakeBoss: () => this.combat?.wakeBosses(),
+  });
+
   private readonly vendors = new Vendors({
+    sellBonus: (def) => this.events.sellMult(def),
     account: (sid) => this.accountBySession.get(sid),
     reject: (client, reason) => this.reject(client, reason),
     nearNpc: (client, npc) => this.npcs?.isNear(client, npc) ?? false,
@@ -514,6 +530,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
     this.farming = new Farming({
+      growthBonus: () => this.events.growthMult(),
       state: this.state,
       maps: this.maps,
       account: (sid) => this.accountBySession.get(sid),
@@ -531,6 +548,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     void this.housing.load().catch(() => undefined);
     void this.realm.load().catch(() => undefined);
     void this.stalls.load().catch(() => undefined);
+    void this.events.load().catch(() => undefined);
     this.jobs = new Jobs({
       account: (sid) => this.accountBySession.get(sid),
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
@@ -602,6 +620,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
 
     this.combat = new Combat({
       practiceBonus: (sid) => this.home.bonus(sid) * this.bonds.bonus(sid),
+      eventActive: (id) => this.events.active(id as RareEventId),
+      eventXp: (skill) => this.events.xpMult(skill),
       state: this.state,
       maps: this.maps,
       account: (sid) => this.accountBySession.get(sid),
@@ -750,6 +770,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("stallLeave", (client, msg) => void this.stalls.leave(client, msg).catch(() => undefined));
     this.handle("retire", (client, msg) => void this.family.retire(client, msg).catch(() => undefined));
     this.handle("greatHouses", (client) => void this.family.sendGreatHouses(client).catch(() => undefined));
+    this.handle("calendar", (client) => this.events.send(client));
+    this.handle("festivalGift", (client) => void this.events.gift(client).catch(() => undefined));
     this.handle("answerChallenge", (client, msg) => void this.realm.answerChallenge(client, msg).catch(() => undefined));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
@@ -1035,6 +1057,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // Everyone nearby sees the newcomer at once (not at the next view update).
     for (const other of this.clients) if (other !== client) this.refreshView(other);
     await this.inn.sendWallet(client);
+    this.events.send(client);
   }
 
   /** Connection dropped (phone locked, network blip): keep the character for a while so the player can reconnect. */
@@ -1102,6 +1125,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
 
   /** Advance the world one tick: apply at most one queued input per player; NPCs go about their day. */
   tick() {
+    if (this.tickCount % (TICK_RATE * 5) === 0) void this.events.tick().catch(() => undefined);
     const now = Date.now();
     this.npcs?.update(1 / TICK_RATE);
     this.combat?.update(now, 1 / TICK_RATE);

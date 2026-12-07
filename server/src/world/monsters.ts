@@ -315,7 +315,7 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
 
 /** When a spawn area is active. */
 /** "war": only while the Vale is at war with the Thornmarch (task 4.3). */
-export type SpawnTime = "always" | "night" | "day" | "war";
+export type SpawnTime = "always" | "night" | "day" | "war" | "plague";
 
 export interface SpawnArea {
   id: string;
@@ -378,6 +378,9 @@ export const SPAWNS: SpawnArea[] = [
   { id: "ar_skeletons", kind: "skeleton", map: "ruins", area: { x0: 6, y0: 28, x1: 64, y1: 62 }, count: 6, respawnMs: 60_000, when: "always" },
   { id: "ar_graves", kind: "skeleton", map: "ruins", area: { x0: 6, y0: 30, x1: 20, y1: 44 }, count: 5, respawnMs: 45_000, when: "night" },
   { id: "ar_cultists", kind: "cultist", map: "ruins", area: { x0: 29, y0: 36, x1: 43, y1: 46 }, count: 4, respawnMs: 90_000, when: "always", mix: { kind: "skeleton", every: 4 } },
+  // Task 5.2: the rat plague — rats pour out of the fields and barns, day and night.
+  { id: "plague_crossroads", kind: "field_rat", map: "crossroads", area: { x0: 89, y0: 53, x1: 122, y1: 88 }, count: 14, respawnMs: 15_000, when: "plague" },
+  { id: "plague_millbrook", kind: "field_rat", map: "millbrook", area: { x0: 30, y0: 60, x1: 66, y1: 76 }, count: 10, respawnMs: 15_000, when: "plague" },
   // Ashmaw sleeps on its hoard; slain, it returns after three hours.
   { id: "ar_wyrm", kind: "elder_wyrm", map: "ruins", area: { x0: 28, y0: 8, x1: 44, y1: 16 }, count: 1, respawnMs: 3 * 3_600_000, when: "always" },
 ];

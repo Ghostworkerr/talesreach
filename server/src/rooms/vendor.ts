@@ -5,6 +5,8 @@ import type { Account } from "../db/store.js";
 import { SUPPLY_RECOVER_MS, VENDOR_DEFS, vendorBuyPrice } from "../world/vendors.js";
 
 export interface VendorHooks {
+  /** Task 5.2: festivals raise what shops pay (food at the harvest). */
+  sellBonus?(def: string): number;
   account(sessionId: string): Account | undefined;
   reject(client: Client, reason: string): void;
   /** Is the player standing next to that NPC? */
@@ -54,7 +56,7 @@ export class Vendors {
   /** What the vendor pays for one more of this kind right now. */
   buyPrice(vendor: VendorId, def: string, now = Date.now()): number {
     const d = ITEMS[def];
-    return d ? vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, this.supplyOf(vendor, def, now)) : 0;
+    return d ? Math.floor(vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, this.supplyOf(vendor, def, now)) * (this.h.sellBonus?.(def) ?? 1)) : 0;
   }
 
   /** Total for selling `qty` (each unit sold lowers the price of the next). */
@@ -63,7 +65,8 @@ export class Vendors {
     if (!d) return 0;
     const base = this.supplyOf(vendor, def, now);
     let total = 0;
-    for (let i = 0; i < qty; i++) total += vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, base + i);
+    const bonus = this.h.sellBonus?.(def) ?? 1;
+    for (let i = 0; i < qty; i++) total += Math.floor(vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, base + i) * bonus);
     return total;
   }
 
