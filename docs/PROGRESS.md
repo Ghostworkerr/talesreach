@@ -513,3 +513,4 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - 2026-12-07: 3D art v8→v9 — dense 3D crop rows, round ponds with muddy shallows (no icy rim), clean snow path in Greyspire (no dark wedges or grey band), soft fine-grain see-through edge, names never overlap and stay clear of speech bubbles, real 3D beds and chairs indoors, darkness outside indoor walls. Art director v8: 6.8.
 - 2026-12-07: 3D art v10 — clean sandy waterline, monster names stay right above their owner, softer see-through around you, grave lanterns light the ruins at night. Art director v9: 7.0 (Nature 8).
 - 2026-12-07: Art goal met — art director v10: 7.1 overall, every line 7 or higher (Nature 8). Since then: snow drifts softly over the corners of grass patches in Greyspire, and every grave and cross in the ruins has a burning lantern.
+- 2026-12-07: Keys swapped as asked — Space now jumps, X now rolls (button tooltips and the how-to-play card updated).

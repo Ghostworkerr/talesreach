@@ -19,7 +19,7 @@ const DANGER_TEXT: Record<DangerLevel, { icon: string; title: string; text: stri
 
 /**
  * Combat on the HTML layer: health and stamina bars with status effects, big
- * Attack / Roll / Guard buttons for thumbs (keys on PC: J or click an enemy, Space,
+ * Attack / Roll / Guard buttons for thumbs (keys on PC: J or click an enemy, X to roll, Space to jump,
  * hold Shift or the right mouse button), the knocked-down screen, the
  * "help them up" button, and a banner when you walk into dangerous land.
  */
@@ -64,8 +64,8 @@ export class CombatUi {
 
     this.pad = el("div", "combat-pad");
     const attack = button("cbtn attack", "⚔️", "Attack (J)");
-    const dodge = button("cbtn dodge", "💨", "Roll (Space)");
-    const jump = button("cbtn jump", "⤴️", "Jump (X)");
+    const dodge = button("cbtn dodge", "💨", "Roll (X)");
+    const jump = button("cbtn jump", "⤴️", "Jump (Space)");
     this.guardBtn = button("cbtn guard", "🛡️", "Guard (hold Shift)");
     for (const slot of [1, 2, 3] as const) {
       const b = button(`cbtn special s${slot}`, "", `Special move ${slot} (${slot})`);
@@ -104,11 +104,11 @@ export class CombatUi {
       if (typing() || e.repeat) return;
       if (e.code === "Space") {
         e.preventDefault();
-        this.pop(dodge);
-        this.act.dodge();
-      } else if (e.key === "x" || e.key === "X") {
         this.pop(jump);
         this.act.jump();
+      } else if (e.key === "x" || e.key === "X") {
+        this.pop(dodge);
+        this.act.dodge();
       } else if (e.key === "j" || e.key === "J") {
         this.pop(attack);
         this.act.attack();

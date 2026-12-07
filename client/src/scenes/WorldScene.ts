@@ -2813,7 +2813,7 @@ function showHowToPlay(root: HTMLElement) {
     <ul>
       <li>${touch ? "<b>Walk:</b> drag your thumb on the left side, or tap where you want to go." : "<b>Walk:</b> WASD or arrow keys, or click where you want to go."}</li>
       <li><b>Talk:</b> walk up to someone and press the button that appears${touch ? "" : " (or E)"}.</li>
-      <li>${touch ? "<b>Fight:</b> ⚔️ attacks the nearest foe, 💨 rolls away, hold 🛡️ to guard. Guard just before a hit lands to parry!" : "<b>Fight:</b> J or click a foe to attack, Space to roll, hold Shift or the right mouse button to guard. Guard just before a hit lands to parry!"}</li>
+      <li>${touch ? "<b>Fight:</b> ⚔️ attacks the nearest foe, 💨 rolls away, hold 🛡️ to guard. Guard just before a hit lands to parry!" : "<b>Fight:</b> J or click a foe to attack, X to roll, Space to jump, hold Shift or the right mouse button to guard. Guard just before a hit lands to parry!"}</li>
       <li><b>Weapons:</b> borrow a sword, bow or fire staff from the rack in the training yard east of the inn. Use it to unlock its three special moves${touch ? "" : " (keys 1, 2 and 3)"}. Tap anyone to lock on${touch ? "" : " (Tab picks the next foe, Esc lets go)"}.</li>
       <li><b>Chat:</b> 💬 ${touch ? "button" : "button or Enter"}. Tap a player to invite, mute, block or report.</li>
       <li><b>Rest:</b> rent a room from Marta the innkeeper to wake up in your own bed.</li>
