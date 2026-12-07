@@ -80,7 +80,7 @@ class GalleryScene extends Phaser.Scene {
 
   async create() {
     const cam = this.cameras.main;
-    const closeUp = scene.zoom ? (scene.zoom < 0.7 ? 2 : 1.5) : 1;
+    const closeUp = 1; // the game's own zoom (2D has no close-up camera)
     cam.setZoom(WORLD_ZOOM * closeUp);
     const T = 16;
     const centre = { x: scene.x * T, y: scene.y * T };
@@ -209,10 +209,17 @@ class GalleryScene extends Phaser.Scene {
       void this.world.stream(this.cameras.main.worldView);
     }
     this.me?.update(this.meX, this.meY, dt);
+    // As in the game: under a tree crown or roof you show through it, faded.
+    if (this.me) {
+      const hidden = this.world.covered(this.meX, this.meY);
+      if (hidden) this.me.root.setDepth(DEPTH.above + 1);
+      this.me.root.setAlpha(hidden ? 0.6 : 1);
+    }
     for (const v of this.views.values()) if (v !== this.me) v.update(v.feet.x, v.feet.y, dt);
     for (const l of this.labels) l.label.setPosition(l.view.feet.x, l.view.feet.y - l.dy);
     // As in the game: names step aside so they never pile up, and chat sits above the name.
-    declutterLabels(this.labels.map((l) => l.label).concat(this.combat?.labels() ?? []));
+    const bodies = [...this.views.values()].map((v) => ({ ...v.feet, h: 20 })).concat(this.combat?.bodies() ?? []);
+    declutterLabels(this.labels.map((l) => l.label).concat(this.combat?.labels() ?? []), bodies, this.labels.find((l) => l.view === this.me)?.label);
     for (const b of this.bubbles) b.box.setPosition(b.label.x, b.label.y - b.label.height);
     this.combat?.update(dt);
     this.gather?.update(dt);

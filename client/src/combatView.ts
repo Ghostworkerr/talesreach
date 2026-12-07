@@ -372,6 +372,11 @@ export class CombatView {
   }
 
   /** Where each monster is drawn right now, its health and what it's doing (for the 3D view). */
+  /** Where each monster's body is on screen (so names don't get drawn over them). */
+  bodies(): { x: number; y: number; h: number }[] {
+    return [...this.mobs.values()].map((a) => ({ x: a.root.x, y: a.root.y, h: a.monster ? a.monster.height : 28 }));
+  }
+
   /** Monster name labels (so the world can keep them from covering other labels). */
   labels(): Phaser.GameObjects.Text[] {
     return [...this.mobs.values()].map((a) => a.label);

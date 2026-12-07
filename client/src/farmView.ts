@@ -164,7 +164,8 @@ export class FarmView {
       .text(p.x - 14, p.y - 4, "", { fontFamily: "system-ui, sans-serif", fontSize: "7px", color: "#fff4d6", stroke: "#3a2410", strokeThickness: 2.5, align: "center" })
       .setOrigin(0.5, 1)
       .setResolution(RES)
-      .setDepth(p.y);
+      // Above roofs and awnings, like the other signs in the world.
+      .setDepth(199_990);
     return { state: p, soil, crops, sign, key: "" };
   }
 

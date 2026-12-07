@@ -1305,13 +1305,20 @@ export class WorldScene extends Phaser.Scene {
       this.exactPos.set(id, pos);
       // Walk/idle animation, facing, depth and pixel snapping all happen in the view.
       a.view.update(pos.x, pos.y, deltaMs);
+      // Under a tree crown or a roof you'd vanish: show yourself through it, faded.
+      if (id === room.sessionId) {
+        const hidden = this.world?.covered(pos.x, pos.y) ?? false;
+        if (hidden) a.view.root.setDepth(DEPTH.above + 1);
+        a.view.root.setAlpha(hidden ? 0.6 : 1);
+      }
       a.label.setPosition(snap(pos.x), snap(pos.y - PLAYER_RADIUS - 6)).setDepth(DEPTH.labels);
     }
   }
 
   /** When people stand close, lift name labels so they don't cover each other (monsters' too). */
   private declutterLabels() {
-    declutterLabels([...this.avatars.values()].map((a) => a.label).concat([...this.npcs.values()].map((n) => n.label), this.combat?.labels() ?? []));
+    const bodies = [...this.avatars.values()].map((a) => ({ ...a.view.feet, h: 20 })).concat([...this.npcs.values()].map((n) => ({ ...n.view.feet, h: 20 })), this.combat?.bodies() ?? []);
+    declutterLabels([...this.avatars.values()].map((a) => a.label).concat([...this.npcs.values()].map((n) => n.label), this.combat?.labels() ?? []), bodies, this.room ? this.avatars.get(this.room.sessionId)?.label : undefined);
   }
 
 

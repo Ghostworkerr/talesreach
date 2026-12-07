@@ -19,6 +19,8 @@ export interface LightSource {
   seed: number;
   /** Which map chunk it came from (lights leave when the chunk unloads). */
   chunk?: string;
+  /** A window pane (x, y = the tile's top-left): glows warm at night instead of casting a pool. */
+  window?: "top" | "bottom";
 }
 
 const GRADIENT_KEY = "light:gradient";
@@ -35,6 +37,9 @@ function nightColour(darkness: number): number {
 export class Lighting {
   private readonly rt: Phaser.GameObjects.RenderTexture;
   private readonly stamp: Phaser.GameObjects.Image;
+  /** Warm firelight added over the lit places (pools alone just showed daytime colours). */
+  private readonly glow: Phaser.GameObjects.RenderTexture;
+  private readonly pane: Phaser.GameObjects.Graphics;
   private time = 0;
 
   constructor(
@@ -57,6 +62,12 @@ export class Lighting {
     this.stamp = new Phaser.GameObjects.Image(scene, 0, 0, GRADIENT_KEY);
     const cam = scene.cameras.main;
     this.rt = scene.add.renderTexture(0, 0, Math.ceil(cam.worldView.width) + 4, Math.ceil(cam.worldView.height) + 4).setOrigin(0, 0).setDepth(depth);
+    this.glow = scene.add
+      .renderTexture(0, 0, Math.ceil(cam.worldView.width) + 4, Math.ceil(cam.worldView.height) + 4)
+      .setOrigin(0, 0)
+      .setDepth(depth + 1)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.pane = new Phaser.GameObjects.Graphics(scene);
   }
 
   /**
@@ -70,15 +81,29 @@ export class Lighting {
     const view = cam.worldView;
     const w = Math.ceil(view.width) + 4;
     const h = Math.ceil(view.height) + 4;
-    if (this.rt.width !== w || this.rt.height !== h) this.rt.resize(w, h, false);
+    if (this.rt.width !== w || this.rt.height !== h) {
+      this.rt.resize(w, h, false);
+      this.glow.resize(w, h, false);
+    }
     const ox = Math.floor(view.x) - 2;
     const oy = Math.floor(view.y) - 2;
     this.rt.setPosition(ox, oy);
+    this.glow.setPosition(ox, oy);
     const alpha = darkness * (indoors ? 0.5 : 0.72);
     this.rt.setVisible(alpha > 0.01);
+    this.glow.setVisible(alpha > 0.01);
     if (alpha <= 0.01) return;
 
     this.rt.clear();
+    this.glow.clear();
+    const panes = this.pane.clear();
+    // Warm firelight: soft layered amber discs added over the lit places.
+    const warm = (x: number, y: number, radius: number, strength: number) => {
+      if (x + radius < ox || y + radius < oy || x - radius > ox + w || y - radius > oy + h) return;
+      const k = Math.min(1, strength);
+      for (const [r, a, c] of [[1, 0.18, 0xff7a20], [0.75, 0.22, 0xff8a2c], [0.5, 0.28, 0xff9c3c], [0.28, 0.32, 0xffb050]] as const)
+        panes.fillStyle(c, a * k).fillCircle(x - ox, y - oy, radius * r);
+    };
     this.rt.fill(nightColour(darkness), alpha);
     const draw = (x: number, y: number, radius: number, strength: number) => {
       if (x + radius < ox || y + radius < oy || x - radius > ox + w || y - radius > oy + h) return;
@@ -89,11 +114,29 @@ export class Lighting {
     // Low quality: no camp-fire extras and no flicker (fewer draws per frame).
     const low = prefs.get().quality === "low";
     for (const l of low ? this.lights : [...this.lights, ...this.extra]) {
+      if (l.window) {
+        // Lamplit glass, and a faint spill on the wall and ground around it.
+        if (l.x + 16 < ox || l.y + 16 < oy || l.x > ox + w || l.y > oy + h) continue;
+        const k = darkness * (indoors ? 0.3 : 0.9);
+        panes.fillStyle(0xffb54a, k);
+        if (l.window === "top") panes.fillRect(l.x + 4 - ox, l.y + 6 - oy, 8, 10);
+        else panes.fillRect(l.x + 4 - ox, l.y - oy, 8, 12);
+        draw(l.x + 8, l.y + (l.window === "top" ? 14 : 6), 14, 0.35 * darkness);
+        continue;
+      }
       const f = l.flicker && !low ? 1 + l.flicker * (Math.sin(this.time * 9 + l.seed) * 0.6 + Math.sin(this.time * 23 + l.seed * 3) * 0.4) : 1;
-      draw(l.x, l.y, l.radius * f, l.strength);
+      // Firelight: let some of the dark stay, and add amber (a bare hole showed cold daytime colours).
+      draw(l.x, l.y, l.radius * f, l.strength * (low ? 1 : 0.8));
+      if (!low) warm(l.x, l.y, l.radius * f * 0.85, 0.42 * l.strength * darkness);
     }
-    if (player) draw(player.x, player.y - 4, 34, 0.55 * darkness);
+    if (player) {
+      // Your own lantern: warm, not a white or green wash over the ground.
+      draw(player.x, player.y - 4, 32, 0.38 * darkness);
+      if (!low) warm(player.x, player.y - 4, 26, 0.24 * darkness);
+    }
+    this.glow.draw(panes, 0, 0);
     this.rt.render();
+    this.glow.render();
   }
 
   /** Lights that come and go on this map (camp fires). */
@@ -109,6 +152,8 @@ export class Lighting {
 
   destroy() {
     this.rt.destroy();
+    this.glow.destroy();
+    this.pane.destroy();
     this.stamp.destroy();
   }
 }
