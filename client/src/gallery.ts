@@ -145,7 +145,25 @@ const snap: Snapshot = {
   shots: [],
   fx: [],
   ...(scene.cast === "life" ? lifeThings(scene) : {}),
+  ...(scene.cast === "farms" ? farmThings() : {}),
 };
+
+/** The Crossroads farm plots as the server shares them (where the map puts them), some rented and growing. */
+function farmThings(): Pick<Snapshot, "things"> {
+  const at: [number, number][] = [[90.5, 54.5], [94.5, 54.5], [90.5, 57.5], [94.5, 57.5], [101.5, 54.5], [105.5, 54.5], [101.5, 57.5], [105.5, 57.5]];
+  const fields = [
+    "carrot:3:1|carrot:3:1|carrot:2:1|cabbage:3:1|cabbage:3:1|cabbage:2:1",
+    "wheat:3:0|wheat:3:0|wheat:3:0|wheat:2:0|wheat:3:0|wheat:3:0",
+    "potato:2:1|potato:2:1|potato:1:1|potato:2:1|carrot:1:1|carrot:0:1",
+    "",
+    "hops:3:0|hops:2:0|hops:3:0|flax:3:0|flax:3:0|flax:2:0",
+    "cabbage:1:1|cabbage:2:1|cabbage:1:1|wheat:1:1|wheat:1:1|wheat:0:1",
+    "",
+    "barley:3:0|barley:3:0|barley:2:0|barley:3:0|barley:3:0|barley:3:0",
+  ];
+  const owners = ["Wren", "Bram", "Yara", "", "Tobin", "Lark", "", "Marta"];
+  return { things: at.map(([x, y], i) => ({ id: `plot${i}`, kind: "plot" as const, sub: fields[i]!, x: x * T, y: y * T, owner: owners[i]! })) };
+}
 
 /** Gathering spots, a farm plot, a camp, furniture and a fishing line for the "life" scene. */
 function lifeThings(s: Scene): Pick<Snapshot, "things" | "lines"> {

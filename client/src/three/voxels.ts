@@ -1,6 +1,6 @@
 import { INDOOR_MAPS, KIND_HEIGHT, NO_COLOUR, TERRAIN_KINDS, kindAt, type Terrain, type TerrainKind } from "@talesreach/shared";
 import { hash3 } from "./voxelKit.js";
-import { GROUND_DETAIL, PROP_TILES, PROP_TOPS, type PlacedProp, type PropKind } from "./props.js";
+import { GROUND_DETAIL, INDOOR_MODELS, PROP_TILES, PROP_TOPS, type PlacedProp, type PropKind } from "./props.js";
 
 /**
  * 3D upgrade: turning the map's own tiles into voxels. Nothing here touches the browser, so the
@@ -214,6 +214,26 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
       if (k === "w") {
         const uv = uvOf(ground);
         if (uv) quad(out.water, [[x0, WATER_Y, z1], [x1, WATER_Y, z1], [x1, WATER_Y, z0], [x0, WATER_Y, z0]], uv, 1);
+        // Water beside land: land runs on over it too, so the smooth shore curve can round off
+        // the water's square corners (the shader keeps only the land outside the curve).
+        // Only at corners (land on 4+ of the 8 sides): along a straight coast the water's own edge is right.
+        let landAround = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && !isW(tx + dx, ty + dy)) landAround++;
+        if (!indoors && landAround >= 4) {
+          let luv: ReturnType<UvOf> | null = null;
+          // Prefer land two tiles away (clean ground, not a tile with a drawn water edge).
+          const dirs = [[0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
+          for (const [dx, dy] of dirs) {
+            luv = groundUv(lx, ly, dx, dy, false) ? groundUv(lx, ly, dx * 2, dy * 2, false) : null;
+            if (luv) break;
+          }
+          if (!luv)
+            for (const [dx, dy] of dirs) {
+              luv = groundUv(lx, ly, dx, dy, false);
+              if (luv) break;
+            }
+          if (luv) quad(out.solid, [[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], luv, 1);
+        }
         continue;
       }
       // Land beside water: the water sheet runs on underneath it.
@@ -228,7 +248,14 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
       if (floorUv) {
         const gc = terrain.ground[ty * terrain.w + tx] ?? NO_COLOUR;
         const grassy = gc !== NO_COLOUR && ((gc >> 4) & 15) > ((gc >> 8) & 15) + 1 && ((gc >> 4) & 15) > (gc & 15) + 1;
-        const snowy = snowMap && !grassy;
+        // Snow country: path-edge pictures are drawn over grass, which showed as dark wedges beside
+        // the path. A tile touching snow counts as snow (its green pixels whiten, its earth stays).
+        const isGrassAt = (x: number, y: number) => {
+          const c = x < 0 || y < 0 || x >= terrain.w || y >= terrain.h ? NO_COLOUR : (terrain.ground[y * terrain.w + x] ?? NO_COLOUR);
+          return c === NO_COLOUR || (((c >> 4) & 15) > ((c >> 8) & 15) + 1 && ((c >> 4) & 15) > (c & 15) + 1);
+        };
+        const touchesSnow = !isGrassAt(tx - 1, ty) || !isGrassAt(tx + 1, ty) || !isGrassAt(tx, ty - 1) || !isGrassAt(tx, ty + 1);
+        const snowy = snowMap && (!grassy || touchesSnow);
         quad(out.solid, [[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], floorUv, 1, indoors ? undefined : (p) => mottle(p[0], p[2], snowy, grassy));
       }
 
@@ -265,6 +292,11 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
 
       // ---- furniture indoors: a low block, its tile on top and down the front
       if (k === "f" && indoors) {
+        const model = INDOOR_MODELS[furn || decor || wall];
+        if (model) {
+          out.props.push({ kind: model, x: tx, z: ty });
+          continue;
+        }
         const uv = uvOf(furn || decor || wall);
         if (uv) {
           const h = FURNITURE_HEIGHT;
@@ -323,7 +355,7 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
       if (k === "." || k === "x") {
         let lift = 0.01;
         for (const g of [decor, furn, wall]) {
-          const detail = GROUND_DETAIL[g];
+          const detail = GROUND_DETAIL[g] ?? (indoors ? INDOOR_MODELS[g] : undefined);
           if (detail) {
             out.props.push({ kind: detail, x: tx, z: ty });
             continue;

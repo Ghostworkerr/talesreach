@@ -3,6 +3,22 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — v8 shorelines, market life, camp — overall 6.8/10
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 7 | All labels inside the screen; life reads well (target ring, bubble, camp). Goblin Shaman / Bog Lurker labels collide in monsters-small; a bubble covers Tamsin's label. |
+| Character variety | 7 | Unchanged: Sly Wren a faceless cube, three alike white-helmet guards, Bandit sword unreadable from above. |
+| Architecture | 7 | Thatch great. Inn front ~10 identical windows; inn hall unchanged; inn-beds beds don't read as beds. |
+| Nature & props | 7 | Bunting, crates, sacks, hay; tent, campfire ring, gathering spots, vegetable plot. Farms shot still sparse; pond's white rim reads as ice; no rowboat in saltcove frame. |
+| Lighting & mood | 7 | millbrook-night lovely; ruins-night unchanged and murky. |
+| Consistency | 6 | Saltcove coast finally smooth. Still: greyspire stepped snow borders + grey band; dithered pillar fade in ruins-night; brown void beside inn-beds; label overlap. |
+| Faithfulness | 7 | Layouts kept; smuggler on its side; fishing line ends on dry grass in the gallery. |
+| Polish | 6 | life is the most shareable shot so far. Not yet: inn-beds void, greyspire, farms, ruins-night, bare millbrook square. |
+
+**Top 5 next:** greyspire smooth snow borders; ruins-night soft fade + more warm lights; labels never overlap after clamping, bubbles above labels; fill/darken the inn void and make beds read as beds; dense 3D crop rows in farms.
+
+**Regressions:** monsters-small label collision; bubble over a label; inn-beds void; icy pond rim.
+
 ## 2026-12-07 — v7 thatch, shorelines, labels — overall 6.8/10
 | Line | Score | Evidence |
 |---|:-:|---|

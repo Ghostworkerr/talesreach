@@ -146,7 +146,10 @@ const SNOW_COLOUR = `#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
     float sat = max(tx.r, max(tx.g, tx.b)) - min(tx.r, min(tx.g, tx.b));
     float warmth = tx.r - tx.b;
     float snowy = 1.0 - smoothstep(0.13, 0.24, warmth);
+    // See-through gaps in a path-edge picture (drawn to sit over other ground) are snow too.
+    snowy = max(snowy, 1.0 - step(0.5, diffuseColor.a));
     diffuseColor.rgb = mix(tx * 1.15, vec3(0.74, 0.78, 0.86), snowy);
+    diffuseColor.a = 1.0;
   }
   diffuseColor *= vcol;
 #endif`;
@@ -177,12 +180,11 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night 
       float cR = length(cW - cD * cT);
       float cMax = ${overhead ? "1.8" : "1.3"};
       if (cT > 0.4) {
-        // A soft edge: an ordered-dither fade over the last half tile (reads as a smooth fade).
-        float fade = (cR - cMax) / 0.5;
+        // A soft edge over the last third of a tile: fine noise (no visible pattern), not a dotted grid.
+        float fade = (cR - cMax) / 0.35;
         if (fade < 1.0) {
-          vec2 q = mod(floor(gl_FragCoord.xy), 4.0);
-          float bayer = (mod(q.x + q.y * 2.0, 4.0) * 4.0 + mod(q.x * 2.0 + q.y, 4.0)) / 16.0;
-          if (fade < bayer) discard;
+          float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (fade < ign) discard;
         }
       }
     }
@@ -200,7 +202,11 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night 
     const shoreCut = shore
       ? "\n  float shoreM = uShoreOn > 0.5 && abs(vWorld3.y) < 0.03 ? texture2D(uShore, vWorld3.xz / uShoreSize).r : 0.0;\n  if (shoreM > 0.5) discard;"
       : "";
-    const shoreDamp = shore ? "\n  diffuseColor.rgb *= mix(1.0, 0.6, smoothstep(0.18, 0.5, shoreM));" : "";
+    // Bank land: the 2D tiles' drawn water rims are painted over with the colour of the land around
+    // (sand on a beach, grass by a pond), then the ground darkens toward the water.
+    const shoreDamp = shore
+      ? "\n  vec3 landCol = pow(texture2D(uShore, vWorld3.xz / uShoreSize).gba, vec3(2.2));\n  float paleRim = step(0.02, shoreM) * smoothstep(0.04, 0.14, diffuseColor.b - diffuseColor.r);\n  diffuseColor.rgb = mix(diffuseColor.rgb, landCol, paleRim);\n  diffuseColor.rgb *= mix(1.0, 0.6, smoothstep(0.18, 0.5, shoreM));"
+      : "";
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;\nuniform float uNight;${SHORE_PARS}`)
       .replace("void main() {", `void main() {\n  ${test}${shoreCut}`)
@@ -238,7 +244,30 @@ function setShore(t: Terrain | null, indoors: boolean) {
     for (let x = 0; x < t.w; x++) {
       let v = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) v += water(x + dx, y + dy) * (dx ? 1 : 2) * (dy ? 1 : 2);
-      px[(y * t.w + x) * 4] = Math.round((v / 16) * 255);
+      const i = (y * t.w + x) * 4;
+      px[i] = Math.round((v / 16) * 255);
+      // The colour of the land around (green, sand, snow…), to paint over the 2D tiles' drawn water rims.
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const ax = x + dx;
+          const ay = y + dy;
+          if (ax < 0 || ay < 0 || ax >= t.w || ay >= t.h || kindAt(t, ax, ay) === "w") continue;
+          const c = t.ground[ay * t.w + ax] ?? NO_COLOUR;
+          if (c === NO_COLOUR) continue;
+          r += (c >> 8) & 15;
+          g += (c >> 4) & 15;
+          b += c & 15;
+          n++;
+        }
+      if (n) {
+        px[i + 1] = Math.round((r / n) * 17);
+        px[i + 2] = Math.round((g / n) * 17);
+        px[i + 3] = Math.round((b / n) * 17);
+      }
     }
   const tex = new THREE.DataTexture(px, t.w, t.h);
   tex.magFilter = THREE.LinearFilter;
@@ -281,10 +310,14 @@ function waterLook<M extends THREE.Material>(mat: M): M {
   float r2 = sin(wp.y * 1.5 - uTime * 0.5 + sin(wp.x * 0.7 - uTime * 0.2) * 1.8);
   float glint = smoothstep(0.9, 1.0, r1 * r2) * 0.7;
   float shoreW = texture2D(uShore, wp / uShoreSize).r;
-  float foam = uShoreOn > 0.5 ? 1.0 - smoothstep(0.5, 0.7, shoreW) : clamp((vColor.g - 1.0) * 2.0, 0.0, 1.0);
-  float lap = foam * (0.6 + 0.4 * sin(uTime * 1.6 + (wp.x + wp.y) * 2.2 - shoreW * 9.0));
+  // Near the bank: murky green shallows, and only a thin moving lap of foam right at the edge
+  // (a wide white ring read as ice round the ponds).
+  float shallow = uShoreOn > 0.5 ? 1.0 - smoothstep(0.5, 0.9, shoreW) : 0.0;
+  float foam = uShoreOn > 0.5 ? 1.0 - smoothstep(0.5, 0.58, shoreW) : clamp((vColor.g - 1.0) * 2.0, 0.0, 1.0);
+  float lap = foam * (0.5 + 0.5 * sin(uTime * 1.6 + (wp.x + wp.y) * 2.2 - shoreW * 9.0));
   float day = 1.0 - uNight * 0.65;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 0.94, 0.97) * day, lap * 0.55);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.3, 0.24) * day, shallow * 0.55);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.8, 0.88, 0.86) * day, lap * 0.4);
   gl_FragColor.rgb += glint * vec3(0.16, 0.2, 0.22) * day;
   gl_FragColor.a = min(1.0, gl_FragColor.a + lap * 0.25);
   float wLum = dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11));
@@ -549,7 +582,7 @@ export class View3D {
       const base = { map: tex, vertexColors: true, alphaTest: 0.5 };
       this.mats = {
         solid: withCutaway(new THREE.MeshLambertMaterial(base), false, true, true),
-        cutout: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), false),
+        cutout: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), false, true, true),
         overhead: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), true),
         // Built 3D models (houses, ruins, props): plain vertex colours; outsides only, so a cut-away shows what is behind.
         models: withCutaway(new THREE.MeshLambertMaterial({ vertexColors: true }), false),
@@ -601,7 +634,11 @@ export class View3D {
     for (const c of t.ground) if (c !== NO_COLOUR) count.set(c, (count.get(c) ?? 0) + 1);
     const common = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
     if (common !== undefined) {
-      const bed = new THREE.Mesh(new THREE.PlaneGeometry(t.w + 40, t.h + 40), new THREE.MeshLambertMaterial({ color: new THREE.Color(rgb24(common)).convertSRGBToLinear() }));
+      // Indoors, outside the walls is darkness (a floor-coloured sheet there read as a brown void).
+      const mat = this.indoors
+        ? new THREE.MeshBasicMaterial({ color: new THREE.Color(INDOOR_BG).convertSRGBToLinear() })
+        : new THREE.MeshLambertMaterial({ color: new THREE.Color(rgb24(common)).convertSRGBToLinear() });
+      const bed = new THREE.Mesh(new THREE.PlaneGeometry(t.w + 40, t.h + 40), mat);
       bed.rotation.x = -Math.PI / 2;
       bed.position.set(t.w / 2, -0.6, t.h / 2);
       bed.receiveShadow = this.shadows;
@@ -866,13 +903,32 @@ export class View3D {
     const right = new THREE.Vector3();
     const h = this.renderer.domElement.clientHeight || 720;
     const w = this.renderer.domElement.clientWidth || 1280;
+    // Speech bubbles first, at a fixed spot over the speaker's head: names then keep out of their way.
+    right.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    for (const { f } of list) {
+      const b = f.bubble?.sprite;
+      if (!b) continue;
+      b.position.set(0, f.labelY + f.label.scale.y * 1.4 + b.scale.y / 2, 0);
+      b.updateWorldMatrix(true, false);
+      b.getWorldPosition(centre);
+      b.getWorldScale(size);
+      v.copy(centre).addScaledVector(right, -size.x / 2).project(this.camera);
+      const lx = (v.x * 0.5 + 0.5) * w;
+      v.copy(centre).addScaledVector(right, size.x / 2).project(this.camera);
+      const rx = (v.x * 0.5 + 0.5) * w;
+      v.copy(centre).project(this.camera);
+      const cy = (-v.y * 0.5 + 0.5) * h;
+      const hh = ((rx - lx) * (size.y / size.x)) / 2;
+      placed.push([lx, cy - hh, rx, cy + hh]);
+    }
     for (const { f } of list) {
       const s = f.label.scale;
       // Try above the head, then nudged sideways, then higher. Monsters' names are never hidden
       // (a crowded villager's name may be).
       const hostile = !!f.bar;
       const tries: [number, number][] = [];
-      for (let step = 0; step < 4; step++) for (const side of [0, -1, 1]) tries.push([step, side]);
+      // Monsters may climb higher still: their name must show, but never on top of another.
+      for (let step = 0; step < (hostile ? 8 : 4); step++) for (const side of [0, -1, 1]) tries.push([step, side]);
       let shown = false;
       for (let t = 0; t <= tries.length && !shown; t++) {
         const last = t === tries.length;
@@ -1190,7 +1246,6 @@ export class View3D {
   /** A speech bubble over their head while they're saying something. */
   private updateBubble(f: Figure, say: string | undefined) {
     if ((f.bubble?.text ?? "") === (say ?? "")) {
-      if (f.bubble) f.bubble.sprite.position.set(0, f.label.position.y + f.label.scale.y / 2 + f.bubble.sprite.scale.y / 2 + 0.08, 0);
       return;
     }
     if (f.bubble) {
@@ -1202,7 +1257,7 @@ export class View3D {
     const sprite = this.bubbleSprite(say);
     f.root.add(sprite);
     f.bubble = { text: say, sprite };
-    sprite.position.set(0, f.label.position.y + f.label.scale.y / 2 + sprite.scale.y / 2 + 0.08, 0);
+    sprite.position.set(0, f.labelY + f.label.scale.y * 1.4 + sprite.scale.y / 2, 0);
   }
 
   private bubbleSprite(text: string): THREE.Sprite {

@@ -154,32 +154,45 @@ function plot(t: SnapThing): PolyMesh {
     }
     const ripe = stage >= RIPE;
     if (crop === "wheat" || crop === "barley" || crop === "flax" || crop === "hops") {
-      // Stalks (hops climb a pole), heads or cones when ripe.
-      const h = (crop === "hops" ? 0.35 : 0.2) + stage * (crop === "hops" ? 0.22 : 0.15);
-      if (crop === "hops") p.box(cx - 0.025, 0.05, cz - 0.025, cx + 0.025, h + 0.15, cz + 0.025, 0x8a6a42);
-      for (const [dx, dz] of [[-0.25, -0.2], [0, -0.22], [0.25, -0.18], [-0.24, 0.12], [0.02, 0.14], [0.26, 0.1]] as const) {
-        const x = cx + dx;
-        const z = cz + dz;
-        p.box(x - 0.02, 0.05, z - 0.02, x + 0.02, h, z + 0.02, c.leaf);
-        if (ripe) p.box(x - 0.045, h - 0.1, z - 0.045, x + 0.045, h + 0.04, z + 0.045, c.fruit);
+      // A dense stand of stalks in rows (hops climb poles); heads or cones when ripe.
+      const hops = crop === "hops";
+      const h = (hops ? 0.35 : 0.18) + stage * (hops ? 0.24 : 0.17);
+      const spots = hops ? [[-0.22, 0], [0.22, 0]] : [-0.3, -0.1, 0.1, 0.3].flatMap((dz) => [-0.32, -0.16, 0, 0.16, 0.32].map((dx) => [dx, dz]));
+      spots.forEach(([dx, dz], n) => {
+        const x = cx + dx! + (hash3(i, n, 1, 3) - 0.5) * 0.05;
+        const z = cz + dz! + (hash3(i, n, 2, 3) - 0.5) * 0.05;
+        const hh = h * (0.85 + hash3(i, n, 3, 3) * 0.3);
+        if (hops) {
+          p.box(x - 0.025, 0.05, z - 0.025, x + 0.025, hh + 0.2, z + 0.025, 0x8a6a42);
+          p.box(x - 0.12, 0.1, z - 0.1, x + 0.12, hh, z + 0.1, c.leaf);
+          if (ripe) for (let k = 0; k < 3; k++) p.box(x - 0.14 + k * 0.1, hh * (0.4 + k * 0.2), z + 0.1, x - 0.08 + k * 0.1, hh * (0.4 + k * 0.2) + 0.08, z + 0.14, c.fruit);
+          return;
+        }
+        p.box(x - 0.022, 0.05, z - 0.022, x + 0.022, hh, z + 0.022, c.leaf);
+        if (ripe) p.box(x - 0.04, hh - 0.12, z - 0.04, x + 0.04, hh + 0.03, z + 0.04, c.fruit);
+        else if (stage >= 2) p.box(x - 0.03, hh - 0.08, z - 0.03, x + 0.03, hh, z + 0.03, tint(c.leaf, 1.15));
+      });
+      return;
+    }
+    // Leafy crops: four plants per square, leaves fanning out and growing each stage; the crop shows when ripe.
+    const s = 0.07 + stage * 0.05;
+    const leafH = 0.07 + stage * 0.06;
+    for (const [dx, dz] of [[-0.22, -0.2], [0.22, -0.2], [-0.22, 0.2], [0.22, 0.2]] as const) {
+      const x = cx + dx;
+      const z = cz + dz;
+      if (ripe && crop === "cabbage") {
+        p.box(x - s, 0.05, z - s, x + s, 0.05 + s * 1.2, z + s, c.leaf);
+        p.box(x - s * 0.7, 0.05 + s * 0.3, z - s * 0.7, x + s * 0.7, 0.07 + s * 1.5, z + s * 0.7, c.fruit);
+        continue;
       }
-      return;
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2 + 0.5;
+        const lx = x + Math.cos(a) * s * 0.45;
+        const lz = z + Math.sin(a) * s * 0.45;
+        p.box(lx - s * 0.4, 0.05, lz - s * 0.4, lx + s * 0.4, 0.05 + leafH, lz + s * 0.4, tint(c.leaf, 0.9 + k * 0.08));
+      }
+      if (ripe) p.box(x - 0.06, 0.05, z - 0.05, x + 0.06, 0.13, z + 0.05, c.fruit);
     }
-    // Leafy crops: a rosette of leaves growing with each stage; the crop shows when ripe.
-    const s = 0.1 + stage * 0.08;
-    const leafH = 0.08 + stage * 0.06;
-    if (ripe && crop === "cabbage") {
-      p.box(cx - s, 0.05, cz - s, cx + s, 0.05 + s * 1.4, cz + s, c.leaf);
-      p.box(cx - s * 0.7, 0.05 + s * 0.4, cz - s * 0.7, cx + s * 0.7, 0.1 + s * 1.6, cz + s * 0.7, c.fruit);
-      return;
-    }
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + 0.4;
-      const x = cx + Math.cos(a) * s * 0.6;
-      const z = cz + Math.sin(a) * s * 0.6;
-      p.box(x - s * 0.35, 0.05, z - s * 0.35, x + s * 0.35, 0.05 + leafH, z + s * 0.35, tint(c.leaf, 0.9 + k * 0.06));
-    }
-    if (ripe) p.box(cx - 0.1, 0.05, cz - 0.08, cx + 0.1, 0.16, cz + 0.08, c.fruit);
   });
   // A little sign post at the corner (rented plots show it's someone's).
   const sx = t.x / T - 0.75;

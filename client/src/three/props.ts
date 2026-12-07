@@ -17,7 +17,9 @@ export type PropKind =
   // Beach dressing (scattered on sand near the sea; looks only, never blocks).
   | "driftwood" | "shells" | "seaweed" | "rowboat"
   // Market clutter round the edge of a square with stalls (looks only, never blocks).
-  | "crate" | "hay" | "sacks";
+  | "crate" | "hay" | "sacks"
+  // Indoor furniture built as models (beds you can see are beds, chairs with backs).
+  | "bedHead" | "bedFoot" | "bedHeadB" | "bedFootB" | "chairS" | "chairN";
 
 /** The upright tiles of the 2D sheet each model replaces (gid → kind). */
 export const PROP_TILES: Record<number, PropKind> = {
@@ -32,6 +34,10 @@ export const PROP_TILES: Record<number, PropKind> = {
 /** Flat ground tiles that get a little 3D life (grass tufts, flowers). */
 export const GROUND_DETAIL: Record<number, PropKind> = {
   599: "tuft", 656: "tuft", 593: "tuft", 650: "tuft", 596: "yellowFlowers", 542: "flowers", 653: "daisies",
+};
+/** Indoor furniture tiles drawn as 3D models instead of flat pictures (gid → kind). */
+export const INDOOR_MODELS: Record<number, PropKind> = {
+  73: "bedHead", 130: "bedFoot", 75: "bedHeadB", 132: "bedFootB", 191: "chairS", 192: "chairN",
 };
 /** Overhead tiles that are the top of a model standing in the tile below (tree crowns, pillar tops, awnings). */
 export const PROP_TOPS = new Set([589, 584, 594, 598, 541, 1161, 1105, 11, 12]);
@@ -380,6 +386,45 @@ function prop(p: Poly, { kind, x, z }: PlacedProp, opt: PropOptions) {
         const bz = cz + (r(25 + i) - 0.5) * 0.3;
         lump(p, bx, 0.04, bz, 0.22, 0.06, 0.16, tint(0x3e5a2a, 0.85 + r(30 + i) * 0.3), s + i, 5);
       }
+      break;
+    }
+    case "bedHead":
+    case "bedHeadB":
+    case "bedFoot":
+    case "bedFootB": {
+      // A wooden bed two tiles long: headboard and pillow at the top (north), blanket over the rest.
+      const head = kind === "bedHead" || kind === "bedHeadB";
+      const blanket = kind.endsWith("B") ? 0x4f7a9a : 0xb8502e;
+      const wood = 0x7a4e2a;
+      const x0 = x + 0.06;
+      const x1 = x + 0.94;
+      const zA = head ? z + 0.06 : z;
+      const zB = head ? z + 1 : z + 0.94;
+      p.box(x0, 0.1, zA, x1, 0.36, zB, wood);
+      p.box(x0 + 0.04, 0.36, zA + 0.02, x1 - 0.04, 0.48, zB, 0xe8dfcc);
+      for (const lx of [x0, x1 - 0.08]) p.box(lx, 0, head ? zA : zB - 0.08, lx + 0.08, 0.12, head ? zA + 0.08 : zB, tint(wood, 0.8));
+      if (head) {
+        p.box(x + 0.03, 0, z, x + 0.97, 0.92, z + 0.08, tint(wood, 0.85));
+        p.box(x + 0.01, 0.9, z - 0.01, x + 0.99, 0.98, z + 0.1, tint(wood, 1.1));
+        p.box(x + 0.2, 0.48, z + 0.12, x + 0.8, 0.6, z + 0.4, 0xf6f2ea);
+        p.box(x0 - 0.01, 0.46, z + 0.5, x1 + 0.01, 0.55, z + 1, blanket);
+        p.box(x0 - 0.01, 0.5, z + 0.46, x1 + 0.01, 0.56, z + 0.54, 0xf0ead8);
+      } else {
+        p.box(x0 - 0.01, 0.46, z, x1 + 0.01, 0.55, z + 0.88, blanket);
+        for (const sx of [x0 - 0.02, x1 - 0.02]) p.box(sx, 0.22, z, sx + 0.04, 0.55, z + 0.88, tint(blanket, 0.85));
+        p.box(x + 0.03, 0, z + 0.9, x + 0.97, 0.62, z + 0.98, tint(wood, 0.85));
+      }
+      break;
+    }
+    case "chairS":
+    case "chairN": {
+      // A chair with a real back (S: you sit facing down the screen; N: facing up, back toward you).
+      const wood = 0x8a5a32;
+      const back = kind === "chairS" ? z + 0.22 : z + 0.72;
+      p.box(x + 0.22, 0.36, z + 0.24, x + 0.78, 0.43, z + 0.78, wood);
+      for (const [lx, lz] of [[0.24, 0.26], [0.68, 0.26], [0.24, 0.68], [0.68, 0.68]] as const) p.box(x + lx, 0, z + lz, x + lx + 0.07, 0.36, z + lz + 0.07, tint(wood, 0.8));
+      p.box(x + 0.22, 0.43, back, x + 0.78, 0.92, back + 0.07, tint(wood, 0.92));
+      p.box(x + 0.3, 0.55, back - 0.005, x + 0.7, 0.8, back + 0.075, tint(wood, 1.12));
       break;
     }
     case "crate": {

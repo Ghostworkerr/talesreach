@@ -5,7 +5,7 @@
   { "id": "inn-front", "label": "The inn and the square outside", "map": "crossroads", "x": 64.5, "y": 70.5, "cast": "street" },
   { "id": "beside-building", "label": "Walking right beside a house (should never turn see-through unless hidden)", "map": "crossroads", "x": 57.5, "y": 77.5, "cast": "solo" },
   { "id": "training-yard", "label": "Training yard with dummies and the sparring scarecrow", "map": "crossroads", "x": 70.5, "y": 68.5, "cast": "training" },
-  { "id": "farms", "label": "Crossroads farms", "map": "crossroads", "x": 96.5, "y": 58.5, "cast": "solo" },
+  { "id": "farms", "label": "Crossroads farms", "map": "crossroads", "x": 96.5, "y": 58.5, "cast": "farms" },
   { "id": "forest", "label": "Forest edge", "map": "crossroads", "x": 66.5, "y": 30.5, "cast": "wolves" },
   { "id": "millbrook", "label": "Millbrook village square", "map": "millbrook", "x": 48.5, "y": 47.5, "cast": "street" },
   { "id": "saltcove", "label": "Saltcove beach and sea", "map": "saltcove", "x": 74.5, "y": 30.5, "cast": "crabs" },
