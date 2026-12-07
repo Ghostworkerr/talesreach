@@ -8,6 +8,9 @@ import { WORLD_ZOOM } from "./display";
  *
  * Piece layout inside the 16x16 image (x, y, width, height):
  */
+/** Just above the map's "Above" layer (WorldScene DEPTH.above = 100 000), where bed pillows are. */
+const IN_BED_DEPTH = 100_000.5;
+
 export const PIECES = {
   body: [3, 0, 10, 14],
   armL: [0, 6, 3, 8],
@@ -111,6 +114,9 @@ export class CharacterView {
   private backTexture: { key: string; frame?: number | string } | null = null;
   private showingBack = false;
   private chairBack: Phaser.GameObjects.Image | null = null;
+  /** Lying how: "" (up), "down" (knocked over) or "bed" (tucked in). */
+  private lyingMode = "";
+  private blanket: Phaser.GameObjects.Graphics | null = null;
   /** A roll or lunge sets the facing for a moment, whatever the movement says. */
   private faceLockUntil = 0;
   /** What's in hand (drawn in code at the right hand; a shield on the left arm). */
@@ -198,7 +204,9 @@ export class CharacterView {
       this.applyPose(idlePose(this.idleClock < BREATH_DIP_MS));
     }
 
-    this.root.setPosition(snap(x + this.actionOffset.x), snap(y + this.actionOffset.y)).setDepth(y);
+    // In bed you're drawn over the whole bed, pillow included (the pillow is on the map's
+    // "in front of people" layer at depth 100 000, which would hide your head).
+    this.root.setPosition(snap(x + this.actionOffset.x), snap(y + this.actionOffset.y)).setDepth(this.lyingMode === "bed" ? IN_BED_DEPTH : y);
   }
 
   /** Turn to face left or right for a moment (attacks face the target, not the walking direction). */
@@ -277,11 +285,35 @@ export class CharacterView {
     if (Math.abs(dx) >= 0.05) this.flipper.setScale(dx < 0 ? -1 : 1, this.flipper.scaleY);
   }
 
-  /** Fall over (downed) or get back up. */
-  setLying(on: boolean) {
-    if (on === this.lying) return;
+  /**
+   * Fall over (downed), get into bed, or get back up. Beds run up and down the screen, so in bed
+   * you lie straight with your head on the pillow and a blanket over you (not tipped on your side).
+   */
+  setLying(on: boolean, inBed = false) {
+    const mode = on ? (inBed ? "bed" : "down") : "";
+    if (mode === this.lyingMode) return;
+    this.lyingMode = mode;
     this.lying = on;
     this.scene.tweens.killTweensOf(this.flipper);
+    this.blanket?.destroy();
+    this.blanket = null;
+    if (mode === "bed") {
+      this.flipper.setAngle(0);
+      // Head on the pillow (the bed's top tile); the body runs down the bed.
+      // (The figure is 16 px tall; its head is the top 6 px.)
+      this.scene.tweens.add({ targets: this.flipper, y: 1, duration: 260, ease: "Quad.easeOut" });
+      // A blanket pulled up to the shoulders: drawn over the body, below the head.
+      const g = this.scene.add.graphics();
+      g.fillStyle(0x3f5f86, 1).fillRoundedRect(-7, -1, 14, 13, 2);
+      g.fillStyle(0x5a7cab, 1).fillRect(-6, 1, 12, 3);
+      g.fillStyle(0xeae2cf, 1).fillRect(-7, -2, 14, 2);
+      g.lineStyle(1, 0x22344d, 0.8).strokeRoundedRect(-7, -2, 14, 14, 2);
+      this.blanket = g;
+      this.root.add(g);
+      this.shadow.setVisible(false);
+      return;
+    }
+    this.shadow.setVisible(true);
     this.scene.tweens.add({
       targets: this.flipper,
       angle: on ? 90 * this.flipper.scaleX : 0,

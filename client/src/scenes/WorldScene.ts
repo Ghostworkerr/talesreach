@@ -11,6 +11,7 @@ import {
   PLAYER_SPEED,
   Predictor,
   findPath,
+  isBlockedTile,
   START_MAP,
   INDOOR_MAPS,
   WEATHER_LABELS,
@@ -105,7 +106,7 @@ import { DishesView } from "../dishView";
 import { legacyPlaying } from "../ui/familyTab";
 import { TargetLock, type LockInfo, type LockKind } from "../targetLock";
 import { float3d, takeFloats3d } from "../fx3d";
-import { levelBand, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
+import { levelBand, isPose, questScene, QUEST_BY_ID, type QuestMoment, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -592,9 +593,32 @@ export class WorldScene extends Phaser.Scene {
       this.path = [];
     } else {
       this.pendingSit = s;
-      this.walkTo({ x: s.x, y: s.y + (s.range === FIRE_SIT_RANGE ? 14 : 0) });
+      this.walkTo(this.seatApproach(s, me) ?? { x: s.x, y: s.y + (s.range === FIRE_SIT_RANGE ? 14 : 0) });
     }
     return true;
+  }
+
+  /**
+   * Where to stand to sit on a seat: an open floor tile right beside it that you can walk to.
+   * (Walking at the chair or bed itself — they're solid — could end on the far side of the table,
+   * too far away to sit, so nothing happened.)
+   */
+  private seatApproach(s: { x: number; y: number; range: number }, me: Vec2): Vec2 | null {
+    const grid = this.map.grid;
+    const t = grid.tile;
+    const sx = Math.floor(s.x / t);
+    const sy = Math.floor(s.y / t);
+    const spots: { p: Vec2; d: number }[] = [];
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        if (isBlockedTile(grid, sx + dx, sy + dy)) continue;
+        const p = { x: (sx + dx) * t + t / 2, y: (sy + dy) * t + t / 2 };
+        if (Math.hypot(p.x - s.x, p.y - s.y) > s.range - 12) continue;
+        spots.push({ p, d: Math.hypot(p.x - me.x, p.y - me.y) });
+      }
+    spots.sort((a, b) => a.d - b.d);
+    for (const { p } of spots.slice(0, 8)) if (findPath(grid, me, p).length > 0) return p;
+    return null;
   }
 
   /** Arrived next to the seat we were walking to: sit down. */
@@ -607,11 +631,26 @@ export class WorldScene extends Phaser.Scene {
     if (!close && this.path.length > 0) return;
     this.pendingSit = null;
     this.path = [];
-    if (close || Math.hypot(me.x - s.x, me.y - s.y) <= s.range - 2) this.room?.send("sit", { target: s.target });
+    if (!close && Math.hypot(me.x - s.x, me.y - s.y) > s.range - 2) return;
+    // The server sees you a moment behind where your screen does: asking the instant you arrive
+    // got "too far" (so tapping a bed across the room did nothing). Stop, let it catch up, then
+    // ask — and ask once more a little later in case the first was still early.
+    const room = this.room;
+    const ask = () => {
+      const p = room?.state.players?.get(room.sessionId) as { action?: string } | undefined;
+      if (!room || this.pendingSit || this.path.length || (p?.action && isPose(p.action))) return;
+      room.send("sit", { target: s.target });
+    };
+    this.time.delayedCall(250, ask);
+    this.time.delayedCall(700, ask);
   }
 
   private walkTo(target: Vec2) {
     if (!this.predictor) return;
+    // Getting up from a chair or bed: start from where the server sat you (the guess on this
+    // screen can be stuck inside the solid bed or wall, and then no route was ever found).
+    const st = this.room?.state.players?.get(this.room.sessionId) as { action?: string; x: number; y: number } | undefined;
+    if (st?.action && isPose(st.action)) this.predictor.position = { x: st.x, y: st.y };
     const route = findPath(this.map.grid, this.predictor.position, target);
     if (route.length === 0) {
       audio.play("error", { volume: 0.4 });
@@ -901,6 +940,12 @@ export class WorldScene extends Phaser.Scene {
           this.questTarget = t;
           this.questArrow?.set(t);
         });
+        // Quest cutscenes (both views): taking a quest, finishing its last task, handing it in.
+        room.onMessage("questAccepted", (m: { id: string }) => void this.playQuestScene(uiRoot, m.id, "accept"));
+        room.onMessage("questProgress", (m: { id: string; have: number; need: number }) => {
+          if (m.have >= m.need) void this.playQuestScene(uiRoot, m.id, "ready");
+        });
+        room.onMessage("questDone", (m: { id: string }) => void this.playQuestScene(uiRoot, m.id, "done"));
         if (this.hud)
           this.hud.onChoice = (id, speaker) => {
             if (this.hearts?.choose(id)) return true;
@@ -1072,6 +1117,52 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** The opening: a short, skippable glide from the crossroads into the inn (docs/DESIGN_NOTES.md). */
+  /** True while a quest cutscene is on screen (so two never stack). */
+  private questSceneOn = false;
+
+  /**
+   * A quest's cutscene, in whichever view you're using: the 2D camera and the 3D camera both
+   * glide to the quest giver and back. Only words and camera; the server already decided the rest.
+   */
+  private async playQuestScene(root: HTMLElement, id: string, moment: QuestMoment) {
+    const script = questScene(id, moment);
+    if (!script || this.questSceneOn || !this.room) return;
+    const me = this.avatars.get(this.room.sessionId);
+    if (!me) return;
+    const giverId = QUEST_BY_ID[id]?.giver ?? "";
+    const giver = this.npcs.get(giverId);
+    const you = () => ({ x: me.view.feet.x, y: me.view.feet.y });
+    const steps: CutsceneStep[] = [];
+    for (const s of script) {
+      if ("narrate" in s) steps.push({ narrate: s.narrate });
+      else if ("say" in s) steps.push({ say: s.say, speaker: giver?.name ?? "" });
+      else {
+        // Look at the giver only if they're here on this map.
+        const at = s.look === "giver" ? (giver ? { x: giver.view.feet.x, y: giver.view.feet.y - 8 } : null) : you();
+        if (at) steps.push({ pan: at, ms: s.ms, wait: true });
+      }
+    }
+    if (!steps.some((s) => "narrate" in s || "say" in s)) return;
+    this.questSceneOn = true;
+    const cam = this.cameras.main;
+    cam.stopFollow();
+    const pan = (x: number, y: number, ms: number) => {
+      cam.pan(x, y, ms, "Sine.easeInOut", true);
+      this.view3d?.pan(x, y, ms);
+    };
+    try {
+      await playCutscene(root, steps, { pan });
+    } finally {
+      // Back to following you.
+      const home = you();
+      pan(home.x, home.y, 350);
+      await new Promise((r) => setTimeout(r, 360));
+      cam.startFollow(me.view.root, true, 1, 1);
+      this.view3d?.release();
+      this.questSceneOn = false;
+    }
+  }
+
   private async playOpening(root: HTMLElement) {
     const cam = this.cameras.main;
     const at = (tx: number, ty: number) => ({ x: tx * 16 + 8, y: ty * 16 + 8 });
@@ -1296,6 +1387,10 @@ export class WorldScene extends Phaser.Scene {
         // Glide through the step in progress (drawn every frame, not just 20 times a second).
         const ahead = this.stepper.ahead(this.predictor, this.map.grid);
         pos = { x: ahead.x + this.correction.x, y: ahead.y + this.correction.y };
+        // On a chair or in bed you're exactly where the server put you: the step glide would push
+        // you back out of the (solid) bed or bench, so you lay beside it instead of in it.
+        const st = room.state.players?.get(id) as { action?: string; x: number; y: number } | undefined;
+        if (st?.action && isPose(st.action) && st.action !== "sittingFire") pos = { x: st.x, y: st.y };
       } else {
         pos = a.interp.sample(now);
       }
@@ -1980,6 +2075,7 @@ export class WorldScene extends Phaser.Scene {
    * The 2D scene keeps running underneath either way (input, panels, sounds).
    */
   private tick3dHooked = false;
+  private prefs3dHooked = false;
 
   private sync3d() {
     const want = prefs.get().view === "3d";
@@ -1988,7 +2084,13 @@ export class WorldScene extends Phaser.Scene {
       if (this.view3d) {
         this.view3d.destroy();
         this.view3d = null;
-        this.game.canvas.style.opacity = "";
+      }
+      // Always make sure the 2D picture is back (the 3D view had hidden and stopped drawing it).
+      // Without this, going 3D → 2D could leave a blank screen.
+      if (this.game.canvas.style.opacity === "0") this.game.canvas.style.opacity = "";
+      if (!this.cameras.main.visible) {
+        this.cameras.main.setVisible(true);
+        this.cameras.main.resetFX();
       }
       return;
     }
@@ -2004,7 +2106,8 @@ export class WorldScene extends Phaser.Scene {
           if (!this.tick3dHooked) this.events.on(Phaser.Scenes.Events.POST_UPDATE, () => this.view3d?.tick());
           this.tick3dHooked = true;
           (this.view3d as View3D & { beta?: string[] }).beta = BETA_MAPS;
-          prefs.onChange((p) => this.view3d?.setPrefs(p));
+          if (!this.prefs3dHooked) prefs.onChange((p) => this.view3d?.setPrefs(p));
+          this.prefs3dHooked = true;
         })
         .catch(() => {
           // No 3D here after all (no WebGL, out of memory…): back to 2D, which always works.
@@ -2108,13 +2211,14 @@ export class WorldScene extends Phaser.Scene {
         // Fighting moves first; otherwise sitting on a chair or lying in bed (from the server).
         action: fight.actions.get(id) || ((room.state.players?.get(id) as { action?: string } | undefined)?.action ?? ""),
         ...this.motion3d(a.view, now),
+        heading: this.poseHeading(room.state.players?.get(id) as { action?: string; faceX?: number; faceY?: number } | undefined),
         say: a.said,
         locked: locked === id,
       });
     }
     for (const [id, n] of this.npcs) {
       const colour = this.frameColour(n.frame, 0x8a6a4a);
-      entities.push({ id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.activity === "sleeping" ? "lying" : "", ...this.motion3d(n.view, now), locked: locked === `npc:${id}` });
+      entities.push({ id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.activity === "sleeping" ? "lying" : "", ...this.motion3d(n.view, now), heading: n.activity === "sleeping" ? 0 : undefined, locked: locked === `npc:${id}` });
     }
     for (const m of this.combat?.mobSnapshot() ?? []) {
       let h = 0;
@@ -2124,6 +2228,14 @@ export class WorldScene extends Phaser.Scene {
     }
     const fx = [...fight.fx, ...this.fx3dExtra.splice(0), ...takeFloats3d()];
     return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx, things: this.things3d(), lines: this.gather?.fishingLines() ?? [] };
+  }
+
+  /** Sitting or lying (server pose): the way the server turned you to face, for the 3D figure. */
+  private poseHeading(p: { action?: string; faceX?: number; faceY?: number } | undefined): number | undefined {
+    if (!p?.action || !isPose(p.action)) return undefined;
+    const fx = p.faceX ?? 0;
+    const fy = p.faceY ?? 100;
+    return Math.atan2(fx, fy);
   }
 
   /** A figure's latest gesture (swing, cast, crouch, nibble, flinch) and the way it's turned, for the 3D view. */

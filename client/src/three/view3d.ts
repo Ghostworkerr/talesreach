@@ -53,6 +53,8 @@ export interface SnapEntity {
   gesture?: { kind: string; k: number };
   /** Turned left (-1) or right (1) on purpose (at a tree, a fishing spot…). */
   face?: number;
+  /** Sitting or lying: the exact way the seat or bed faces (radians, 0 = towards the camera). */
+  heading?: number;
   /** What their speech bubble says right now. */
   say?: string;
   /** You have them targeted (a ring under their feet). */
@@ -478,6 +480,11 @@ export class View3D {
   private lastT = 0;
   private clock = 0;
   private readonly camTarget = new THREE.Vector3();
+  /** A cutscene camera move in progress (see pan()). */
+  private panTo: THREE.Vector3 | null = null;
+  private panFrom = new THREE.Vector3();
+  private panT0 = 0;
+  private panMs = 1;
   private readonly hemi: THREE.HemisphereLight;
   private readonly lantern: THREE.PointLight;
   private readonly sun: THREE.DirectionalLight;
@@ -601,6 +608,19 @@ export class View3D {
   };
 
   /** Fade the 3D picture to black (doors) or back. */
+  /** A cutscene camera move: glide to a world point (pixels), held there until release(). */
+  pan(x: number, y: number, ms: number) {
+    this.panFrom = this.camTarget.clone();
+    this.panTo = new THREE.Vector3(x / TILE_PX, 0, y / TILE_PX);
+    this.panT0 = performance.now();
+    this.panMs = Math.max(1, ms);
+  }
+
+  /** The camera goes back to following you. */
+  release() {
+    this.panTo = null;
+  }
+
   fade(dark: boolean, ms: number) {
     this.canvas.style.transition = `filter ${ms}ms linear`;
     this.canvas.style.filter = dark ? "brightness(0)" : "";
@@ -1691,7 +1711,9 @@ export class View3D {
       const dy = e.y - f.last.y;
       const moved = Math.hypot(dx, dy);
       f.speed += ((dt > 0 ? moved / dt : 0) - f.speed) * Math.min(1, dt * 12);
-      if (moved > 0.05) f.heading = Math.atan2(dx, dy);
+      // On a chair or in bed: the way the seat faces, whatever way you walked up to it.
+      if (e.heading !== undefined) f.heading = e.heading;
+      else if (moved > 0.05) f.heading = Math.atan2(dx, dy);
       // Turned on purpose (chopping a tree, casting a line): face that way while standing.
       else if (e.face) f.heading = e.face > 0 ? Math.PI / 2 : -Math.PI / 2;
       f.last.set(e.x, e.y);
@@ -1732,7 +1754,11 @@ export class View3D {
       cutUniform.value.set(x, z, this.indoors ? 80 : 1, this.indoors ? 1 : 0);
       cutWide.value = this.indoors ? 200 : 2.6;
       // Follow closely (a long, soft follow made walking feel draggy); still smooth over small jitters.
-      this.camTarget.lerp(mePos, this.camTarget.lengthSq() === 0 ? 1 : 1 - Math.exp(-dt * 18));
+      if (this.panTo) {
+        // A cutscene is steering the camera: an eased glide, then hold.
+        const k = Math.min(1, (performance.now() - this.panT0) / this.panMs);
+        this.camTarget.lerpVectors(this.panFrom, this.panTo, 0.5 - 0.5 * Math.cos(Math.PI * k));
+      } else this.camTarget.lerp(mePos, this.camTarget.lengthSq() === 0 ? 1 : 1 - Math.exp(-dt * 18));
       const far = (this.indoors ? 1 : 1.22) * this.zoom;
       this.camera.position.set(this.camTarget.x, this.camTarget.y + 15 * far, this.camTarget.z + 11.5 * far);
       this.camera.lookAt(this.camTarget.x, this.camTarget.y + 0.6, this.camTarget.z);
@@ -1767,6 +1793,9 @@ export class View3D {
     for (const f of this.floaters) this.disposeSprite(f.sprite);
     for (const g of this.teleGeoms.values()) g.dispose();
     this.renderer.dispose();
+    // Give the WebGL context back now: browsers allow only a few at once, so switching
+    // 2D ↔ 3D several times used to make 3D fail to start.
+    this.renderer.forceContextLoss();
     this.canvas.remove();
   }
 }
