@@ -1,8 +1,11 @@
 import * as THREE from "three";
-import { CHUNK_TILES, INDOOR_MAPS, NO_COLOUR, parseTerrain, rgb24, type Terrain } from "@talesreach/shared";
+import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, NO_COLOUR, parseTerrain, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
 import { ASSET_BASE } from "../portal";
 import type { Prefs, Quality } from "../prefs";
 import { BETA_MAPS, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
+import { NPC_LOOKS, VS, buildPerson, lookFromAppearance, lookFromNpcFrame, type Figure3, type FramePixels } from "./characters";
+import { buildMonster } from "./monsters";
+import { voxMesh } from "./voxelKit";
 
 /**
  * The 3D view (3D upgrade, steps 2–3). It draws the same live world the 2D view does — same
@@ -31,6 +34,13 @@ export interface SnapEntity {
   size?: number;
   /** What they're doing ("attack1", "guard", "dodge", "downed", "sitting"…). */
   action?: string;
+  /** Players: their chosen look (hair, beard, hat, outfit… — drawn from the same character sheet as 2D). */
+  appearance?: Appearance;
+  /** Villagers: who they are (for their own look) and their 2D sprite. */
+  npcId?: string;
+  npcFrame?: number;
+  /** Monsters: what kind (each kind has its own model). */
+  mobKind?: string;
 }
 export interface SnapTelegraph {
   kind: string;
@@ -60,9 +70,16 @@ const GLOOM_SKY = new THREE.Color(0x5f6872);
 /** Chunks kept around you (1 = the 3×3 around your chunk). */
 const CHUNK_RADIUS = 1;
 
+type PartName = "head" | "torso" | "armL" | "armR" | "legL" | "legR";
+const PART_NAMES: PartName[] = ["head", "torso", "armL", "armR", "legL", "legR"];
+const EMPTY_GEOMETRY = new THREE.BufferGeometry();
+const CHAR_SHEET = "art/kenney-roguelike-characters/roguelikeChar_transparent.png";
+
 interface Figure {
   root: THREE.Group;
   pose: THREE.Group;
+  head: THREE.Mesh;
+  quadruped: boolean;
   legL: THREE.Mesh;
   legR: THREE.Mesh;
   armL: THREE.Mesh;
@@ -86,23 +103,44 @@ interface Floater {
   rise: number;
 }
 
-/** Where the cut-away is: x, z of the player; how deep (tiles) and how wide; overhead radius. */
+/** Where the cut-away is: x, z of the player; on (>0); 1 = indoors (dolls' house), 0 = outdoors (x-ray). */
 const cutUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
 const cutWide = { value: 0 };
+const cutCam = { value: new THREE.Vector3() };
 
-/** Make walls/trees in front of you (nearer the camera) disappear above knee height, like a dolls' house. */
+/**
+ * Never let a wall, roof or tree hide you, but never open anything that isn't hiding you either.
+ * Indoors the whole front wall opens like a dolls' house. Outdoors only what lies on the line from
+ * you to the camera turns see-through: a round window with a soft dotted rim.
+ */
 function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean): M {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCut = cutUniform;
     sh.uniforms.uCutWide = cutWide;
+    sh.uniforms.uCam = cutCam;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorld3 = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-    const test = overhead
-      ? "if (uCut.z > 0.0 && length(vWorld3.xz - uCut.xy) < 3.4) discard;"
-      : "if (uCut.z > 0.0 && vWorld3.y > 0.45 && vWorld3.z > uCut.y + 0.55 && vWorld3.z < uCut.y + uCut.z && abs(vWorld3.x - uCut.x) < uCutWide) discard;";
+    const indoor = overhead
+      ? "if (length(vWorld3.xz - uCut.xy) < 3.4) discard;"
+      : "if (vWorld3.y > 0.45 && vWorld3.z > uCut.y + 0.55 && vWorld3.z < uCut.y + uCut.z && abs(vWorld3.x - uCut.x) < uCutWide) discard;";
+    const test = `if (uCut.z > 0.0) {
+    if (uCut.w > 0.5) { ${indoor} }
+    else if (vWorld3.y > 0.3) {
+      vec3 cP = vec3(uCut.x, 0.7, uCut.y);
+      vec3 cD = normalize(uCam - cP);
+      vec3 cW = vWorld3 - cP;
+      float cT = dot(cW, cD);
+      float cR = length(cW - cD * cT);
+      float cMax = ${overhead ? "1.8" : "1.3"};
+      if (cT > 0.4) {
+        if (cR < cMax) discard;
+        if (cR < cMax + 0.35 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard;
+      }
+    }
+  }`;
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;")
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;")
       .replace("void main() {", `void main() {\n  ${test}`);
   };
   mat.customProgramCacheKey = () => (overhead ? "cut-over" : "cut");
@@ -424,102 +462,141 @@ export class View3D {
   }
 
   // ------------------------------------------------------------------ people and monsters
+  /** The character sheet's pixels, so 3D people take their colours and patterns from their 2D sprites. */
+  private sheet: { data: Uint8ClampedArray; w: number } | null = null;
+  /** Camera distance multiplier (1 = normal; the art gallery uses less for close-ups). */
+  zoom = 1;
+  private sheetLoading = false;
+  private readonly figureGeoms = new Map<string, { parts: Partial<Record<PartName, THREE.BufferGeometry>>; model: Figure3 & { scale?: number; quadruped?: boolean } }>();
+  private readonly figureMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+  private readonly pixels: FramePixels = (frame) => {
+    const s = this.sheet;
+    if (!s) return null;
+    const cx = (frame % CHAR_COLS) * 17;
+    const cy = Math.floor(frame / CHAR_COLS) * 17;
+    const out = new Uint8ClampedArray(16 * 16 * 4);
+    for (let y = 0; y < 16; y++) out.set(s.data.subarray(((cy + y) * s.w + cx) * 4, ((cy + y) * s.w + cx + 16) * 4), y * 64);
+    return out;
+  };
+
+  private loadSheet() {
+    if (this.sheetLoading) return;
+    this.sheetLoading = true;
+    void loadImage(`${ASSET_BASE}${CHAR_SHEET}`).then((img) => {
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true })!;
+      ctx.drawImage(img, 0, 0);
+      this.sheet = { data: ctx.getImageData(0, 0, img.width, img.height).data, w: img.width };
+      // Rebuild anyone drawn before the sheet arrived.
+      for (const id of [...this.figures.keys()]) this.removeFigure(id);
+      this.figureGeoms.clear();
+    });
+  }
+
+  /** The model for an entity (cached: everyone wearing the same look shares one set of meshes). */
+  private modelFor(e: SnapEntity): { key: string; parts: Partial<Record<PartName, THREE.BufferGeometry>>; model: Figure3 & { scale?: number; quadruped?: boolean } } {
+    let key: string;
+    let build: () => Figure3 & { scale?: number; quadruped?: boolean };
+    if (e.kind === "mob") {
+      key = `mob|${e.mobKind ?? e.name}`;
+      build = () => buildMonster(e.mobKind ?? "", 1);
+    } else if (e.kind === "npc") {
+      key = `npc|${e.npcId ?? e.name}|${this.sheet ? 1 : 0}`;
+      build = () => buildPerson(lookFromNpcFrame(e.npcId ?? e.name, e.npcFrame, this.pixels), 2);
+    } else {
+      const a = e.appearance;
+      key = `p|${a ? Object.values(a).join(",") : e.name}|${this.sheet ? 1 : 0}`;
+      build = () => buildPerson(a ? lookFromAppearance(a, this.pixels) : NPC_LOOKS.server!, 3);
+    }
+    let g = this.figureGeoms.get(key);
+    if (!g) {
+      const model = build();
+      const parts: Partial<Record<PartName, THREE.BufferGeometry>> = {};
+      for (const name of PART_NAMES) {
+        const v = model[name];
+        if (!v.size) continue;
+        const m = voxMesh(v, VS, model.pivots[name]);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
+        geo.setAttribute("normal", new THREE.Float32BufferAttribute(m.nrm, 3));
+        geo.setAttribute("color", new THREE.Float32BufferAttribute(m.col, 3));
+        geo.setIndex(m.idx);
+        geo.computeBoundingSphere();
+        parts[name] = geo;
+      }
+      g = { parts, model };
+      this.figureGeoms.set(key, g);
+    }
+    return { key, ...g };
+  }
+
   private figure(e: SnapEntity): Figure {
-    const key = `${e.kind}|${e.skin}|${e.outfit}|${e.legs}|${e.hair}|${e.name}|${e.size ?? 16}`;
+    if (!this.sheet) this.loadSheet();
+    const { key, parts, model } = this.modelFor(e);
+    const fullKey = `${key}|${e.name}|${e.me}`;
     const old = this.figures.get(e.id);
-    if (old && old.key === key) return old;
+    if (old && old.key === fullKey) return old;
     if (old) this.removeFigure(e.id);
-    const box = (w: number, h: number, d: number, colour: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: colour }));
-      m.castShadow = true;
-      return m;
-    };
     const root = new THREE.Group();
     const pose = new THREE.Group();
     const body = new THREE.Group();
     root.add(pose);
     pose.add(body);
-    let legL: THREE.Mesh;
-    let legR: THREE.Mesh;
-    let armL: THREE.Mesh;
-    let armR: THREE.Mesh;
-    let top = 1.95;
-    if (e.kind === "mob") {
-      // A chunky beast: body, head and four short legs, sized like its 2D drawing.
-      const torso = box(0.7, 0.45, 0.9, e.skin);
-      torso.position.y = 0.5;
-      const head = box(0.45, 0.4, 0.4, e.skin);
-      head.position.set(0, 0.7, 0.55);
-      const eyeL = box(0.08, 0.08, 0.02, 0xffe080);
-      eyeL.position.set(-0.12, 0.75, 0.76);
-      const eyeR = eyeL.clone();
-      eyeR.position.x = 0.12;
-      legL = box(0.16, 0.3, 0.16, e.legs);
-      legL.position.set(-0.22, 0.15, 0.3);
-      legR = box(0.16, 0.3, 0.16, e.legs);
-      legR.position.set(0.22, 0.15, 0.3);
-      armL = box(0.16, 0.3, 0.16, e.legs);
-      armL.position.set(-0.22, 0.15, -0.3);
-      armR = box(0.16, 0.3, 0.16, e.legs);
-      armR.position.set(0.22, 0.15, -0.3);
-      body.add(torso, head, eyeL, eyeR, legL, legR, armL, armR);
-      const scale = Math.max(0.8, Math.min(3.2, (e.size ?? 16) / 16));
-      body.scale.setScalar(scale);
-      top = 0.95 * scale + 0.3;
-    } else {
-      // A person: legs, tunic, arms, head and hair — blocky, like the voxel style.
-      legL = box(0.2, 0.5, 0.22, e.legs);
-      legL.geometry.translate(0, -0.25, 0);
-      legL.position.set(-0.12, 0.5, 0);
-      legR = box(0.2, 0.5, 0.22, e.legs);
-      legR.geometry.translate(0, -0.25, 0);
-      legR.position.set(0.12, 0.5, 0);
-      const torso = box(0.52, 0.5, 0.3, e.outfit);
-      torso.position.y = 0.75;
-      armL = box(0.14, 0.46, 0.18, e.outfit);
-      armL.geometry.translate(0, -0.2, 0);
-      armL.position.set(-0.34, 0.96, 0);
-      armR = box(0.14, 0.46, 0.18, e.outfit);
-      armR.geometry.translate(0, -0.2, 0);
-      armR.position.set(0.34, 0.96, 0);
-      const head = box(0.4, 0.4, 0.38, e.skin);
-      head.position.y = 1.2;
-      const hair = box(0.44, 0.14, 0.42, e.hair);
-      hair.position.y = 1.44;
-      const fringe = box(0.44, 0.18, 0.08, e.hair);
-      fringe.position.set(0, 1.32, -0.17);
-      const eyeL = box(0.06, 0.06, 0.02, 0x241a12);
-      eyeL.position.set(-0.09, 1.22, 0.2);
-      const eyeR = eyeL.clone();
-      eyeR.position.x = 0.09;
-      body.add(legL, legR, torso, armL, armR, head, hair, fringe, eyeL, eyeR);
-    }
-    const label = this.textSprite(e.name, e.me ? "#9fe3ff" : e.kind === "npc" ? "#ffe3a3" : e.kind === "mob" ? "#ff9a8a" : "#f3e6c8", 28);
-    label.position.y = top;
+    const scale = model.scale ?? 1;
+    body.scale.setScalar(scale);
+    const mesh = (name: PartName): THREE.Mesh => {
+      const geo = parts[name] ?? EMPTY_GEOMETRY;
+      const m = new THREE.Mesh(geo, this.figureMat);
+      const p = model.pivots[name];
+      m.position.set(p[0] * VS, p[1] * VS, p[2] * VS);
+      m.castShadow = this.shadows;
+      body.add(m);
+      return m;
+    };
+    const head = mesh("head");
+    mesh("torso");
+    const armL = mesh("armL");
+    const armR = mesh("armR");
+    const legL = mesh("legL");
+    const legR = mesh("legR");
+    const top = model.top * VS * scale;
+    const label = this.textSprite(e.name, e.me ? "#9fe3ff" : e.kind === "npc" ? "#ffe3a3" : e.kind === "mob" ? "#ff9a8a" : "#f3e6c8", 28, e.me ? 80 : 96);
+    label.position.y = top + 0.22;
     root.add(label);
     let bar: Figure["bar"] = null;
     if (e.kind === "mob") {
       const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthTest: false }));
-      bg.scale.set(0.9, 0.1, 1);
-      bg.position.y = top + 0.32;
+      bg.scale.set(0.9, 0.08, 1);
+      bg.position.y = top + 0.5;
       bg.renderOrder = 11;
       const fill = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x7fc85a, transparent: true, depthTest: false }));
       fill.center.set(0, 0.5);
-      fill.scale.set(0.86, 0.06, 1);
-      fill.position.set(-0.43, top + 0.32, 0);
+      fill.scale.set(0.86, 0.05, 1);
+      fill.position.set(-0.43, top + 0.5, 0);
       fill.renderOrder = 12;
       root.add(bg, fill);
       bar = { bg, fill };
     }
     this.scene.add(root);
-    const f: Figure = { root, pose, legL, legR, armL, armR, body, label, bar, last: new THREE.Vector2(e.x, e.y), walk: 0, speed: 0, heading: 0, key, action: e.action ?? "", actAt: -10 };
+    // Standing still, nobody stares straight at the camera: animals stand side-on so you see their
+    // shape, people turn a little (each their own way).
+    let h = 0;
+    for (const ch of e.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const side = h & 1 ? 1 : -1;
+    const sideOn = model.quadruped || /serpent|wyrm|crab|lurker/.test(e.mobKind ?? "");
+    const heading = sideOn ? side * (Math.PI / 2 - 0.35) : e.me ? 0 : side * (0.15 + ((h >> 3) % 5) * 0.08);
+    root.rotation.y = heading;
+    const f: Figure = { root, pose, head, legL, legR, armL, armR, body, label, bar, last: new THREE.Vector2(e.x, e.y), walk: 0, speed: 0, heading, key: fullKey, action: e.action ?? "", actAt: -10, quadruped: !!model.quadruped };
     this.figures.set(e.id, f);
     // Arrive with a little pop.
     root.scale.setScalar(0.01);
     return f;
   }
 
-  private textSprite(text: string, colour: string, px: number): THREE.Sprite {
+  private textSprite(text: string, colour: string, px: number, perUnit = 64): THREE.Sprite {
     const c = document.createElement("canvas");
     const ctx = c.getContext("2d")!;
     const font = `bold ${px}px system-ui, sans-serif`;
@@ -538,7 +615,7 @@ export class View3D {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    s.scale.set(w / 64, h / 64, 1);
+    s.scale.set(w / perUnit, h / perUnit, 1);
     s.renderOrder = 10;
     return s;
   }
@@ -552,11 +629,9 @@ export class View3D {
     const f = this.figures.get(id);
     if (!f) return;
     this.scene.remove(f.root);
+    // Meshes share cached geometry; only the name label and health bar are this figure's own.
     f.root.traverse((c) => {
-      if (c instanceof THREE.Sprite) return this.disposeSprite(c);
-      const m = c as THREE.Mesh;
-      m.geometry?.dispose();
-      (m.material as THREE.Material | undefined)?.dispose();
+      if (c instanceof THREE.Sprite) this.disposeSprite(c);
     });
     this.figures.delete(id);
   }
@@ -918,12 +993,13 @@ export class View3D {
       mePos = new THREE.Vector3(x, 0, z);
       this.streamChunks(x, z);
       // Indoors the whole front wall opens like a dolls' house; outdoors just what's right in front of you.
-      cutUniform.value.set(x, z, this.indoors ? 80 : 3.6, 0);
+      cutUniform.value.set(x, z, this.indoors ? 80 : 1, this.indoors ? 1 : 0);
       cutWide.value = this.indoors ? 200 : 2.6;
       this.camTarget.lerp(mePos, this.camTarget.lengthSq() === 0 ? 1 : Math.min(1, dt * 6));
-      const far = this.indoors ? 1 : 1.22;
+      const far = (this.indoors ? 1 : 1.22) * this.zoom;
       this.camera.position.set(this.camTarget.x, this.camTarget.y + 15 * far, this.camTarget.z + 11.5 * far);
       this.camera.lookAt(this.camTarget.x, this.camTarget.y + 0.6, this.camTarget.z);
+      cutCam.value.copy(this.camera.position);
       this.lantern.position.set(x, 2.2, z + 0.5);
       this.sun.position.set(this.camTarget.x - 8, 18, this.camTarget.z + 6);
       this.sun.target.position.copy(this.camTarget);

@@ -1,0 +1,136 @@
+/**
+ * Development-only 3D gallery (client/gallery/index.html): shows one fixed scene from
+ * tools/art/scenes.json with no server, so the art director can photograph exactly the same
+ * views before and after every visual upgrade (`npm run shots`).
+ *
+ *   /gallery/?scene=inn            one of the scenes in tools/art/scenes.json
+ *   window.__galleryReady          true once the world around the camera has been built
+ */
+import { DEFAULT_APPEARANCE, type Appearance } from "@talesreach/shared";
+import { View3D, type SnapEntity, type Snapshot } from "./three/view3d";
+import scenes from "../../tools/art/scenes.json";
+
+interface Scene {
+  id: string;
+  label: string;
+  map: string;
+  x: number;
+  y: number;
+  cast: string;
+  weather?: string;
+  dark?: number;
+  zoom?: number;
+}
+
+const T = 16;
+const app = (a: Partial<Appearance>): Appearance => ({ ...DEFAULT_APPEARANCE, ...a });
+
+/** A handful of very different player characters (all built from the real character options). */
+const PLAYERS: { name: string; a: Appearance }[] = [
+  { name: "Yara", a: app({ body: 1, legs: 5, outfit: 4, hairStyle: 2, hairColour: 1, beard: 0, hat: 0 }) },
+  { name: "Bjorn", a: app({ body: 2, legs: 0, outfit: 59, hairStyle: 1, hairColour: 2, beard: 8, hat: 10 }) },
+  { name: "Mira", a: app({ body: 3, legs: 8, outfit: 96, hairStyle: 6, hairColour: 0, beard: 0, hat: 15 }) },
+  { name: "Oskar", a: app({ body: 4, legs: 12, outfit: 13, hairStyle: 8, hairColour: 3, beard: 2, hat: 0 }) },
+  { name: "Tamsin", a: app({ body: 5, legs: 3, outfit: 27, hairStyle: 4, hairColour: 4, beard: 0, hat: 0 }) },
+  { name: "Grub", a: app({ body: 6, legs: 16, outfit: 70, hairStyle: 7, hairColour: 0, beard: 0, hat: 2 }) },
+  { name: "Ilse", a: app({ body: 0, legs: 18, outfit: 111, hairStyle: 5, hairColour: 2, beard: 0, hat: 13 }) },
+  { name: "Hugo", a: app({ body: 2, legs: 6, outfit: 45, hairStyle: 3, hairColour: 1, beard: 7, hat: 5 }) },
+];
+const NPCS: { id: string; name: string; frame: number }[] = [
+  { id: "innkeeper", name: "Marta", frame: 433 },
+  { id: "server", name: "Tobin", frame: 325 },
+  { id: "bard", name: "Lark", frame: 379 },
+  { id: "trader", name: "Bram", frame: 271 },
+  { id: "guard_1", name: "Hale", frame: 595 },
+  { id: "guard_2", name: "Brienne", frame: 594 },
+  { id: "fence", name: "Sly Wren", frame: 487 },
+  { id: "smith", name: "Gareth", frame: 324 },
+  { id: "grocer", name: "Pell", frame: 432 },
+  { id: "priestess", name: "Sister Ama", frame: 270 },
+  { id: "captain", name: "Orla", frame: 541 },
+  { id: "miller", name: "Hedda", frame: 378 },
+];
+const MOBS = [
+  "scarecrow", "dummy", "field_rat", "wild_boar", "grey_wolf", "goblin_scout", "goblin_shaman", "bog_lurker", "forest_troll", "ghoul", "bandit",
+  "hollow_stag", "harpy", "rock_golem", "frost_giant", "shore_crab", "smuggler", "sea_serpent", "skeleton", "cultist", "elder_wyrm",
+];
+const NICE: Record<string, string> = {
+  scarecrow: "Sparring Scarecrow", dummy: "Straw Dummy", field_rat: "Field Rat", wild_boar: "Wild Boar", grey_wolf: "Grey Wolf",
+  goblin_scout: "Goblin Scout", goblin_shaman: "Goblin Shaman", bog_lurker: "Bog Lurker", forest_troll: "Forest Troll", ghoul: "Ghoul",
+  bandit: "Bandit", hollow_stag: "Hollow Stag", harpy: "Harpy", rock_golem: "Rock Golem", frost_giant: "Frost Giant", shore_crab: "Shore Crab",
+  smuggler: "Smuggler", sea_serpent: "Sea Serpent", skeleton: "Skeleton", cultist: "Cultist", elder_wyrm: "Ashmaw",
+};
+
+function player(i: number, x: number, y: number, me = false, action = ""): SnapEntity {
+  const p = PLAYERS[i % PLAYERS.length]!;
+  return { id: `p${i}`, kind: "player", name: p.name, me, x: x * T, y: y * T, appearance: p.a, action, skin: 0xe0b090, outfit: 0x6a5acd, legs: 0x4a3a2a, hair: 0x5a3a1a };
+}
+function npc(i: number, x: number, y: number): SnapEntity {
+  const n = NPCS[i % NPCS.length]!;
+  return { id: `npc:${n.id}`, kind: "npc", name: n.name, me: false, x: x * T, y: y * T, npcId: n.id, npcFrame: n.frame, skin: 0xe0b090, outfit: 0x8a6a4a, legs: 0x4a3a2a, hair: 0x4a2a1a };
+}
+function mob(kind: string, x: number, y: number, id = kind): SnapEntity {
+  return { id: `mob:${id}`, kind: "mob", name: NICE[kind] ?? kind, me: false, x: x * T, y: y * T, mobKind: kind, hp: 0.7, bar: 1, skin: 0x8a7a6a, outfit: 0x8a7a6a, legs: 0x3a2a1a, hair: 0 };
+}
+
+function cast(s: Scene): SnapEntity[] {
+  const { x, y } = s;
+  const me = player(0, x, y, true);
+  switch (s.cast) {
+    case "tavern":
+      return [me, npc(0, x - 3, y - 4), npc(1, x + 2, y - 1), npc(2, x - 6, y + 1), player(1, x + 4, y + 2), player(2, x - 2, y + 2, false, "sitting"), player(3, x + 6, y - 3)];
+    case "street":
+      return [me, npc(4, x + 2, y + 1), npc(3, x - 3, y + 2), player(4, x + 4, y - 1), player(5, x - 5, y - 2), npc(9, x + 1, y + 4)];
+    case "training":
+      return [me, player(1, x - 2, y + 1, false, "attack1"), mob("scarecrow", x + 1.5, y - 2), mob("dummy", x - 2.5, y - 2, "d1"), mob("dummy", x - 0.5, y - 2, "d2")];
+    case "wolves":
+      return [me, player(7, x - 1.5, y + 0.5, false, "guard"), mob("grey_wolf", x + 2, y - 2, "w1"), mob("grey_wolf", x + 4, y - 1, "w2"), mob("wild_boar", x - 4, y - 3)];
+    case "crabs":
+      return [me, mob("shore_crab", x + 3, y + 1, "c1"), mob("shore_crab", x - 3, y + 2, "c2"), mob("smuggler", x + 1, y - 3)];
+    case "undead":
+      return [me, mob("skeleton", x + 2, y - 1, "s1"), mob("skeleton", x - 2, y - 2, "s2"), mob("cultist", x + 4, y - 3), mob("ghoul", x - 4, y)];
+    case "people": {
+      // Players on the back row (you in the middle), villagers in two rows in front.
+      const out: SnapEntity[] = [me];
+      PLAYERS.forEach((_, i) => i && out.push(player(i, x + (i - 4) * 1.6 + (i >= 4 ? 1.6 : 0), y - 2)));
+      NPCS.forEach((_, i) => out.push(npc(i, x + ((i % 6) - 2.5) * 1.9, y + (i < 6 ? 0.6 : 2.6))));
+      return out;
+    }
+    case "monsters-small":
+    case "monsters-big": {
+      // You stand at the back; the monsters in two rows in front of you.
+      const kinds = s.cast === "monsters-small" ? MOBS.slice(0, 11) : MOBS.slice(11);
+      const gap = s.cast === "monsters-small" ? 2.6 : 3.6;
+      const perRow = Math.ceil(kinds.length / 2);
+      return [{ ...me, y: me.y - 2 * T }, ...kinds.map((k, i) => mob(k, x + ((i % perRow) - (perRow - 1) / 2) * gap, y + (i < perRow ? 0.5 : 3.5)))];
+    }
+    default:
+      return [me];
+  }
+}
+
+const id = new URLSearchParams(location.search).get("scene") ?? "inn";
+const scene = (scenes as Scene[]).find((s) => s.id === id) ?? (scenes as Scene[])[0]!;
+const entities = cast(scene);
+const snap: Snapshot = {
+  map: scene.map,
+  entities,
+  light: { darkness: scene.dark ?? 0.08, gloom: scene.weather ? 0.3 : 0, weather: scene.weather ?? "clear", wet: scene.weather === "rain" },
+  telegraphs: [],
+  shots: [],
+  fx: [],
+};
+const stage = document.getElementById("stage")!;
+const view = new View3D(stage, () => snap, { quality: "high", shadows: true, effects: "full", fpsCap: 0 });
+view.zoom = scene.zoom ?? 1;
+await view.setMap(scene.map);
+view.show(true);
+document.title = `3D gallery — ${scene.label}`;
+// Ready once the chunks around the camera are built and a few frames have drawn.
+const started = performance.now();
+const check = () => {
+  const s = view.stats();
+  if ((s.chunks > 0 && performance.now() - started > 2500) || performance.now() - started > 15000) (window as unknown as { __galleryReady: boolean }).__galleryReady = true;
+  else setTimeout(check, 200);
+};
+check();

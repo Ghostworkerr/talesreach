@@ -1,0 +1,15 @@
+[
+  { "id": "inn", "label": "Inside the Crossroads Inn", "map": "inn", "x": 19.5, "y": 13.5, "cast": "tavern" },
+  { "id": "inn-front", "label": "The inn and the square outside", "map": "crossroads", "x": 64.5, "y": 70.5, "cast": "street" },
+  { "id": "beside-building", "label": "Walking right beside a house (should never turn see-through unless hidden)", "map": "crossroads", "x": 57.5, "y": 77.5, "cast": "solo" },
+  { "id": "training-yard", "label": "Training yard with dummies and the sparring scarecrow", "map": "crossroads", "x": 70.5, "y": 68.5, "cast": "training" },
+  { "id": "farms", "label": "Crossroads farms", "map": "crossroads", "x": 96.5, "y": 58.5, "cast": "solo" },
+  { "id": "forest", "label": "Forest edge", "map": "crossroads", "x": 66.5, "y": 30.5, "cast": "wolves" },
+  { "id": "millbrook", "label": "Millbrook village square", "map": "millbrook", "x": 48.5, "y": 47.5, "cast": "street" },
+  { "id": "saltcove", "label": "Saltcove beach and sea", "map": "saltcove", "x": 50.5, "y": 40.5, "cast": "crabs" },
+  { "id": "greyspire", "label": "Greyspire Pass in snow", "map": "highpass", "x": 36.5, "y": 63.5, "cast": "solo", "weather": "snow" },
+  { "id": "ruins-night", "label": "Ashen Ruins at night", "map": "ruins", "x": 30.5, "y": 48.5, "cast": "undead", "dark": 0.85 },
+  { "id": "people", "label": "Line-up: players (back) and villagers (front), close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "people", "zoom": 0.55 },
+  { "id": "monsters-small", "label": "Line-up: small and medium monsters, close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "monsters-small", "zoom": 0.8 },
+  { "id": "monsters-big", "label": "Line-up: big monsters, close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "monsters-big", "zoom": 0.85 }
+]
