@@ -1091,7 +1091,7 @@ form.retire .heir { display: inline-flex; gap: 4px; align-items: center; margin-
 .gift-box p { margin: 4px 0 0; font: 700 18px/1.2 Georgia, serif; color: #fff2c0; text-shadow: 0 2px 4px #000; }
 
 /* ---- Emotes and portal cosmetics (task 5.3) ---- */
-.emote-btn { position: absolute; right: calc(10px + var(--safe-right)); bottom: calc(66px + var(--safe-bottom)); }
+.emote-btn { position: absolute; top: auto; right: calc(10px + var(--safe-right)); bottom: calc(66px + var(--safe-bottom)); }
 .emote-panel { position: absolute; right: calc(66px + var(--safe-right)); bottom: calc(66px + var(--safe-bottom)); width: min(300px, calc(100vw - 90px)); padding: 8px; }
 .emote-panel .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .emote-panel .emote { position: relative; min-height: 56px; border: 1px solid #8a6a40; border-radius: 8px; background: #fff8e6; font-size: 24px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; }

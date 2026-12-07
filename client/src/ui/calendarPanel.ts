@@ -37,7 +37,7 @@ export function timeLeft(ms: number): string {
 }
 
 /**
- * The 📅 calendar (task 5.2, key K): the festival running now and its gift, any rare event, and
+ * The 📅 calendar (task 5.2, key C): the festival running now and its gift, any rare event, and
  * the festivals to come. The server keeps the calendar and hands out gifts; this only shows and asks.
  */
 export class CalendarPanel {
@@ -84,7 +84,7 @@ export class CalendarPanel {
     document.addEventListener("keydown", (e) => {
       const a = document.activeElement;
       if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
-      if (e.key === "k" || e.key === "K") this.toggle();
+      if (e.key === "c" || e.key === "C") this.toggle();
       if (e.key === "Escape" && this.open) this.toggle();
     });
     this.panel.addEventListener("click", (e) => {

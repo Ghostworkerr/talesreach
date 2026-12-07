@@ -18,7 +18,6 @@ import {
   EMOTE_ICONS,
   type EmoteId,
   type WeatherKind,
-  stepMovement,
   zoneAt,
   type Appearance,
   INTERACT_RANGE,
@@ -84,6 +83,7 @@ import { RealmPanel } from "../ui/realmPanel";
 import { CalendarPanel } from "../ui/calendarPanel";
 import { t } from "../i18n";
 import { EmotePanel } from "../ui/emotePanel";
+import { InputStepper } from "../core/inputStepper";
 import { VoiceChat } from "../ui/voiceChat";
 import { gameplayStart } from "../portal";
 import { HousePanel } from "../ui/housePanel";
@@ -199,10 +199,7 @@ const WORKSHOP_LABELS: Record<string, string> = {
 };
 /** What a built guild hall station looks like (task 3.6d). */
 const STATION_ICONS: Record<string, string> = { anvil: "⚒️", workbench: "🪚", loom: "🧵", alchemy: "⚗️", brewery: "🍺" };
-const STEP_MS = MOVE_STEP_SECONDS * 1000;
 const STEP_PX = PLAYER_SPEED * MOVE_STEP_SECONDS;
-/** After a hiccup, catch up at most this many steps in one frame (keeps us under the server's rate limit). */
-const MAX_STEPS_PER_FRAME = 2;
 /** Draw order: map layers below characters, tree tops above, names on top of everything. */
 const DEPTH = { ground: 0, walls: 1, decor: 2, furniture: 3, above: 100_000, weather: 120_000, lighting: 150_000, flash: 160_000, labels: 200_000, marker: 2.5 } as const;
 
@@ -268,9 +265,8 @@ export class WorldScene extends Phaser.Scene {
   private predictor: Predictor | null = null;
   /** Visual offset that fades out so server corrections never look like a jump. */
   private correction: Vec2 = { x: 0, y: 0 };
-  private accumulator = 0;
-  /** Direction used for the step in progress (for smooth drawing between steps). */
-  private stepDir: Vec2 = { x: 0, y: 0 };
+  /** Fixed-rate movement input, shared with the 3D view (3D upgrade step 1). */
+  private readonly stepper = new InputStepper();
   /** Tap-to-move route (world-pixel waypoints) and how long we've made no progress. */
   private path: Vec2[] = [];
   private stuckMs = 0;
@@ -1228,20 +1224,7 @@ export class WorldScene extends Phaser.Scene {
     // Mid-swing you can walk, at half speed (owner request).
     const dir = this.combat?.locked() ? { x: 0, y: 0 } : this.wantedDirection(deltaMs);
     predictor.slow = this.combat?.moveFactor() ?? 1;
-    if (dir.x === 0 && dir.y === 0) {
-      // Let go: finish a step that was mostly done, so you don't slide back.
-      const wasMoving = this.stepDir.x !== 0 || this.stepDir.y !== 0;
-      if (wasMoving && this.accumulator >= STEP_MS / 2) room.send("input", predictor.push(this.stepDir));
-      this.accumulator = 0;
-      this.stepDir = { x: 0, y: 0 };
-      return;
-    }
-    this.stepDir = dir;
-    this.accumulator = Math.min(this.accumulator + deltaMs, STEP_MS * MAX_STEPS_PER_FRAME);
-    while (this.accumulator >= STEP_MS) {
-      this.accumulator -= STEP_MS;
-      room.send("input", predictor.push(dir));
-    }
+    for (const input of this.stepper.step(predictor, dir, deltaMs)) room.send("input", input);
   }
 
   private draw(room: Room, deltaMs: number) {
@@ -1253,8 +1236,7 @@ export class WorldScene extends Phaser.Scene {
       let pos: Vec2 | null;
       if (id === room.sessionId && this.predictor) {
         // Glide through the step in progress (drawn every frame, not just 20 times a second).
-        const base = this.predictor.position;
-        const ahead = stepMovement(base, this.stepDir, this.accumulator / 1000, this.map.grid);
+        const ahead = this.stepper.ahead(this.predictor, this.map.grid);
         pos = { x: ahead.x + this.correction.x, y: ahead.y + this.correction.y };
       } else {
         pos = a.interp.sample(now);

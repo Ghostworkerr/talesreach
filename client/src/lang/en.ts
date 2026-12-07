@@ -49,7 +49,7 @@ export const EN = {
   "set.credits": "Credits",
   "set.home": "Homepage",
 
-  "cal.button": "Calendar (K)",
+  "cal.button": "Calendar (C)",
   "cal.title": "📅 The Vale's Calendar",
   "cal.reading": "Reading the almanac…",
   "cal.onNow": "on now · {left} left",
@@ -68,7 +68,7 @@ export const EN = {
   "cal.giftTaken": "You've already collected this festival's gift.",
   "cal.giftOpen": "{name} gift!",
 
-  "emote.button": "Emotes (J)",
+  "emote.button": "Emotes (T)",
   "emote.title": "Emotes",
   "emote.locked": "Locked — earn it with a rewarded video on game portals.",
   "emote.wave": "Wave",

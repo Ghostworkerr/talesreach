@@ -6,6 +6,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { terrainOf } from "./build-terrain.mjs";
 
 export const CHUNK_TILES = 32; // same as shared/src/constants.ts
 export const VISIBLE_LAYERS = ["Ground", "Walls", "Decor", "Furniture", "Above"];
@@ -84,6 +85,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     writeFileSync(resolve(dir, "meta.json"), JSON.stringify(meta));
     for (const [key, chunk] of chunks) writeFileSync(resolve(dir, `${key}.json`), JSON.stringify(chunk));
     writeFileSync(resolve(dir, "minimap.json"), JSON.stringify(minimapOf(JSON.parse(readFileSync(resolve(MAPS, file), "utf8")), colours)));
+    // 3D upgrade step 1: floor heights and colours for the 3D view.
+    writeFileSync(resolve(dir, "terrain.json"), JSON.stringify(terrainOf(JSON.parse(readFileSync(resolve(MAPS, file), "utf8")), colours)));
     console.log(`${name}: meta + ${chunks.size} chunks`);
   }
 }

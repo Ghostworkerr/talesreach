@@ -17,7 +17,7 @@ const REFUSALS: Record<string, LangKey> = {
 };
 
 /**
- * The 😀 emote strip (task 5.3, key J): wave, laugh, cheer, bow for everyone, plus cosmetic emotes
+ * The 😀 emote strip (task 5.3, key T): wave, laugh, cheer, bow for everyone, plus cosmetic emotes
  * (fireworks, balloons…) unlocked on game portals by opt-in rewarded videos. Cosmetic only.
  */
 export class EmotePanel {
@@ -76,7 +76,7 @@ export class EmotePanel {
     document.addEventListener("keydown", (e) => {
       const a = document.activeElement;
       if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
-      if (e.key === "j" || e.key === "J") this.toggle();
+      if (e.key === "t" || e.key === "T") this.toggle();
       if (e.key === "Escape" && this.open) this.toggle();
     });
   }
