@@ -118,6 +118,23 @@ const cutCam = { value: new THREE.Vector3() };
 const nightUniform = { value: 0 };
 
 /**
+ * Vertex colours, plus snow: floor tiles flagged as snow (blue above 3, see mottle in voxels.ts)
+ * turn their grey snow pixels into clean, softly varied white, so no tile grid shows and the grey
+ * edges beside paths become snow too. Coloured pixels (earth, paths) keep their colour.
+ */
+const SNOW_COLOUR = `#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+  vec4 vcol = vColor;
+  if (vcol.b > 3.0) {
+    vcol.b -= 4.0;
+    vec3 tx = diffuseColor.rgb;
+    float sat = max(tx.r, max(tx.g, tx.b)) - min(tx.r, min(tx.g, tx.b));
+    float snowy = 1.0 - smoothstep(0.08, 0.2, sat);
+    diffuseColor.rgb = mix(tx * 1.15, vec3(0.74, 0.78, 0.86), snowy);
+  }
+  diffuseColor *= vcol;
+#endif`;
+
+/**
  * Never let a wall, roof or tree hide you, but never open anything that isn't hiding you either.
  * Indoors the whole front wall opens like a dolls' house. Outdoors only what lies on the line from
  * you to the camera turns see-through: a round window with a soft dotted rim.
@@ -157,11 +174,12 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night 
     // Night grade: as it gets dark, the world's colours drain toward cool moonlight (people and
     // monsters are not graded, so they stay easy to see). Lit windows skip it.
     const grade = night
-      ? "\n  float nLum = dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11));\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, nLum * vec3(0.72, 0.9, 1.45), uNight * 0.7 * (1.0 - clamp((gl_FragColor.r - gl_FragColor.b) * 4.0, 0.0, 0.85)));"
+      ? "\n  float nLum = dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11));\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, nLum * vec3(0.72, 0.9, 1.45), uNight * 0.7 * (1.0 - clamp((gl_FragColor.r - gl_FragColor.b) * 9.0, 0.0, 0.85)));"
       : "";
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;\nuniform float uNight;")
       .replace("void main() {", `void main() {\n  ${test}`)
+      .replace("#include <color_fragment>", SNOW_COLOUR)
       .replace("#include <opaque_fragment>", `#include <opaque_fragment>${grade}`);
   };
   mat.customProgramCacheKey = () => (overhead ? "cut-over" : "cut") + (night ? "-n" : "");
@@ -184,13 +202,15 @@ function waterLook<M extends THREE.Material>(mat: M): M {
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorldW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWorldW;\nuniform float uTime;\nuniform float uNight;")
+      // Calm the 2D tile's white dashes (they read as rain from above): mostly a deep sea colour.
+      .replace("#include <map_fragment>", "#include <map_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.2, 0.26), 0.74);")
       .replace(
         "#include <opaque_fragment>",
         `#include <opaque_fragment>
   vec2 wp = vWorldW.xz;
-  float r1 = sin(wp.x * 2.6 + uTime * 1.1 + sin(wp.y * 1.7 + uTime * 0.6) * 1.8);
-  float r2 = sin(wp.y * 3.1 - uTime * 0.9 + sin(wp.x * 1.3 - uTime * 0.4) * 1.8);
-  float glint = smoothstep(0.72, 1.0, r1 * r2);
+  float r1 = sin(wp.x * 1.2 + uTime * 0.6 + sin(wp.y * 0.9 + uTime * 0.3) * 1.8);
+  float r2 = sin(wp.y * 1.5 - uTime * 0.5 + sin(wp.x * 0.7 - uTime * 0.2) * 1.8);
+  float glint = smoothstep(0.8, 1.0, r1 * r2);
   float foam = clamp((vColor.g - 1.0) * 2.0, 0.0, 1.0);
   float lap = foam * (0.55 + 0.45 * sin(uTime * 1.6 + (wp.x + wp.y) * 2.2));
   float day = 1.0 - uNight * 0.65;
@@ -342,11 +362,11 @@ export class View3D {
     s.far = 60;
     this.scene.add(this.sun, this.sun.target);
     // A warm glow that follows you, like lamplight.
-    this.lantern = new THREE.PointLight(0xff9a48, 0, 9, 1.4);
+    this.lantern = new THREE.PointLight(0xff7a28, 0, 10, 1.3);
     this.scene.add(this.lantern);
     // Torches, candles and hearths nearby (a fixed few, moved to the closest each frame).
     for (let i = 0; i < (quality === "low" ? 2 : 5); i++) {
-      const l = new THREE.PointLight(0xffa860, 0, 6, 1.6);
+      const l = new THREE.PointLight(0xff8a38, 0, 6, 1.6);
       this.lamps.push(l);
       this.scene.add(l);
     }
@@ -436,7 +456,8 @@ export class View3D {
       gradeGrass(ctx, c.width, rpg!.height);
       const tex = new THREE.CanvasTexture(c);
       tex.flipY = false;
-      tex.magFilter = THREE.NearestFilter;
+      // Smooth magnification: the 2D tiles' pixel steps (path and shore edges) blend instead of showing stairs.
+      tex.magFilter = THREE.LinearFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.generateMipmaps = false;
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -462,7 +483,7 @@ export class View3D {
     const a = this.atlas;
     const r = a ? tileRect(gid, a.rpgH) : null;
     if (!a || !r) return null;
-    const e = 0.3;
+    const e = 0.55;
     return [(r.x + e) / a.w, (r.y + e) / a.h, (r.x + 16 - e) / a.w, (r.y + 16 - e) / a.h] as const;
   };
 
@@ -754,6 +775,9 @@ export class View3D {
       return { f, d: pri + f.root.position.distanceToSquared(this.camTarget) };
     });
     list.sort((a, b) => a.d - b.d);
+    const centre = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    const right = new THREE.Vector3();
     const h = this.renderer.domElement.clientHeight || 720;
     const w = this.renderer.domElement.clientWidth || 1280;
     for (const { f } of list) {
@@ -761,14 +785,22 @@ export class View3D {
       let shown = false;
       for (let step = 0; step < 3 && !shown; step++) {
         const y = f.labelY + step * s.y * 0.9;
-        v.set(f.root.position.x, y, f.root.position.z).project(this.camera);
-        const cx = (v.x * 0.5 + 0.5) * w;
+        // Measure the label where it really is: project its left and right edges (in world space,
+        // so any scaling of the figure is included).
+        f.label.position.y = y;
+        f.label.updateWorldMatrix(true, false);
+        f.label.getWorldPosition(centre);
+        f.label.getWorldScale(size);
+        right.setFromMatrixColumn(this.camera.matrixWorld, 0).multiplyScalar(size.x / 2);
+        v.copy(centre).sub(right).project(this.camera);
+        const lx = (v.x * 0.5 + 0.5) * w;
+        v.copy(centre).add(right).project(this.camera);
+        const rx = (v.x * 0.5 + 0.5) * w;
+        v.copy(centre).project(this.camera);
+        const cx = (lx + rx) / 2;
         const cy = (-v.y * 0.5 + 0.5) * h;
-        // Size on screen from the sprite's world size at this distance.
-        const dist = this.camera.position.distanceTo(f.root.position);
-        const px = h / (2 * Math.tan(((this.camera as THREE.PerspectiveCamera).fov * Math.PI) / 360) * dist);
-        const hw = (s.x * px) / 2 + 2;
-        const hh = (s.y * px) / 2 - 2;
+        const hw = (rx - lx) / 2 + 6;
+        const hh = ((rx - lx) * (size.y / size.x)) / 2 - 2;
         const r: [number, number, number, number] = [cx - hw, cy - hh, cx + hw, cy + hh];
         if (placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1])) continue;
         placed.push(r);
@@ -1085,7 +1117,7 @@ export class View3D {
       const fogNear = light.weather === "fog" ? 6 : 26;
       fog.near = fogNear;
       fog.far = light.weather === "fog" ? 22 : 64;
-      this.lantern.intensity = 7 * Math.max(0, d - 0.25);
+      this.lantern.intensity = 4.5 * Math.max(0, d - 0.25);
       lampBoost = Math.max(0, d - 0.15) * 1.3;
     }
     nightUniform.value = this.indoors ? 0 : Math.min(1, Math.max(0, (light.darkness - 0.3) * 1.8));

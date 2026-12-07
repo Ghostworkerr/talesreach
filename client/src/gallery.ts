@@ -103,10 +103,10 @@ function cast(s: Scene): SnapEntity[] {
       const gap = s.cast === "monsters-small" ? 2.6 : 3.2;
       const shift = s.cast === "monsters-small" ? 0 : -2.2;
       const perRow = Math.ceil(kinds.length / 2);
-      const row = kinds.map((k, i) => mob(k, x + shift + ((i % perRow) - (perRow - 1) / 2) * gap, y + (i < perRow ? 0.5 : 3.5)));
+      const row = kinds.map((k, i) => mob(k, x + shift + ((i % perRow) - (perRow - 1) / 2) * gap, y + (i < perRow ? 1.9 : 4.6)));
       // The dragon is huge: give it its own space at the side.
-      if (s.cast === "monsters-big") row.push(mob("elder_wyrm", x + 8.2, y + 2.2));
-      return [{ ...me, y: me.y - 2 * T }, ...row];
+      if (s.cast === "monsters-big") row.push(mob("elder_wyrm", x + 7.6, y + 5.2));
+      return [{ ...me, y: me.y - 1.1 * T }, ...row];
     }
     default:
       if (s.cast.startsWith("portrait:")) {

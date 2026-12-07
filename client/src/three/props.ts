@@ -13,7 +13,9 @@ export type PropKind =
   | "rock" | "mossRock" | "sandRock"
   | "bush" | "smallBush" | "berryBush"
   | "sign" | "barrel" | "stall" | "grave" | "tomb" | "pillar" | "cross" | "tentL" | "tentR" | "awningL" | "awningR" | "campfire"
-  | "tuft" | "flowers" | "yellowFlowers" | "daisies";
+  | "tuft" | "flowers" | "yellowFlowers" | "daisies"
+  // Beach dressing (scattered on sand near the sea; looks only, never blocks).
+  | "driftwood" | "shells" | "seaweed" | "rowboat";
 
 /** The upright tiles of the 2D sheet each model replaces (gid → kind). */
 export const PROP_TILES: Record<number, PropKind> = {
@@ -255,6 +257,11 @@ function prop(p: Poly, { kind, x, z }: PlacedProp, opt: PropOptions) {
       p.box(x + 0.08, 0, z + 0.1, x + 0.92, 0.5, z + 0.9, 0xa0a098);
       p.box(x + 0.04, 0.5, z + 0.06, x + 0.96, 0.6, z + 0.94, 0xb8b8b0);
       p.box(x + 0.3, 0.6, z + 0.3, x + 0.7, 0.7, z + 0.7, 0x9a9a92);
+      // Candles left by mourners (lit at night: voxels.ts adds a light here).
+      for (const [ox, oz, hgt] of [[0.16, 0.2, 0.16], [0.82, 0.24, 0.11], [0.2, 0.8, 0.13]] as const) {
+        p.box(x + ox - 0.035, 0.6, z + oz - 0.035, x + ox + 0.035, 0.6 + hgt, z + oz + 0.035, 0xf0e8d0, "b");
+        p.box(x + ox - 0.02, 0.6 + hgt, z + oz - 0.02, x + ox + 0.02, 0.66 + hgt, z + oz + 0.02, 0xffc040, "b");
+      }
       break;
     }
     case "pillar": {
@@ -320,6 +327,48 @@ function prop(p: Poly, { kind, x, z }: PlacedProp, opt: PropOptions) {
         beam(p, [cx, 0, cz], [cx + Math.cos(a) * len * 0.8, len, cz + Math.sin(a) * len * 0.8], 0.04, tint(green, 0.9 + (i % 2) * 0.15));
       }
       lump(p, cx, 0.06, cz, 0.1, 0.08, 0.1, tint(green, 0.8), s, 5);
+      break;
+    }
+    case "driftwood": {
+      // A sun-bleached branch with a stub, lying at an angle.
+      const a = r(11) * Math.PI;
+      const dx = Math.cos(a) * 0.6;
+      const dz = Math.sin(a) * 0.6;
+      beam(p, [cx - dx, 0.07, cz - dz], [cx + dx, 0.09, cz + dz], 0.08, 0x9a8466);
+      beam(p, [cx + dx * 0.3, 0.06, cz + dz * 0.3], [cx + dx * 0.3 - dz * 0.5, 0.1, cz + dz * 0.3 + dx * 0.5], 0.03, 0xa89878);
+      break;
+    }
+    case "shells": {
+      const cols = [0xf4e8d8, 0xe8b8a0, 0xf8f0e4, 0xd89a7a];
+      for (let i = 0; i < 4; i++) {
+        const bx = cx + (r(12 + i) - 0.5) * 0.7;
+        const bz = cz + (r(16 + i) - 0.5) * 0.7;
+        lump(p, bx, 0.03, bz, 0.1, 0.06, 0.09, cols[i % cols.length]!, s + i, 5);
+      }
+      break;
+    }
+    case "seaweed": {
+      // Dark green-brown wrack washed up in a ragged line.
+      for (let i = 0; i < 5; i++) {
+        const bx = cx + (i - 2) * 0.16 + (r(20 + i) - 0.5) * 0.1;
+        const bz = cz + (r(25 + i) - 0.5) * 0.3;
+        lump(p, bx, 0.03, bz, 0.16, 0.05, 0.12, tint(0x3e5a2a, 0.85 + r(30 + i) * 0.3), s + i, 5);
+      }
+      break;
+    }
+    case "rowboat": {
+      // A small beached rowboat, upturned on its side a little, with a plank seat and an oar.
+      const hull = 0x7a5232;
+      cone(p, cx, 0.02, cz, 0.22, 0.3, 0.42, hull, 8, 0, 0x5a3a22);
+      p.box(cx - 0.9, 0.02, cz - 0.26, cx + 0.9, 0.3, cz - 0.2, tint(hull, 1.1), "b");
+      p.box(cx - 0.9, 0.02, cz + 0.2, cx + 0.9, 0.3, cz + 0.26, tint(hull, 0.95), "b");
+      p.box(cx - 0.9, 0.02, cz - 0.2, cx - 0.7, 0.3, cz + 0.2, tint(hull, 0.9), "b");
+      p.box(cx + 0.7, 0.02, cz - 0.2, cx + 0.95, 0.34, cz + 0.2, tint(hull, 1.05), "b");
+      p.box(cx - 0.7, 0.04, cz - 0.2, cx + 0.7, 0.08, cz + 0.2, 0x4a3020, "b");
+      p.box(cx - 0.1, 0.22, cz - 0.2, cx + 0.12, 0.26, cz + 0.2, 0xa88050, "b");
+      p.box(cx - 0.9, 0.3, cz - 0.27, cx + 0.95, 0.33, cz - 0.19, 0xd8c8a0, "b"); // painted rim
+      p.box(cx - 0.9, 0.3, cz + 0.19, cx + 0.95, 0.33, cz + 0.27, 0xd8c8a0, "b");
+      beam(p, [cx - 0.5, 0.05, cz + 0.45], [cx + 0.6, 0.05, cz + 0.6], 0.025, 0xb89060);
       break;
     }
     case "flowers":

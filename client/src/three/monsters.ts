@@ -216,11 +216,16 @@ export function buildMonster(kind: string, seed = 0): MonsterModel {
         for (let x = -4; x <= 3; x += 2) f.torso.set(x, 5, 1, 0x5a5448);
       });
     case "bandit":
-      return humanoid(base({ skin: 0xd8a07a, hairStyle: 1, hair: 0x3a2618, top: 0x6b4a2e, trim: 0x2e2218, sleeves: 0x4a3a2a, legs: 0x3a3028, boots: 0x231a12, hatMain: 0x7a5232, hatTrim: 0x4a3220, extras: ["hood"] }), seed, 1, (f) => {
+      return humanoid(base({ skin: 0xd8a07a, hairStyle: 1, hair: 0x3a2618, top: 0x6b4a2e, trim: 0x2e2218, sleeves: 0x4a3a2a, legs: 0x3a3028, boots: 0x231a12, hatMain: 0x3e4a30, hatTrim: 0x2a3020, extras: ["hood"] }), seed, 1.04, (f) => {
         f.head.box(-4, 13, 4, 3, 15, 4, 0xa82a22); // red face mask
         f.head.box(-5, 13, -1, 4, 14, 3, 0xa82a22);
-        f.armR.box(5, -4, 1, 5, 5, 1, 0xc8ccd2); // sword
-        f.armR.box(4, 5, 1, 6, 5, 1, 0x5a3a1e);
+        // A loot sack slung on the back (reads from above) and a belt across the chest.
+        f.torso.blob(0, 9, -4, 3, 3, 2, (x, y, z) => (hash3(x, y, z) < 0.25 ? 0xb89a68 : 0xd0b07a));
+        f.torso.box(-1, 12, -6, 0, 13, -5, 0x8a6a3a);
+        for (let y = 4; y <= 11; y++) f.torso.set(-4 + Math.floor((y - 4) * 1.1), y, 2, 0x2a1c12);
+        // A long, broad blade held out front.
+        for (let y = -6; y <= 4; y++) f.armR.box(5, y, 1, 6, y, 1, y === -6 ? 0x9aa0a8 : 0xd8dce2);
+        f.armR.box(3, 5, 0, 8, 5, 2, 0x5a3a1e);
       });
     case "smuggler":
       return humanoid(base({ skin: 0xc8906a, hairStyle: 2, hair: 0x2a1e18, beard: 3, garment: "coat", top: 0x2a3e62, trim: 0xd8b45a, sleeves: 0x2a3e62, legs: 0x5a4632, boots: 0x231a12 }), seed, 1, (f) => {

@@ -3,6 +3,22 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — v5 water, labels, night warmth — overall 6.8/10
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 7 | Labels mostly separate (training-yard, millbrook, inn-front); wolves and boar read without labels. Fragile: Goblin Shaman/Bog Lurker touch; Frost Giant covers Yara; Bandit still a box. |
+| Character variety | 7 | Strongest monster line-up yet (S-body serpent, Ashmaw, golem, giant, stag). Sly Wren a green cube; three white-helmet guards; Bandit and Cultist similar boxes. |
+| Architecture | 7 | Unchanged: varied roofs, porches, chimneys, lit windows. Inn front a long identical window row; thatch reads as planks; inn interior bare. |
+| Nature & props | 7 | Water glints and sea foam. Saltcove beach empty; pond a hard stepped cross; crops sparse; Millbrook square bare. |
+| Lighting & mood | 7 | Up from 6: millbrook-night lovely; ruins-night has a lantern pool. Fragile: pool reads white-grey; no second warm source; flat dark-green rectangles. |
+| Consistency | 6 | Pixel-staircase edges now the loudest bug (shoreline with a green lip, stepped pond, greyspire snow grid and edges); dithered wedge on a ruins pillar; gallery clipping. |
+| Faithfulness | 7 | Layouts kept; Ashmaw in frame; sea shows at Saltcove; smuggler still looks tipped over. |
+| Polish | 6 | Shareable: people, forest, millbrook-night, monsters-big. Wide day shots empty; Saltcove glints read as rain streaks. |
+
+**Top 5 next:** smooth ground edges (shore, pond, snow, path) and drop the green lip; Saltcove dressing (dock, boat, nets, driftwood) with calmer glints; ruins-night warm accents; label padding and gallery staging; thatch texture, inn front, fuller squares.
+
+**Regressions:** gallery staging (giant over Yara, Ashmaw in the house, crab and wolf in crates); busy glints at Saltcove.
+
 ## 2026-12-07 — v4 ground, monsters, see-through — overall 6.6/10
 | Line | Score | Evidence |
 |---|:-:|---|

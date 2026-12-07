@@ -1,5 +1,6 @@
 import { INDOOR_MAPS, KIND_HEIGHT, NO_COLOUR, TERRAIN_KINDS, kindAt, type Terrain, type TerrainKind } from "@talesreach/shared";
-import { GROUND_DETAIL, PROP_TILES, PROP_TOPS, type PlacedProp } from "./props.js";
+import { hash3 } from "./voxelKit.js";
+import { GROUND_DETAIL, PROP_TILES, PROP_TOPS, type PlacedProp, type PropKind } from "./props.js";
 
 /**
  * 3D upgrade: turning the map's own tiles into voxels. Nothing here touches the browser, so the
@@ -122,7 +123,9 @@ function vnoise(x: number, z: number, scale: number, seed: number): number {
 /** Ground colour variation: big soft patches plus small ones; snow is pushed to white. */
 function mottle(x: number, z: number, snow: boolean, grass = false): V3 {
   const k = 0.86 + vnoise(x, z, 6, 1) * 0.16 + vnoise(x, z, 1, 2) * 0.08;
-  if (snow) return [1.72 * k, 1.78 * k, 1.9 * k];
+  // Snow: the shader turns the tile's grey snow pixels into clean white (no tile grid) and keeps
+  // paths and earth as they are. Blue above 3 is the flag it looks for (see SNOW_FLAG in view3d).
+  if (snow) return [k, k, k + 4];
   // Grass: from the tile's neon lime to a warm meadow green, sunnier in the light patches.
   // (Linear-light factors: about ×0.8 red, ×0.88 green, ×1.2 blue as you'd see them.)
   if (grass) return [k * (0.96 + (k - 0.9) * 0.5), k * 0.97, k * 0.94];
@@ -182,9 +185,16 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
             return edge ? [1.5, 1.5, 1.5] : [0.82, 0.9, 0.95];
           };
           quad(k === "w" ? out.water : out.lava, [[x0, level, z1], [x1, level, z1], [x1, level, z0], [x0, level, z0]], uv, 1, k === "w" ? shore : undefined);
-          if (dry(0, -1)) quad(out.solid, [[x0, level, z0], [x1, level, z0], [x1, 0, z0], [x0, 0, z0]], uv, 0.5);
-          if (dry(-1, 0)) quad(out.solid, [[x0, level, z1], [x0, level, z0], [x0, 0, z0], [x0, 0, z1]], uv, 0.45);
-          if (dry(1, 0)) quad(out.solid, [[x1, level, z0], [x1, level, z1], [x1, 0, z1], [x1, 0, z0]], uv, 0.45);
+          // Banks show the land next to them (wet sand, earth), not a dark strip of water texture.
+          const bank = (dx: number, dy: number) => {
+            const nx = lx + dx;
+            const ny = ly + dy;
+            const g = nx >= 0 && ny >= 0 && nx < chunk.w && ny < chunk.h ? L("Ground", nx, ny) : 0;
+            return (g && uvOf(g)) || uv;
+          };
+          if (dry(0, -1)) quad(out.solid, [[x0, level, z0], [x1, level, z0], [x1, 0, z0], [x0, 0, z0]], bank(0, -1), 0.62);
+          if (dry(-1, 0)) quad(out.solid, [[x0, level, z1], [x0, level, z0], [x0, 0, z0], [x0, 0, z1]], bank(-1, 0), 0.55);
+          if (dry(1, 0)) quad(out.solid, [[x1, level, z0], [x1, level, z1], [x1, 0, z1], [x1, 0, z0]], bank(1, 0), 0.55);
         }
         continue;
       }
@@ -193,9 +203,8 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
       const floorUv = uvOf(ground) ?? (k === "W" ? uvOf(wall) : null);
       if (floorUv) {
         const gc = terrain.ground[ty * terrain.w + tx] ?? NO_COLOUR;
-        const grey = gc !== NO_COLOUR && Math.abs(((gc >> 8) & 15) - (gc & 15)) <= 1 && Math.abs(((gc >> 4) & 15) - (gc & 15)) <= 1 && (gc & 15) >= 8;
-        const snowy = snowMap && grey;
         const grassy = gc !== NO_COLOUR && ((gc >> 4) & 15) > ((gc >> 8) & 15) + 1 && ((gc >> 4) & 15) > (gc & 15) + 1;
+        const snowy = snowMap && !grassy;
         quad(out.solid, [[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], floorUv, 1, indoors ? undefined : (p) => mottle(p[0], p[2], snowy, grassy));
       }
 
@@ -248,11 +257,29 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
         const model = PROP_TILES[gid];
         if (model) {
           out.props.push({ kind: model, x: tx, z: ty });
+          // Mourners' candles burn on the tombs: a warm light among the cold ruins.
+          if (model === "tomb") out.lights.push({ x: tx + 0.5, z: ty + 0.5, radius: 40 / 16, strength: 0.9, flicker: 0.12 });
           continue;
         }
         const uv = uvOf(gid);
         const zc = ty + 0.5;
         if (uv) quad(out.cutout, [[x0, 0, zc], [x1, 0, zc], [x1, 1, zc], [x0, 1, zc]], uv, 1);
+      }
+
+      // ---- the beach: bare sand near the sea gets washed-up life (looks only; nothing blocks)
+      if (k === "." && !indoors && !decor && !furn && !wall) {
+        const gc = terrain.ground[ty * terrain.w + tx] ?? NO_COLOUR;
+        const [cr, cg, cb] = [(gc >> 8) & 15, (gc >> 4) & 15, gc & 15];
+        if (gc !== NO_COLOUR && cr >= 11 && cr >= cg && cg > cb && cr - cb >= 2) {
+          let sea = 9;
+          for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (kind(tx + dx, ty + dy) === "w") sea = Math.min(sea, Math.max(Math.abs(dx), Math.abs(dy)));
+          if (sea <= 3) {
+            const h = hash3(tx, ty, 7, 9);
+            const beach: PropKind | null =
+              sea === 1 && h < 0.2 ? "seaweed" : h < 0.14 ? "shells" : h < 0.2 ? "driftwood" : h < 0.24 ? "sandRock" : sea >= 2 && h > 0.975 ? "rowboat" : null;
+            if (beach) out.props.push({ kind: beach, x: tx, z: ty });
+          }
+        }
       }
 
       // ---- flat things on walkable ground (rugs, flowers, paths)

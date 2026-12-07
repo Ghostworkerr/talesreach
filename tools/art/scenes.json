@@ -12,5 +12,5 @@
   { "id": "millbrook-night", "label": "Millbrook at night: lit windows and lanterns", "map": "millbrook", "x": 48.5, "y": 38.5, "cast": "street", "dark": 0.8 },
   { "id": "people", "label": "Line-up: players (back) and villagers (front), close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "people", "zoom": 0.55 },
   { "id": "monsters-small", "label": "Line-up: small and medium monsters, close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "monsters-small", "zoom": 0.8 },
-  { "id": "monsters-big", "label": "Line-up: big monsters, close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "monsters-big", "zoom": 0.85 }
+  { "id": "monsters-big", "label": "Line-up: big monsters, close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "monsters-big", "zoom": 0.95 }
 ]
