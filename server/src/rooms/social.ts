@@ -9,6 +9,7 @@ import {
   stripLinks,
   tidyChat,
   type ClientMessage,
+  type VoiceView,
 } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import { publicId, type Account } from "../db/store.js";
@@ -27,11 +28,16 @@ interface SocialPlayer {
   chatLimiter: RateLimiter;
   reportLimiter: RateLimiter;
   inviteLimiter: RateLimiter;
+  /** Voice set-up notes (offers, answers, network candidates come in short bursts). */
+  signalLimiter: RateLimiter;
   lastText: string;
   repeats: number;
 }
 
 const RECENT_LINES = 12;
+/** An admin can bar an account from voice (task 5.4); kept in the meta table. */
+export const voiceBanKey = (accountId: string) => `voiceBan:${accountId}`;
+const voiceSwitchedOff = () => process.env.VOICE === "off";
 const INVITE_TTL_MS = 60_000;
 
 interface RoomHooks {
@@ -48,6 +54,8 @@ export class Social {
   private readonly partyOf = new Map<string, number>();
   private readonly parties = new Map<number, Set<string>>();
   private readonly invites = new Map<string, { from: string; expires: number }>();
+  /** Sessions in party voice (task 5.4). */
+  private readonly voiceOn = new Set<string>();
   private nextParty = 1;
 
   constructor(private readonly room: RoomHooks) {}
@@ -65,6 +73,7 @@ export class Social {
       chatLimiter: new RateLimiter(1, 4), // about one line a second, short bursts allowed
       reportLimiter: new RateLimiter(5 / 600, 5), // 5 reports per 10 minutes
       inviteLimiter: new RateLimiter(6 / 60, 6),
+      signalLimiter: new RateLimiter(2, 40),
       lastText: "",
       repeats: 0,
     });
@@ -233,6 +242,7 @@ export class Social {
     party.add(client.sessionId);
     this.partyOf.set(client.sessionId, partyId);
     this.sendParty(partyId);
+    void this.sendVoice(partyId);
   }
 
   partyLeave(client: Client) {
@@ -247,14 +257,21 @@ export class Social {
     const party = this.parties.get(partyId);
     party?.delete(sessionId);
     this.players.get(sessionId)?.client.send("party", { members: [] });
+    this.voiceOn.delete(sessionId);
+    void this.sendVoiceTo(sessionId, []);
     if (!party || party.size <= 1) {
       // A party of one isn't a party.
       for (const sid of party ?? []) {
         this.partyOf.delete(sid);
         this.players.get(sid)?.client.send("party", { members: [] });
+        this.voiceOn.delete(sid);
+        void this.sendVoiceTo(sid, []);
       }
       this.parties.delete(partyId);
-    } else this.sendParty(partyId);
+    } else {
+      this.sendParty(partyId);
+      void this.sendVoice(partyId);
+    }
   }
 
   private partyMembers(sessionId: string): string[] {
@@ -267,6 +284,69 @@ export class Social {
     if (!party) return;
     const members = [...party].map((sid) => this.players.get(sid)).filter(Boolean).map((p) => ({ pid: p!.pid, name: p!.name }));
     for (const sid of party) this.players.get(sid)?.client.send("party", { members });
+  }
+
+  // ---------------------------------------------------------------- party voice (task 5.4)
+  private async voiceAllowed(p: SocialPlayer): Promise<boolean> {
+    if (p.minor || voiceSwitchedOff()) return false;
+    return !(await getAccountStore().meta(voiceBanKey(p.account.id)));
+  }
+
+  async voiceJoin(client: Client) {
+    const me = this.players.get(client.sessionId);
+    if (!me) return;
+    if (me.minor) return this.room.reject(client, "voice adults only");
+    if (voiceSwitchedOff()) return this.room.reject(client, "voice off");
+    if (await getAccountStore().meta(voiceBanKey(me.account.id))) return this.room.reject(client, "voice barred");
+    const partyId = this.partyOf.get(client.sessionId);
+    if (partyId === undefined) return this.room.reject(client, "not in a party");
+    if (this.voiceOn.has(client.sessionId)) return;
+    this.voiceOn.add(client.sessionId);
+    // Kept with the chat lines, so a report shows who was in voice together and when.
+    const others = this.partyMembers(client.sessionId).filter((sid) => sid !== client.sessionId && this.voiceOn.has(sid)).map((sid) => this.players.get(sid)?.name ?? "?");
+    this.note(me, `[joined party voice${others.length ? ` with ${others.join(", ")}` : ""}]`);
+    await this.sendVoice(partyId);
+  }
+
+  voiceLeave(client: Client) {
+    if (!this.voiceOn.delete(client.sessionId)) return;
+    const me = this.players.get(client.sessionId);
+    if (me) this.note(me, "[left party voice]");
+    const partyId = this.partyOf.get(client.sessionId);
+    if (partyId !== undefined) void this.sendVoice(partyId);
+    else void this.sendVoiceTo(client.sessionId, []);
+  }
+
+  /** Pass a connection set-up note to one party member who is also in voice. Never audio. */
+  voiceSignal(client: Client, msg: ClientMessage<"voiceSignal">) {
+    const me = this.players.get(client.sessionId);
+    const them = this.byPid(msg.to);
+    if (!me || !them || them === me) return this.room.reject(client, "player not found");
+    if (!this.voiceOn.has(client.sessionId) || !this.voiceOn.has(them.client.sessionId)) return this.room.reject(client, "not in voice");
+    const party = this.partyOf.get(client.sessionId);
+    if (party === undefined || party !== this.partyOf.get(them.client.sessionId)) return this.room.reject(client, "not in your party");
+    if (me.minor || them.minor || this.hiddenBetween(me, them)) return this.room.reject(client, "not in voice");
+    if (!me.signalLimiter.allow()) return this.room.reject(client, "slow down");
+    them.client.send("voiceSignal", { from: me.pid, kind: msg.kind, data: msg.data });
+  }
+
+  private note(p: SocialPlayer, text: string) {
+    p.recent.push({ at: new Date().toISOString(), channel: "voice", text });
+    if (p.recent.length > RECENT_LINES) p.recent.shift();
+  }
+
+  private async sendVoice(partyId: number) {
+    const party = this.parties.get(partyId);
+    if (!party) return;
+    const members = [...party].map((sid) => this.players.get(sid)).filter(Boolean).map((p) => ({ pid: p!.pid, name: p!.name, on: this.voiceOn.has(p!.client.sessionId) }));
+    for (const sid of party) await this.sendVoiceTo(sid, members);
+  }
+
+  private async sendVoiceTo(sid: string, members: VoiceView["members"]) {
+    const p = this.players.get(sid);
+    if (!p) return;
+    const view: VoiceView = { allowed: await this.voiceAllowed(p), on: this.voiceOn.has(sid), members };
+    p.client.send("voice", view);
   }
 
   private byPid(pid: string): SocialPlayer | undefined {

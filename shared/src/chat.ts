@@ -27,7 +27,7 @@ export const ChatMessage = z
 
 export const BlockMessage = z.object({ pid: PlayerId }).strict();
 
-export const REPORT_REASONS = ["language", "bullying", "personal_info", "inappropriate", "cheating", "other"] as const;
+export const REPORT_REASONS = ["language", "bullying", "personal_info", "inappropriate", "cheating", "voice", "other"] as const;
 export const ReportMessage = z
   .object({
     pid: PlayerId,

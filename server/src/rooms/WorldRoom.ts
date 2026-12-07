@@ -114,6 +114,8 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   emote: 1_500,
   adReward: 5_000,
   cosmetics: 1_000,
+  voiceJoin: 1_000,
+  voiceLeave: 500,
   grant: 500,
 };
 
@@ -875,6 +877,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("partyInvite", (client, msg) => this.social.partyInvite(client, msg));
     this.handle("partyRespond", (client, msg) => this.social.partyRespond(client, msg));
     this.handle("partyLeave", (client) => this.social.partyLeave(client));
+    // Party voice, adults only (task 5.4): the server only passes set-up notes, never audio.
+    this.handle("voiceJoin", (client) => void this.social.voiceJoin(client).catch(() => undefined));
+    this.handle("voiceLeave", (client) => this.social.voiceLeave(client));
+    this.handle("voiceSignal", (client, msg) => this.social.voiceSignal(client, msg));
     this.handle("interact", (client, msg) => {
       if (this.npcs?.has(msg.target)) void this.npcs.talk(client, msg.target);
       else if (msg.target.startsWith("stall_") && stallDef(msg.target.slice(6))) void this.stalls.open(client, { stall: msg.target.slice(6) as StallId }).catch(() => undefined);

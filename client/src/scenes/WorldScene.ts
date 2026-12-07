@@ -84,6 +84,7 @@ import { RealmPanel } from "../ui/realmPanel";
 import { CalendarPanel } from "../ui/calendarPanel";
 import { t } from "../i18n";
 import { EmotePanel } from "../ui/emotePanel";
+import { VoiceChat } from "../ui/voiceChat";
 import { gameplayStart } from "../portal";
 import { HousePanel } from "../ui/housePanel";
 import { MealPanel } from "../ui/mealPanel";
@@ -781,6 +782,13 @@ export class WorldScene extends Phaser.Scene {
         new EmotePanel(uiRoot, room, { toast: (text) => combatUi.toast(text) });
         room.onMessage("emote", (m: { id: string; emote: EmoteId }) => this.playEmote(m.id, m.emote));
         gameplayStart();
+        // Party voice, adults only (task 5.4).
+        const voice = new VoiceChat(room, {
+          toast: (text) => combatUi.toast(text),
+          report: (pid, name) => this.social?.openReport(pid, name),
+          myPid: () => room.state?.players?.get(room.sessionId)?.pid ?? "",
+        });
+        if (this.social) this.social.partyExtra = voice.box;
         // While Comet Day lasts, a comet crosses the sky now and then.
         this.time.addEvent({ delay: 40_000, loop: true, callback: () => this.rareNow === "comet_day" && this.eventEffect("rare", "comet_day") });
         // Houses (task 3.6b).

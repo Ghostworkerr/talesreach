@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { getAccountStore } from "../services.js";
+import { voiceBanKey } from "../rooms/social.js";
 
 const REPORT_STATUSES = ["open", "resolved", "dismissed"] as const;
 
@@ -22,7 +23,8 @@ function isAdmin(req: Request): boolean {
  * The report queue for the owner/moderators:
  * - GET  /api/admin/reports?status=open
  * - POST /api/admin/reports/:id { status }
- * - GET  /admin  (a small page that uses the two calls above)
+ * - POST /api/admin/voice { accountId, barred } — bar an account from party voice (task 5.4)
+ * - GET  /admin  (a small page that uses the calls above)
  */
 export function adminRoutes(app: express.Application) {
   const api = express.Router();
@@ -44,6 +46,13 @@ export function adminRoutes(app: express.Application) {
     const body = z.object({ status: z.enum(REPORT_STATUSES) }).strict().safeParse(req.body);
     if (!id.success || !body.success) return res.status(400).json({ error: "invalid_request" });
     await getAccountStore().setReportStatus(id.data, body.data.status);
+    res.json({ ok: true });
+  });
+
+  api.post("/voice", async (req, res) => {
+    const body = z.object({ accountId: z.string().regex(/^[A-Za-z0-9_-]{4,64}$/), barred: z.boolean() }).strict().safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: "invalid_request" });
+    await getAccountStore().saveMeta(voiceBanKey(body.data.accountId), body.data.barred ? new Date().toISOString() : "");
     res.json({ ok: true });
   });
 
@@ -84,6 +93,9 @@ async function load(){sessionStorage.setItem("tr_admin",$("#tok").value);
   for(const s of ["resolved","dismissed","open"]){if(s===x.status)continue;const b=document.createElement("button");b.textContent="Mark "+s;
    b.onclick=async()=>{await fetch("/api/admin/reports/"+x.id,{method:"POST",headers:{Authorization:"Bearer "+tok(),"Content-Type":"application/json"},body:JSON.stringify({status:s})});load()};
    d.querySelector(".row").append(b)}
+  for(const barred of [true,false]){const v=document.createElement("button");v.textContent=barred?"Bar from voice":"Allow voice again";
+   v.onclick=async()=>{await fetch("/api/admin/voice",{method:"POST",headers:{Authorization:"Bearer "+tok(),"Content-Type":"application/json"},body:JSON.stringify({accountId:x.reportedId,barred})});v.textContent="✔ "+v.textContent};
+   d.querySelector(".row").append(v)}
   $("#out").append(d)}}
 $("#go").onclick=load;
 </script></body></html>`;

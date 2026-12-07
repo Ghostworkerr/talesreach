@@ -1102,3 +1102,21 @@ form.retire .heir { display: inline-flex; gap: 4px; align-items: center; margin-
 .emote-panel .ad-box p { margin: 2px 0 6px; }
 .settings .select-row, #settings .select-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; }
 #settings .select-row select { font: inherit; padding: 5px 6px; border-radius: 6px; border: 1px solid #8a6a40; background: #fff8e6; }
+
+/* ---- Party voice (task 5.4) ---- */
+.voice-box { margin: 6px 0 4px; }
+.voice-box:empty { display: none; }
+.voice-list { list-style: none; margin: 0 0 6px; padding: 0; }
+.voice-list li { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 6px; transition: background 120ms, box-shadow 120ms; }
+.voice-list li.off { opacity: 0.55; }
+.voice-list li.speaking { background: rgba(90, 200, 120, 0.25); box-shadow: 0 0 0 2px #5ac878; }
+.voice-list li.speaking .spk { animation: voice-pulse 0.4s ease-in-out infinite alternate; }
+@keyframes voice-pulse { from { transform: scale(1); } to { transform: scale(1.25); } }
+.voice-list .mini { margin-left: auto; min-height: 30px; min-width: 30px; font-size: 11px; border: 1px solid #8a6a40; border-radius: 6px; background: #fff8e6; cursor: pointer; }
+.voice-list .mini + .mini { margin-left: 2px; }
+.voice-row { display: flex; gap: 4px; flex-wrap: wrap; }
+.voice-box .talk { min-height: 48px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.voice-box .talk.live { filter: hue-rotate(80deg) brightness(1.15); box-shadow: 0 0 12px #5ac878; animation: voice-pulse 0.6s ease-in-out infinite alternate; }
+.voice-consent .panel { max-width: 420px; }
+.voice-consent ul { padding-left: 18px; }
+.voice-consent .row { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -14,6 +14,7 @@ const REASON_LABELS: Record<(typeof REPORT_REASONS)[number], string> = {
   personal_info: "Asking for or sharing personal details",
   inappropriate: "Inappropriate or sexual content",
   cheating: "Cheating",
+  voice: "Something said in voice chat",
   other: "Something else",
 };
 const SHOWN_LINES = 6;
@@ -40,6 +41,8 @@ export class SocialUI {
   private readonly partyBox: HTMLElement;
   private channel: Channel = "local";
   private partyMembers: { pid: string; name: string }[] = [];
+  /** Shown at the bottom of the party box (the voice bar, task 5.4). */
+  partyExtra: HTMLElement | null = null;
 
   /** Is this player (public id) in my party? (The mini-map colours them green.) */
   inParty(pid: string): boolean {
@@ -257,7 +260,7 @@ export class SocialUI {
   }
 
   // ------------------------------------------------------------------ report
-  private openReport(pid: string, name: string) {
+  openReport(pid: string, name: string) {
     const overlay = el("div", "overlay");
     const form = el("form", "panel report") as HTMLFormElement;
     form.innerHTML = `<h1>Report ${escapeHtml(name)}</h1>
@@ -316,6 +319,7 @@ export class SocialUI {
     leave.textContent = "Leave";
     leave.addEventListener("click", () => this.room.send("partyLeave", {}));
     this.partyBox.append(leave);
+    if (this.partyExtra) this.partyBox.append(this.partyExtra);
     this.addSystem(`Party: ${members.map((m) => m.name).join(", ")}`);
   }
 }

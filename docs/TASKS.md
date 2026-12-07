@@ -102,4 +102,4 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 5.1 New regions (mountains, coast, ruins) and their monsters; dragon world boss.
 - [x] 5.2 Seasonal festivals and rare world events calendar.
 - [x] 5.3 Translations; more server regions; CrazyGames version with opt-in rewarded ads.
-- [ ] 5.4 Opt-in party voice chat (adults only) with moderation tools.
+- [x] 5.4 Opt-in party voice chat (adults only) with moderation tools.

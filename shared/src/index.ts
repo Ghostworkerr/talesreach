@@ -40,3 +40,4 @@ export * from "./legacy.js";
 export * from "./events.js";
 export * from "./i18n.js";
 export * from "./emotes.js";
+export * from "./voice.js";
