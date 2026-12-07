@@ -19,7 +19,7 @@ import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePla
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
 import { NpcGiftMessage, RomanceMessage } from "./romance.js";
 import { BondEndMessage, BondRequestMessage, BondRespondMessage, FriendRemoveMessage, FriendRequestMessage, FriendRespondMessage } from "./bonds.js";
-import { AppointMessage, DismissMessage, KnightMessage, ProclaimMessage, SetPolicyMessage, SetStyleMessage } from "./realm.js";
+import { AnswerChallengeMessage, AppointMessage, ChallengeMessage, DismissMessage, KnightMessage, PledgeMessage, ProclaimMessage, RebelMessage, SetPolicyMessage, SetStyleMessage, StandMessage, VoteMessage } from "./realm.js";
 import { AdoptMessage, ChildPlayMessage, FamilyCrestMessage, FamilyNameMessage } from "./family.js";
 import { GuildBannerMessage, GuildChestPutMessage, GuildChestTakeMessage, GuildTreasuryMessage, GuildUpgradeMessage } from "./guildHall.js";
 import { GuildCreateMessage, GuildInviteMessage, GuildKickMessage, GuildMotdMessage, GuildRankMessage, GuildRespondMessage } from "./guilds.js";
@@ -130,6 +130,12 @@ export const ClientMessageSchemas = {
   knight: KnightMessage,
   setStyle: SetStyleMessage,
   proclaim: ProclaimMessage,
+  standForCrown: StandMessage,
+  vote: VoteMessage,
+  rebel: RebelMessage,
+  pledge: PledgeMessage,
+  challenge: ChallengeMessage,
+  answerChallenge: AnswerChallengeMessage,
   pray: EmptyMessage,
   houseBuy: HouseBuyMessage,
   houseAccess: HouseAccessMessage,

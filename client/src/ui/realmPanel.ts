@@ -1,6 +1,6 @@
 import type { Room } from "@colyseus/sdk";
 import {
-  CLAIM_FAME, CLAIM_FEE, KNIGHT_MAX, OFFICE_ICONS, POLICIES, PROCLAMATION_MAX, STYLES, setPolicies,
+  CHALLENGE_FEE, CLAIM_FAME, CLAIM_FEE, DECLINE_FAME, KNIGHT_MAX, OFFICE_ICONS, POLICIES, PROCLAMATION_MAX, REBEL_FEE, REBEL_MIN, STAND_FEE, STYLES, setPolicies,
   type OfficeId, type PolicyId, type RealmView,
 } from "@talesreach/shared";
 import { audio } from "../audio";
@@ -25,6 +25,33 @@ const REFUSALS: Record<string, string> = {
   "already a knight": "They're already a knight.",
   "not a knight": "They aren't a knight.",
   "no office": "You don't hold an office.",
+  barred: "You're barred from office after a failed rebellion.",
+  "no election": "There's no election right now.",
+  "already standing": "You're already a candidate.",
+  "candidates full": "The ballot is full.",
+  "too new": "Your account is too new to vote or pledge (3 days).",
+  "not a candidate": "That person isn't standing.",
+  "no monarch": "There's no player monarch to oppose.",
+  "you are the monarch": "You are the monarch!",
+  "rebellion under way": "A rebellion is already under way.",
+  "too soon": "The realm needs some peace before another rebellion.",
+  "no rebellion": "There's no rebellion to join.",
+  "you lead it": "You lead the rebellion already.",
+  "challenge under way": "A trial of arms is already pending.",
+  "no challenge": "There's no challenge to answer.",
+  "champion not found": "Your champion must be a knight who's online.",
+};
+/** Why the succession buttons are missing. */
+const WHY: Record<string, string> = {
+  "adults only": "This is for adult accounts.",
+  barred: "You're barred from office for now.",
+  wanted: "Not while you're Wanted.",
+  infamous: "Your Infamy is too high.",
+  "not famous": `You need Fame ${CLAIM_FAME}+.`,
+  "too new": "Your account must be 3 days old to vote or pledge.",
+  "candidates full": "The ballot is full.",
+  "you lead it": "You lead this rebellion.",
+  "you are the monarch": "You are the one they rebel against!",
 };
 const CLAIM_WHY: Record<string, string> = {
   "adults only": "Offices of the realm are for adult accounts.",
@@ -81,6 +108,13 @@ export class RealmPanel {
       this.banner(`📯 ${m.title} ${m.name} proclaims`, `“${m.text}”`);
       audio.play("jingleQuest", { volume: 0.45 });
     });
+    room.onMessage("realmBanner", (m: { kind: string; text: string }) => {
+      const titles: Record<string, string> = { election: "🗳️ The Vale votes", rebellion: "🚩 Rebellion!", challenged: "🧤 You are challenged", trial: "⚔️ Trial of arms", voted: "🗳️ Vote cast" };
+      if (m.kind === "voted") host.toast(m.text);
+      else this.banner(titles[m.kind] ?? "👑 The realm", m.text);
+      audio.play(m.kind === "voted" ? "click" : "jingleQuest", { volume: 0.5 });
+      if (this.open) this.room.send("realmInfo", {});
+    });
     room.onMessage("rejected", (m: { reason: string }) => {
       const t = REFUSALS[m.reason];
       if (t) host.toast(t);
@@ -124,7 +158,8 @@ export class RealmPanel {
     const cands = (sel: string) => `<select data-pick="${sel}"><option value="">Choose a player…</option>${v.candidates.map((c) => `<option value="${esc(c.pid)}">${esc(c.name)}</option>`).join("")}</select>`;
     const offices = v.offices
       .map((o) => {
-        const who = o.holder ? `<b>${esc(o.holder.name)}</b> <span class="note">since ${new Date(o.holder.since).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>` : `<span class="note">empty</span>`;
+        const regent = v.regents[o.id];
+        const who = o.holder ? `<b>${esc(o.holder.name)}</b> <span class="note">since ${new Date(o.holder.since).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>` : `<span class="note">empty — ${regent ? `${esc(regent)} acts in the meantime` : "vacant"}</span>`;
         let act = "";
         if (isMonarch && o.id !== "monarch") act = o.holder ? `<button class="btn small danger" data-dismiss="${o.id}">Dismiss</button>` : `${cands(o.id)}<button class="btn small" data-appoint="${o.id}">Appoint</button>`;
         return `<li class="${o.holder ? "held" : "empty"}"><span class="icon">${OFFICE_ICONS[o.id]}</span><div><div class="t">${esc(o.title)}</div>${who}</div><span class="acts">${act}</span></li>`;
@@ -166,7 +201,7 @@ export class RealmPanel {
         ? `<p class="note">Offices of the realm are for adult accounts — but the laws below affect everyone.</p>`
         : "";
     const decrees = v.decrees.map((d) => `<li><time>${new Date(d.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</time> ${esc(d.text)}</li>`).join("");
-    this.panel.innerHTML = `${head}${claim}<ul class="offices">${offices}</ul>${mineLine}
+    this.panel.innerHTML = `${head}${claim}<ul class="offices">${offices}</ul>${mineLine}${this.successionHtml(v)}
       <h3>📜 Laws in force</h3><ul class="policies">${policies}</ul>
       <h3>⚔️ Knights of the Vale</h3>${knights}
       <h3>🗞️ Recent decrees</h3><ul class="decrees">${decrees || "<li class='note'>Nothing yet.</li>"}</ul>`;
@@ -217,11 +252,88 @@ export class RealmPanel {
     this.panel.querySelector("[data-abdicate]")?.addEventListener("click", () => {
       if (confirm("Really step down? Someone else may take your place.")) this.room.send("abdicate", {});
     });
+    this.panel.querySelector("[data-stand]")?.addEventListener("click", () => {
+      if (confirm(`Stand for the crown? It costs ${STAND_FEE} coins, and you must be beside Captain Orla.`)) this.room.send("standForCrown", {});
+    });
+    q<HTMLButtonElement>("[data-vote]").forEach((b) => b.addEventListener("click", () => this.room.send("vote", { pid: b.dataset.vote! })));
+    q<HTMLButtonElement>("[data-pledge]").forEach((b) =>
+      b.addEventListener("click", () => this.room.send("pledge", { side: b.dataset.pledge as "rebel" | "crown" })),
+    );
+    this.panel.querySelector("[data-rebel]")?.addEventListener("click", () => {
+      if (confirm(`Raise a rebellion? It costs ${REBEL_FEE} coins. If it fails you gain Infamy and are barred from office for a week.`)) this.room.send("rebel", {});
+    });
+    this.panel.querySelector("[data-challenge]")?.addEventListener("click", () => {
+      if (confirm(`Challenge the monarch to a trial of arms? It costs ${CHALLENGE_FEE} coins, and you must be beside Captain Orla.`)) this.room.send("challenge", {});
+    });
+    q<HTMLButtonElement>("[data-answer]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const fight = b.dataset.answer === "fight";
+        const champion = pick("champion");
+        if (!confirm(fight ? "Accept the trial of arms? The fight happens in the watch house." : `Decline? You lose ${DECLINE_FAME} Fame.`)) return;
+        this.room.send("answerChallenge", fight && champion ? { fight, champion } : { fight });
+      }),
+    );
     this.panel.querySelector<HTMLFormElement>(".proclaim")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const text = (new FormData(e.target as HTMLFormElement).get("t") as string).trim();
       if (text && confirm("Proclaim this to the whole realm? (Once a day.)")) this.room.send("proclaim", { text });
     });
+  }
+
+  /** Elections, rebellion and trials of arms (task 4.2). */
+  private successionHtml(v: RealmView): string {
+    const s = v.succession;
+    const me = v.mine;
+    const isMonarch = me.office === "monarch";
+    const left = (t: number) => {
+      const ms = Math.max(0, t - Date.now());
+      return ms >= 3_600_000 ? `${Math.ceil(ms / 3_600_000)}h` : `${Math.ceil(ms / 60_000)} min`;
+    };
+    const parts: string[] = [];
+    if (s.barredUntil > Date.now()) parts.push(`<p class="note">⛓️ You are barred from office for ${left(s.barredUntil)} after a failed rebellion.</p>`);
+    if (s.election) {
+      const e = s.election;
+      const rows = e.candidates
+        .map((c) => {
+          const mineVote = e.myVote === c.pid;
+          const btn = e.canVote ? "" : `<button class="btn small${mineVote ? " on" : ""}" data-vote="${esc(c.pid)}">${mineVote ? "✔ Your vote" : "Vote"}</button>`;
+          return `<li><span class="icon">🗳️</span><div><b>${esc(c.name)}</b> <span class="note">${c.votes} vote${c.votes === 1 ? "" : "s"}</span></div><span class="acts">${btn}</span></li>`;
+        })
+        .join("");
+      parts.push(`<div class="succ election"><p>🗳️ <b>The Vale is voting for its monarch.</b> Polls close in ${left(e.closesAt)}. One vote each; you may change it until then.</p>
+        <ul class="offices">${rows}</ul>
+        ${e.canVote ? `<p class="note">${esc(WHY[e.canVote] ?? "You can't vote just now.")}</p>` : ""}
+        ${e.canStand ? (e.canStand === "already standing" ? "" : `<p class="note">To stand: ${esc(WHY[e.canStand] ?? e.canStand)}</p>`) : `<button class="btn small" data-stand>🗳️ Stand for the crown (${STAND_FEE} 🪙)</button> <span class="note">Beside Captain Orla.</span>`}</div>`);
+    } else if (s.termEndsAt) {
+      parts.push(`<p class="note">🗳️ The monarch's term ends in ${left(s.termEndsAt)}, then the realm votes.</p>`);
+    }
+    if (s.rebellion) {
+      const r = s.rebellion;
+      const pct = Math.round((100 * r.rebels) / Math.max(1, r.rebels + r.loyal));
+      const pledge = r.canPledge
+        ? `<p class="note">${esc(WHY[r.canPledge] ?? "")}</p>`
+        : `<p><button class="btn small danger${r.mySide === "rebel" ? " on" : ""}" data-pledge="rebel">🚩 Join the rebels</button> <button class="btn small${r.mySide === "crown" ? " on" : ""}" data-pledge="crown">👑 Stand with the crown</button></p>`;
+      parts.push(`<div class="succ rebellion"><p>⚔️ <b>${esc(r.leader)} leads a rebellion!</b> Ends in ${left(r.endsAt)}. It needs ${REBEL_MIN}+ rebels and more rebels than loyalists.</p>
+        <div class="tug" aria-label="${r.rebels} rebels, ${r.loyal} loyal"><span class="reb" style="width:${pct}%">🚩 ${r.rebels}</span><span class="loy">${r.loyal} 👑</span></div>${pledge}</div>`);
+    }
+    if (s.challenge) {
+      const c = s.challenge;
+      let body = c.accepted
+        ? `<p>🛡️ <b>Trial of arms:</b> ${esc(c.challenger)} faces ${esc(c.champion)} in the watch house — ${left(c.duelUntil)} left. Whoever is downed loses.</p>`
+        : `<p>🛡️ <b>${esc(c.challenger)} has challenged the crown</b> to a trial of arms. The monarch has ${left(c.expiresAt)} to answer.</p>`;
+      if (isMonarch && !c.accepted) {
+        const champs = v.knights.map((k) => `<option value="${esc(k.pid)}">${esc(k.name)}</option>`).join("");
+        body += `<p><select data-pick="champion"><option value="">Fight it myself</option>${champs}</select> <button class="btn small" data-answer="fight">⚔️ Accept</button> <button class="btn small danger" data-answer="decline">Decline (−${DECLINE_FAME} Fame)</button></p>`;
+      }
+      parts.push(`<div class="succ challenge">${body}</div>`);
+    }
+    if (v.offices[0]!.holder && !isMonarch && me.adult) {
+      const acts: string[] = [];
+      if (!s.canRebel) acts.push(`<button class="btn small danger" data-rebel>🚩 Raise a rebellion (${REBEL_FEE} 🪙)</button>`);
+      if (!s.canChallenge) acts.push(`<button class="btn small" data-challenge>🧤 Challenge to a trial of arms (${CHALLENGE_FEE} 🪙)</button>`);
+      if (acts.length) parts.push(`<p class="succ-acts">${acts.join(" ")}</p>`);
+    }
+    return parts.length ? `<h3>⚖️ Succession</h3>${parts.join("")}` : "";
   }
 
   private banner(title: string, text: string) {

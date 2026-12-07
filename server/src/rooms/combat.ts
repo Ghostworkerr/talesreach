@@ -251,6 +251,8 @@ export interface CombatHooks {
   /** Is this player Wanted (anyone may attack them outside safe ground), or shielded as new? (task 3.4) */
   wanted?(sessionId: string): number;
   shielded?(sessionId: string): boolean;
+  /** Are these two fighting a trial of arms for the crown (task 4.2)? */
+  duelling?(a: string, b: string): boolean;
   /** Someone fell (called as they wake): the law settles bounties, jail and infamy. */
   downedBy?(sessionId: string, killer: string | null, danger: DangerLevel): Promise<void> | void;
   /** Is it night (night-only monsters)? Defaults to the world clock. */
@@ -591,8 +593,9 @@ export class Combat {
   }
 
   /** What decides whether one player may hurt another (task 3.4). */
-  private pvpOpts(attacker: string, target: string): { targetWanted: boolean; shielded: boolean } {
+  private pvpOpts(attacker: string, target: string): { targetWanted: boolean; shielded: boolean; duel: boolean } {
     return {
+      duel: !!this.room.duelling?.(attacker, target),
       targetWanted: (this.room.wanted?.(target) ?? 0) > 0,
       shielded: !!(this.room.shielded?.(attacker) || this.room.shielded?.(target)),
     };

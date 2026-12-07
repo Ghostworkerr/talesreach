@@ -161,8 +161,10 @@ export function dangerAt(map: GameMap, x: number, y: number): DangerLevel {
 export function canHurtPlayer(
   attackerZone: DangerLevel,
   targetZone: DangerLevel,
-  opts: { targetWanted?: boolean; shielded?: boolean } = {},
+  opts: { targetWanted?: boolean; shielded?: boolean; duel?: boolean } = {},
 ): boolean {
+  // A trial of arms (task 4.2): both agreed to fight each other, wherever they stand.
+  if (opts.duel) return true;
   if (opts.shielded) return false;
   if (attackerZone === "lawless" && targetZone === "lawless") return true;
   return !!opts.targetWanted && attackerZone !== "safe" && targetZone !== "safe";

@@ -125,6 +125,10 @@ export interface RealmView {
   /** For the Monarch: adults online who could be appointed or knighted. */
   candidates: { pid: string; name: string }[];
   proclaimAt: number;
+  /** Elections, rebellion and trials of arms (task 4.2). */
+  succession: SuccessionView;
+  /** Who acts in each empty seat. */
+  regents: Partial<Record<OfficeId, string>>;
 }
 
 // --------------------------------------------------------------------------- messages
@@ -134,3 +138,64 @@ export const SetPolicyMessage = z.object({ id: z.enum(POLICY_IDS as [PolicyId, .
 export const KnightMessage = z.object({ pid: PlayerId, on: z.boolean() }).strict();
 export const SetStyleMessage = z.object({ style: z.number().int().min(0).max(2) }).strict();
 export const ProclaimMessage = z.object({ text: z.string().min(1).max(PROCLAMATION_MAX) }).strict();
+
+// =========================================================================== task 4.2: succession
+/**
+ * - Regents: an empty seat is held by a villager official (the Council of Elders for the throne,
+ *   Hedda for the Crossroads, Rowan for Millbrook, Captain Orla for the Watch). They can't be
+ *   dismissed — appointing or crowning a player simply replaces them — and once a day they ease any
+ *   law back one step toward its old custom.
+ * - Election: every reign is a TERM_MS term. When it ends, an election runs for ELECTION_MS:
+ *   adults who could claim the crown stand as candidates (the Monarch stands automatically);
+ *   every citizen whose account is at least VOTER_AGE_MS old has one vote (all ages may vote).
+ * - Rebellion: an adult may raise the banner against a player Monarch (once every REBEL_GAP_MS).
+ *   For REBELLION_MS adults pledge to the rebels or the crown. With at least REBEL_MIN rebels and
+ *   more rebels than loyalists (the Monarch counts as one), the leader takes the throne. A failed
+ *   leader gains Infamy and is barred from office for BARRED_MS.
+ * - Trial of arms (conquest): an adult may challenge a player Monarch at the watch house. The
+ *   Monarch (or a knight as champion) may accept — then the two fight in the watch house, the
+ *   loser downed; the winner holds the throne — or decline, losing Fame. Unanswered for
+ *   CHALLENGE_MS counts as declining.
+ */
+export const REGENTS: Record<OfficeId, { name: string; npc: string | null }> = {
+  monarch: { name: "the Council of Elders", npc: null },
+  lord_crossroads: { name: "Hedda", npc: "innkeeper" },
+  lord_millbrook: { name: "Rowan", npc: "host" },
+  commander: { name: "Captain Orla", npc: "captain" },
+};
+export const TERM_MS = 14 * 86_400_000;
+export const ELECTION_MS = 2 * 86_400_000;
+export const STAND_FEE = 100;
+export const MAX_CANDIDATES = 8;
+export const VOTER_AGE_MS = 3 * 86_400_000;
+export const REBELLION_MS = 86_400_000;
+export const REBEL_GAP_MS = 3 * 86_400_000;
+export const REBEL_FEE = 200;
+export const REBEL_MIN = 3;
+export const REBEL_FAIL_INFAMY = 30;
+export const BARRED_MS = 7 * 86_400_000;
+export const CHALLENGE_FEE = 150;
+export const CHALLENGE_MS = 86_400_000;
+/** Once accepted, the duel must be fought within this long (both in the watch house). */
+export const DUEL_WINDOW_MS = 30 * 60_000;
+export const DECLINE_FAME = 20;
+export const DUEL_MAP = "watchhouse";
+
+export interface SuccessionView {
+  termEndsAt: number;
+  election: { closesAt: number; candidates: { pid: string; name: string; votes: number }[]; myVote: string; canVote: string; canStand: string } | null;
+  rebellion: { leader: string; leaderPid: string; endsAt: number; rebels: number; loyal: number; mySide: "" | "rebel" | "crown"; canPledge: string } | null;
+  challenge: { challenger: string; challengerPid: string; expiresAt: number; accepted: boolean; champion: string; duelUntil: number } | null;
+  canRebel: string;
+  canChallenge: string;
+  /** Barred from office until (0 = not barred). */
+  barredUntil: number;
+}
+
+export const StandMessage = z.object({}).strict();
+export const VoteMessage = z.object({ pid: PlayerId }).strict();
+export const RebelMessage = z.object({}).strict();
+export const PledgeMessage = z.object({ side: z.enum(["rebel", "crown"]) }).strict();
+export const ChallengeMessage = z.object({}).strict();
+/** The Monarch's answer: fight (themself or with a knight as champion) or decline. */
+export const AnswerChallengeMessage = z.object({ fight: z.boolean(), champion: PlayerId.optional() }).strict();

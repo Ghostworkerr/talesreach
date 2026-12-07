@@ -705,6 +705,9 @@ export class WorldScene extends Phaser.Scene {
         room.onMessage("crowned", (m: { id: string }) => this.crowning(m.id));
         room.onMessage("knighted", (m: { id: string; by: string }) => this.knighting(m.id, m.by));
         room.onMessage("appointed", (m: { id: string }) => this.appointing(m.id));
+        room.onMessage("rebelBanner", (m: { id: string }) => this.raiseBanner(m.id, "🚩", 0xff6a50));
+        room.onMessage("pledged", (m: { id: string; side: string }) => this.raiseBanner(m.id, m.side === "rebel" ? "🚩" : "👑", m.side === "rebel" ? 0xff6a50 : 0xffd76a, true));
+        room.onMessage("gauntlet", (m: { id: string }) => this.gauntlet(m.id));
         this.hearts = new HeartsPanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
           bag: () => bag.contents,
@@ -1865,6 +1868,41 @@ export class WorldScene extends Phaser.Scene {
       this.tweens.add({ targets: glow, scale: 5, alpha: 0, duration: 800, onComplete: () => glow.destroy() });
       audio.play("jingleQuest", { volume: 0.5 });
     });
+  }
+
+  /** A banner is raised over someone (a rebellion, or a pledge): it rises on a pole and flutters. */
+  private raiseBanner(id: string, flag: string, color: number, small = false) {
+    const v = this.avatars.get(id)?.view;
+    if (!v) return;
+    const x = v.feet.x + 9;
+    const y = v.feet.y - 4;
+    const pole = this.add.rectangle(x, y, 1, 0, 0x6b4a2a).setOrigin(0.5, 1).setDepth(200_001);
+    const h = small ? 20 : 32;
+    this.tweens.add({ targets: pole, height: h, duration: 500, ease: "Quad.easeOut" });
+    const f = this.add.text(x + 1, y, flag, { fontSize: small ? "7px" : "10px", resolution: 4 }).setOrigin(0, 1).setDepth(200_002);
+    this.tweens.add({ targets: f, y: y - h + 8, duration: 500, ease: "Quad.easeOut" });
+    this.tweens.add({ targets: f, scaleX: 0.8, yoyo: true, repeat: 4, delay: 500, duration: 260, ease: "Sine.easeInOut" });
+    const glow = this.add.circle(v.feet.x, v.feet.y - 10, 5, color, 0.7).setDepth(200_000).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: glow, scale: small ? 3 : 6, alpha: 0, delay: 450, duration: 700, onComplete: () => glow.destroy() });
+    this.tweens.add({ targets: [pole, f], alpha: 0, delay: small ? 2400 : 3600, duration: 500, onComplete: () => { pole.destroy(); f.destroy(); } });
+    if (!small) audio.play("jingleQuest", { volume: 0.45 });
+  }
+
+  /** The gauntlet is thrown down: it spins to the ground with a clang and a puff of dust. */
+  private gauntlet(id: string) {
+    const v = this.avatars.get(id)?.view;
+    if (!v) return;
+    const g = this.add.text(v.feet.x, v.feet.y - 20, "🧤", { fontSize: "8px", resolution: 4 }).setOrigin(0.5).setDepth(200_002);
+    this.tweens.add({ targets: g, x: v.feet.x + 14, y: v.feet.y + 2, angle: 540, duration: 520, ease: "Quad.easeIn" });
+    this.time.delayedCall(520, () => {
+      audio.play("hit", { volume: 0.5 });
+      for (let i = 0; i < 6; i++) {
+        const d = this.add.circle(v.feet.x + 14, v.feet.y + 2, 2, 0xcbb8a0, 0.8).setDepth(200_001);
+        const a = (i / 6) * Math.PI * 2;
+        this.tweens.add({ targets: d, x: d.x + Math.cos(a) * 10, y: d.y + Math.sin(a) * 4, alpha: 0, scale: 2, duration: 500, onComplete: () => d.destroy() });
+      }
+    });
+    this.tweens.add({ targets: g, alpha: 0, delay: 2600, duration: 500, onComplete: () => g.destroy() });
   }
 
   /** Named to an office: a seal stamps down beside them with a ring of light. */

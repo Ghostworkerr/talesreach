@@ -1016,3 +1016,13 @@
 .decrees time { color: #7a6040; margin-right: 6px; }
 .romance-banner.realm { box-shadow: 0 0 24px rgba(255, 215, 106, 0.6); }
 .romance-banner.realm h2 { color: #ffd76a; }
+/* Task 4.2: succession — elections, rebellion, trials of arms */
+.realm-panel .succ { padding: 8px; border-radius: 8px; margin-bottom: 8px; background: rgba(0, 0, 0, 0.08); }
+.realm-panel .succ.election { background: rgba(80, 130, 200, 0.18); }
+.realm-panel .succ.rebellion { background: rgba(190, 60, 50, 0.18); }
+.realm-panel .succ.challenge { background: rgba(160, 160, 170, 0.22); }
+.realm-panel .succ p { margin: 4px 0; }
+.realm-panel .tug { display: flex; height: 22px; border-radius: 11px; overflow: hidden; background: #c9a227; font-weight: 700; font-size: 12px; margin: 6px 0; }
+.realm-panel .tug .reb { background: #b8402f; color: #fff; display: flex; align-items: center; padding-left: 8px; min-width: 2.5em; transition: width 0.6s ease; white-space: nowrap; }
+.realm-panel .tug .loy { flex: 1; display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; color: #3a2a10; }
+.realm-panel .succ-acts { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -80,6 +80,8 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   friendsInfo: 500,
   familyInfo: 500,
   realmInfo: 500,
+  vote: 500,
+  pledge: 500,
   orphanage: 500,
   guildChestOpen: 300,
   houseInfo: 500,
@@ -209,6 +211,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     wanted: (sid) => this.law.wanted(sid),
     sendWallet: (client) => this.inn.sendWallet(client),
     broadcast: (type, msg) => this.broadcast(type, msg),
+    repsApply: (sid, effect, why) => this.reps.apply(sid, effect, why),
     notifyNear: (sid, type, msg) => {
       const p = this.state.players.get(sid);
       if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
@@ -576,7 +579,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       extraTitles: (sid) => this.reps.titles(sid),
       wanted: (sid) => this.law.wanted(sid),
       shielded: (sid) => this.law.shielded(sid),
-      downedBy: (sid, killer, danger) => this.law.downed(sid, killer, danger),
+      duelling: (a, b) => this.realm.duelling(a, b),
+      downedBy: async (sid, killer, danger) => {
+        await this.realm.downed(sid, killer).catch(() => undefined);
+        await this.law.downed(sid, killer, danger);
+      },
       titleChanged: (sid, title) => {
         const account = this.accountBySession.get(sid);
         if (account) void getAccountStore().setTitle(account.id, title).catch(() => undefined);
@@ -680,6 +687,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("knight", (client, msg) => void this.realm.knight(client, msg).catch(() => undefined));
     this.handle("setStyle", (client, msg) => void this.realm.setStyle(client, msg).catch(() => undefined));
     this.handle("proclaim", (client, msg) => void this.realm.proclaim(client, msg).catch(() => undefined));
+    this.handle("standForCrown", (client) => void this.realm.stand(client).catch(() => undefined));
+    this.handle("vote", (client, msg) => void this.realm.vote(client, msg).catch(() => undefined));
+    this.handle("rebel", (client) => void this.realm.rebel(client).catch(() => undefined));
+    this.handle("pledge", (client, msg) => void this.realm.pledge(client, msg).catch(() => undefined));
+    this.handle("challenge", (client) => void this.realm.challenge(client).catch(() => undefined));
+    this.handle("answerChallenge", (client, msg) => void this.realm.answerChallenge(client, msg).catch(() => undefined));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
     this.handle("stand", (client) => this.standUp(client.sessionId));

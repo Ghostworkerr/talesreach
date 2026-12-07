@@ -2,8 +2,10 @@ import type { Client } from "@colyseus/core";
 import {
   APPOINTED, BOUNTY_MIN_INFAMY, CLAIM_FAME, CLAIM_FEE, CROWN_NPC, KNIGHT_MAX, OFFICES, OFFICE_ICONS, POLICIES, POLICY_GAP_MS, POLICY_IDS, PROCLAIM_GAP_MS,
   VACATE_AFTER_MS,
+  BARRED_MS, CHALLENGE_FEE, CHALLENGE_MS, DECLINE_FAME, DUEL_MAP, DUEL_WINDOW_MS, ELECTION_MS, MAX_CANDIDATES, REBELLION_MS, REBEL_FAIL_INFAMY, REBEL_FEE, REBEL_GAP_MS,
+  REBEL_MIN, REGENTS, STAND_FEE, TERM_MS, VOTER_AGE_MS,
   ageGroup, maskProfanity, officeTitle, policy, rankWord, setPolicies, stripContactInfo, stripLinks, tidyChat,
-  type ClientMessage, type OfficeId, type PolicyId, type RealmView,
+  type ClientMessage, type OfficeId, type PolicyId, type RealmView, type SuccessionView,
 } from "@talesreach/shared";
 import { getAccountStore, news } from "../services.js";
 import { publicId, type Account } from "../db/store.js";
@@ -23,6 +25,8 @@ export interface RealmHooks {
   sendWallet(client: Client): Promise<unknown>;
   broadcast(type: string, msg: unknown): void;
   notifyNear(sid: string, type: string, msg: unknown): void;
+  /** Change someone's Fame / Infamy (task 4.2: a declined challenge, a failed rebellion). */
+  repsApply?(sid: string, effect: { fame?: number; infamy?: number }, why: string): void;
   now?(): number;
 }
 
@@ -40,6 +44,17 @@ interface RealmState {
   knights: { accountId: string; name: string; style: number }[];
   decrees: { at: number; text: string }[];
   proclaimAt: number;
+  // ---- task 4.2: succession
+  /** When the current reign's term ends (an election follows). */
+  termEndsAt: number;
+  election: { closesAt: number; candidates: { accountId: string; name: string }[]; votes: Record<string, string> } | null;
+  rebellion: { leaderId: string; leaderName: string; endsAt: number; pledges: Record<string, "rebel" | "crown"> } | null;
+  lastRebellionAt: number;
+  challenge: { challengerId: string; challengerName: string; expiresAt: number; fighterId: string; fighterName: string; duelUntil: number } | null;
+  /** Failed rebels, barred from office until. */
+  barred: Record<string, number>;
+  /** When the regents last eased the laws. */
+  regentAt: number;
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -47,7 +62,7 @@ const str = (v: unknown, max = 40) => (typeof v === "string" ? v.slice(0, max) :
 
 /** Read the saved realm, keeping only what makes sense. */
 export function parseRealm(json: string): RealmState {
-  const out: RealmState = { offices: {}, policies: {}, knights: [], decrees: [], proclaimAt: 0 };
+  const out: RealmState = { offices: {}, policies: {}, knights: [], decrees: [], proclaimAt: 0, termEndsAt: 0, election: null, rebellion: null, lastRebellionAt: 0, challenge: null, barred: {}, regentAt: 0 };
   let raw: Record<string, unknown>;
   try {
     raw = json ? (JSON.parse(json) as Record<string, unknown>) : {};
@@ -78,6 +93,34 @@ export function parseRealm(json: string): RealmState {
     for (const d of raw.decrees.slice(0, 20) as Record<string, unknown>[]) if (typeof d?.text === "string") out.decrees.push({ at: num(d.at), text: d.text.slice(0, 300) });
   }
   out.proclaimAt = num(raw.proclaimAt);
+  out.termEndsAt = num(raw.termEndsAt);
+  out.lastRebellionAt = num(raw.lastRebellionAt);
+  out.regentAt = num(raw.regentAt);
+  const e = raw.election as { closesAt?: unknown; candidates?: unknown; votes?: unknown } | null;
+  if (e && typeof e === "object" && Array.isArray(e.candidates)) {
+    const candidates = (e.candidates as Record<string, unknown>[]).slice(0, MAX_CANDIDATES).flatMap((c) => (str(c?.accountId, 64) ? [{ accountId: str(c.accountId, 64), name: str(c.name) }] : []));
+    out.election = { closesAt: num(e.closesAt), candidates, votes: ids(e.votes, (v) => (typeof v === "string" ? v.slice(0, 64) : null)) };
+  }
+  const r = raw.rebellion as { leaderId?: unknown; leaderName?: unknown; endsAt?: unknown; pledges?: unknown } | null;
+  if (r && typeof r === "object" && str(r.leaderId, 64)) {
+    out.rebellion = { leaderId: str(r.leaderId, 64), leaderName: str(r.leaderName), endsAt: num(r.endsAt), pledges: ids(r.pledges, (v) => (v === "rebel" || v === "crown" ? v : null)) };
+  }
+  const c = raw.challenge as Record<string, unknown> | null;
+  if (c && typeof c === "object" && str(c.challengerId, 64)) {
+    out.challenge = { challengerId: str(c.challengerId, 64), challengerName: str(c.challengerName), expiresAt: num(c.expiresAt), fighterId: str(c.fighterId, 64), fighterName: str(c.fighterName), duelUntil: num(c.duelUntil) };
+  }
+  out.barred = ids(raw.barred, (v) => (typeof v === "number" && Number.isFinite(v) ? v : null));
+  return out;
+}
+
+/** A small id → value map from saved JSON (at most 500 entries, bad values dropped). */
+function ids<T>(raw: unknown, ok: (v: unknown) => T | null): Record<string, T> {
+  const out: Record<string, T> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 500)) {
+    const x = ok(v);
+    if (x !== null && k.length <= 64) out[k] = x;
+  }
   return out;
 }
 
@@ -183,9 +226,12 @@ export class Realm {
       }
       if (now - s.seen < VACATE_AFTER_MS) continue;
       delete this.state.offices[o];
+      if (o === "monarch") this.throneEmptied();
       this.decree(`${OFFICE_ICONS[o]} ${officeTitle(o, s.style)} ${s.name} has not been seen for a week; the seat stands empty.`);
       changed = true;
     }
+    if (this.regentsEase(now)) changed = true;
+    if (await this.succession(now)) changed = true;
     if (changed) {
       await this.save();
       this.sendAll();
@@ -198,6 +244,7 @@ export class Realm {
     const a = this.h.account(sid);
     if (!a) return "missing";
     if (!this.adult(sid)) return "adults only";
+    if ((this.state.barred[a.id] ?? 0) > this.now()) return "barred";
     if (this.state.offices.monarch) return "throne taken";
     if (this.officeOf(a.id)) return "has office";
     if (this.h.wanted(sid) > 0) return "wanted";
@@ -215,18 +262,44 @@ export class Realm {
     if (why) return this.h.reject(client, why);
     const paid = await getAccountStore().spend(a.id, CLAIM_FEE, "crown_claim");
     if (paid !== "ok") return this.h.reject(client, "not enough coins");
-    const name = this.h.player(sid)?.name || a.name;
-    const now = this.now();
-    this.state.offices.monarch = { accountId: a.id, name, since: now, style: 0, seen: now };
-    const title = officeTitle("monarch", 0);
-    this.decree(`👑 ${name} was crowned ${title}.`);
-    await this.save();
-    this.showRank(sid);
     await this.h.sendWallet(client);
-    this.h.broadcast("crowned", { id: sid, name, title });
-    this.h.broadcast("notice", { text: `👑 Long live ${name}! Captain Orla places the crown of ${title.split(" of ")[1]} on their head.` });
-    void news().post("crown", [{ name, dob: a.dob }], (n) => `👑 ${n} was crowned at the watch house. Long may they reign over the Vale!`);
+    await this.crownAccount(a.id, this.h.player(sid)?.name || a.name, "was crowned at the watch house");
+  }
+
+  /**
+   * Put a player on the throne (a claim, an election, a rebellion or a trial of arms). The old
+   * Monarch steps down; the new one leaves any other office; a new term begins; every pending
+   * election, rebellion or challenge ends.
+   */
+  private async crownAccount(accountId: string, name: string, how: string) {
+    const now = this.now();
+    const old = this.state.offices.monarch;
+    for (const o of OFFICES) if (this.state.offices[o]?.accountId === accountId) delete this.state.offices[o];
+    this.state.offices.monarch = { accountId, name, since: now, style: 0, seen: now };
+    this.state.termEndsAt = now + TERM_MS;
+    this.state.election = null;
+    this.state.rebellion = null;
+    this.state.challenge = null;
+    const title = officeTitle("monarch", 0);
+    this.decree(`👑 ${name} ${how} and crowned ${title}.`);
+    await this.save();
+    const sid = this.sidOf(accountId);
+    if (sid) this.showRank(sid);
+    const oldSid = old && old.accountId !== accountId ? this.sidOf(old.accountId) : undefined;
+    if (oldSid) this.showRank(oldSid);
+    this.h.broadcast("crowned", { id: sid ?? "", name, title });
+    this.h.broadcast("notice", { text: `👑 Long live ${name}! ${name} ${how}. Captain Orla places the crown of ${title.split(" of ")[1]} on their head.` });
+    // Only adults ever reach the throne (checked when they claim, stand, rebel or challenge).
+    void news().post("crown", [], () => `👑 ${name} ${how} and was crowned ${title}. Long may they reign!`);
     this.sendAll();
+  }
+
+  /** The throne fell empty: whatever was under way for it ends. */
+  private throneEmptied() {
+    this.state.election = null;
+    this.state.rebellion = null;
+    this.state.challenge = null;
+    this.state.termEndsAt = 0;
   }
 
   /** Give up your office (or your crown). */
@@ -237,12 +310,357 @@ export class Realm {
     if (!a || !o) return this.h.reject(client, "no office");
     const s = this.state.offices[o]!;
     delete this.state.offices[o];
+    if (o === "monarch") this.throneEmptied();
     this.decree(`${OFFICE_ICONS[o]} ${officeTitle(o, s.style)} ${s.name} stepped down.`);
     await this.save();
     this.showRank(sid);
     this.h.broadcast("notice", { text: `${OFFICE_ICONS[o]} ${s.name} has stepped down as ${officeTitle(o, s.style)}.` });
     if (o === "monarch") void news().post("crown", [{ name: s.name, dob: a.dob }], (n) => `👑 ${n} gave up the crown. The throne of the Vale stands empty.`);
     this.sendAll();
+  }
+
+  // ------------------------------------------------------------------ task 4.2: regents and succession
+  /** Once a day the villager officials in empty seats ease each law one step back toward custom. */
+  private regentsEase(now: number): boolean {
+    if (now - this.state.regentAt < 86_400_000) return false;
+    this.state.regentAt = now;
+    let changed = false;
+    for (const id of POLICY_IDS) {
+      const def = POLICIES[id];
+      const p = this.state.policies[id];
+      if (this.state.offices[def.office] || !p || p.value === def.def) continue;
+      const value = p.value + Math.sign(def.def - p.value);
+      if (value === def.def) delete this.state.policies[id];
+      else this.state.policies[id] = { value, at: now };
+      this.decree(`${OFFICE_ICONS[def.office]} Acting for the empty seat, ${REGENTS[def.office].name} eases ${def.name.toLowerCase()} to ${value}${def.unit === "%" ? "%" : " coins"}.`);
+      changed = true;
+    }
+    if (changed) {
+      this.applyPolicies();
+      this.h.broadcast("policies", { ...policy });
+    }
+    return changed;
+  }
+
+  /** Terms, elections, rebellions and challenges, as time passes. */
+  private async succession(now: number): Promise<boolean> {
+    let changed = false;
+    for (const [id, until] of Object.entries(this.state.barred)) if (until <= now) delete this.state.barred[id];
+    const m = this.state.offices.monarch;
+    // A reign reaches its term: the realm votes.
+    if (m && !this.state.election && this.state.termEndsAt && now >= this.state.termEndsAt) {
+      this.state.election = { closesAt: now + ELECTION_MS, candidates: [{ accountId: m.accountId, name: m.name }], votes: {} };
+      const line = `🗳️ The reign of ${officeTitle("monarch", m.style)} ${m.name} has reached its term. The Vale votes for its monarch — stand at the watch house, vote from the 👑 sheet.`;
+      this.decree(line);
+      this.h.broadcast("notice", { text: line });
+      this.h.broadcast("realmBanner", { kind: "election", text: "The polls are open! Vote from the 👑 sheet." });
+      void news().post("crown", [], () => line);
+      changed = true;
+    }
+    const e = this.state.election;
+    if (e && now >= e.closesAt) {
+      const tally = e.candidates.map((c, i) => ({ c, i, votes: Object.values(e.votes).filter((v) => v === c.accountId).length }));
+      const best = Math.max(0, ...tally.map((t) => t.votes));
+      const tied = tally.filter((t) => t.votes === best);
+      const win = tied.find((t) => t.c.accountId === m?.accountId) ?? tied[0]!;
+      this.state.election = null;
+      if (m && win.c.accountId === m.accountId) {
+        this.state.termEndsAt = now + TERM_MS;
+        const line = `🗳️ ${m.name} was re-elected with ${win.votes} vote${win.votes === 1 ? "" : "s"} and reigns another term.`;
+        this.decree(line);
+        this.h.broadcast("notice", { text: line });
+        void news().post("crown", [], () => line);
+      } else {
+        await this.crownAccount(win.c.accountId, win.c.name, `won the election with ${win.votes} vote${win.votes === 1 ? "" : "s"}`);
+      }
+      changed = true;
+    }
+    const r = this.state.rebellion;
+    if (r && now >= r.endsAt) {
+      const rebels = Object.values(r.pledges).filter((s) => s === "rebel").length;
+      const loyal = Object.values(r.pledges).filter((s) => s === "crown").length + 1;
+      this.state.rebellion = null;
+      if (rebels >= REBEL_MIN && rebels > loyal) {
+        await this.crownAccount(r.leaderId, r.leaderName, `led a rebellion (${rebels} rebels against ${loyal} loyal)`);
+      } else {
+        this.state.barred[r.leaderId] = now + BARRED_MS;
+        const sid = this.sidOf(r.leaderId);
+        if (sid) this.h.repsApply?.(sid, { infamy: REBEL_FAIL_INFAMY }, "a failed rebellion");
+        const line = `⚔️ The rebellion of ${r.leaderName} failed (${rebels} rebels against ${loyal} loyal). They are barred from office for a week.`;
+        this.decree(line);
+        this.h.broadcast("notice", { text: line });
+        void news().post("crown", [], () => line);
+      }
+      changed = true;
+    }
+    const c = this.state.challenge;
+    if (c && ((!c.duelUntil && now >= c.expiresAt) || (c.duelUntil && now >= c.duelUntil))) {
+      this.state.challenge = null;
+      if (!c.duelUntil && m) {
+        const sid = this.sidOf(m.accountId);
+        if (sid) this.h.repsApply?.(sid, { fame: -DECLINE_FAME }, "an unanswered challenge");
+        this.decree(`🛡️ ${m.name} never answered ${c.challengerName}'s challenge, and the people whisper.`);
+      } else {
+        this.decree(`🛡️ The trial of arms between ${c.challengerName} and ${c.fighterName} was never fought.`);
+      }
+      changed = true;
+    }
+    return changed;
+  }
+
+  private ageOk(sid: string) {
+    const a = this.h.account(sid);
+    return !!a && this.now() - new Date(a.createdAt).getTime() >= VOTER_AGE_MS;
+  }
+
+  /** The checks every would-be ruler passes (adult, not barred, not Wanted or infamous, well known). */
+  private worthy(sid: string): string {
+    const a = this.h.account(sid);
+    if (!a) return "missing";
+    if (!this.adult(sid)) return "adults only";
+    if ((this.state.barred[a.id] ?? 0) > this.now()) return "barred";
+    if (this.h.wanted(sid) > 0) return "wanted";
+    if (this.h.infamy(sid) >= BOUNTY_MIN_INFAMY) return "infamous";
+    if (this.h.fame(sid) < CLAIM_FAME) return "not famous";
+    return "";
+  }
+
+  private standRefusal(sid: string): string {
+    const e = this.state.election;
+    const a = this.h.account(sid);
+    if (!e) return "no election";
+    if (a && e.candidates.some((c) => c.accountId === a.id)) return "already standing";
+    if (e.candidates.length >= MAX_CANDIDATES) return "candidates full";
+    return this.worthy(sid);
+  }
+
+  async stand(client: Client) {
+    const sid = client.sessionId;
+    const a = this.h.account(sid);
+    if (!a) return;
+    if (!this.h.near(client, CROWN_NPC)) return this.h.reject(client, "too far");
+    const why = this.standRefusal(sid);
+    if (why) return this.h.reject(client, why);
+    if ((await getAccountStore().spend(a.id, STAND_FEE, "election_stand")) !== "ok") return this.h.reject(client, "not enough coins");
+    const name = this.h.player(sid)?.name || a.name;
+    this.state.election!.candidates.push({ accountId: a.id, name });
+    this.decree(`🗳️ ${name} stands for the crown.`);
+    await this.save();
+    await this.h.sendWallet(client);
+    this.h.broadcast("notice", { text: `🗳️ ${name} stands for the crown of the Vale!` });
+    this.h.notifyNear(sid, "appointed", { id: sid });
+    this.sendAll();
+  }
+
+  private voteRefusal(sid: string): string {
+    if (!this.state.election) return "no election";
+    if (!this.ageOk(sid)) return "too new";
+    return "";
+  }
+
+  async vote(client: Client, msg: ClientMessage<"vote">) {
+    const sid = client.sessionId;
+    const a = this.h.account(sid);
+    if (!a) return;
+    const why = this.voteRefusal(sid);
+    if (why) return this.h.reject(client, why);
+    const c = this.state.election!.candidates.find((x) => publicId(x.accountId) === msg.pid);
+    if (!c) return this.h.reject(client, "not a candidate");
+    this.state.election!.votes[a.id] = c.accountId;
+    await this.save();
+    client.send("realmBanner", { kind: "voted", text: `You voted for ${c.name}.` });
+    this.sendAll();
+  }
+
+  private rebelRefusal(sid: string): string {
+    const a = this.h.account(sid);
+    const m = this.state.offices.monarch;
+    if (!a) return "missing";
+    if (!m) return "no monarch";
+    if (m.accountId === a.id) return "you are the monarch";
+    if (this.state.rebellion) return "rebellion under way";
+    if (this.now() - this.state.lastRebellionAt < REBEL_GAP_MS) return "too soon";
+    return this.worthy(sid);
+  }
+
+  async rebel(client: Client) {
+    const sid = client.sessionId;
+    const a = this.h.account(sid);
+    if (!a) return;
+    const why = this.rebelRefusal(sid);
+    if (why) return this.h.reject(client, why);
+    if ((await getAccountStore().spend(a.id, REBEL_FEE, "rebellion")) !== "ok") return this.h.reject(client, "not enough coins");
+    const name = this.h.player(sid)?.name || a.name;
+    const now = this.now();
+    this.state.rebellion = { leaderId: a.id, leaderName: name, endsAt: now + REBELLION_MS, pledges: { [a.id]: "rebel" } };
+    this.state.lastRebellionAt = now;
+    const m = this.state.offices.monarch!;
+    const line = `⚔️ ${name} raises the banner of rebellion against ${officeTitle("monarch", m.style)} ${m.name}! Adults may pledge to the rebels or the crown for a day.`;
+    this.decree(line);
+    await this.save();
+    await this.h.sendWallet(client);
+    this.h.broadcast("notice", { text: line });
+    this.h.broadcast("realmBanner", { kind: "rebellion", text: `${name} raises the banner of rebellion! Choose a side in the 👑 sheet.` });
+    this.h.notifyNear(sid, "rebelBanner", { id: sid });
+    void news().post("crown", [], () => line);
+    this.sendAll();
+  }
+
+  private pledgeRefusal(sid: string): string {
+    const a = this.h.account(sid);
+    const r = this.state.rebellion;
+    if (!a) return "missing";
+    if (!r) return "no rebellion";
+    if (!this.adult(sid)) return "adults only";
+    if (!this.ageOk(sid)) return "too new";
+    if (r.leaderId === a.id) return "you lead it";
+    if (this.state.offices.monarch?.accountId === a.id) return "you are the monarch";
+    return "";
+  }
+
+  async pledge(client: Client, msg: ClientMessage<"pledge">) {
+    const sid = client.sessionId;
+    const a = this.h.account(sid);
+    if (!a) return;
+    const why = this.pledgeRefusal(sid);
+    if (why) return this.h.reject(client, why);
+    this.state.rebellion!.pledges[a.id] = msg.side;
+    await this.save();
+    this.h.notifyNear(sid, "pledged", { id: sid, side: msg.side });
+    this.sendAll();
+  }
+
+  private challengeRefusal(sid: string): string {
+    const a = this.h.account(sid);
+    const m = this.state.offices.monarch;
+    if (!a) return "missing";
+    if (!m) return "no monarch";
+    if (m.accountId === a.id) return "you are the monarch";
+    if (this.state.challenge) return "challenge under way";
+    return this.worthy(sid);
+  }
+
+  async challenge(client: Client) {
+    const sid = client.sessionId;
+    const a = this.h.account(sid);
+    if (!a) return;
+    if (!this.h.near(client, CROWN_NPC)) return this.h.reject(client, "too far");
+    const why = this.challengeRefusal(sid);
+    if (why) return this.h.reject(client, why);
+    if ((await getAccountStore().spend(a.id, CHALLENGE_FEE, "trial_of_arms")) !== "ok") return this.h.reject(client, "not enough coins");
+    const name = this.h.player(sid)?.name || a.name;
+    this.state.challenge = { challengerId: a.id, challengerName: name, expiresAt: this.now() + CHALLENGE_MS, fighterId: "", fighterName: "", duelUntil: 0 };
+    const m = this.state.offices.monarch!;
+    const line = `🛡️ ${name} throws down the gauntlet: a trial of arms for the crown of ${officeTitle("monarch", m.style)} ${m.name}!`;
+    this.decree(line);
+    await this.save();
+    await this.h.sendWallet(client);
+    this.h.broadcast("notice", { text: line });
+    const ms = this.sidOf(m.accountId);
+    if (ms) this.h.client(ms)?.send("realmBanner", { kind: "challenged", text: `${name} challenges you to a trial of arms! Answer in the 👑 sheet within a day.` });
+    this.h.notifyNear(sid, "gauntlet", { id: sid });
+    void news().post("crown", [], () => line);
+    this.sendAll();
+  }
+
+  async answerChallenge(client: Client, msg: ClientMessage<"answerChallenge">) {
+    const sid = client.sessionId;
+    const me = this.monarch(client);
+    if (!me) return;
+    const c = this.state.challenge;
+    if (!c || c.duelUntil) return this.h.reject(client, "no challenge");
+    const m = this.state.offices.monarch!;
+    if (!msg.fight) {
+      this.h.repsApply?.(sid, { fame: -DECLINE_FAME }, "declining a challenge");
+      this.state.challenge = null;
+      this.decree(`🛡️ ${m.name} declined ${c.challengerName}'s trial of arms.`);
+      await this.save();
+      this.h.broadcast("notice", { text: `🛡️ ${m.name} declined the trial of arms. The people whisper…` });
+      return this.sendAll();
+    }
+    let fighterId = me.id;
+    let fighterName = m.name;
+    if (msg.champion) {
+      const k = this.state.knights.find((x) => publicId(x.accountId) === msg.champion);
+      if (!k || !this.sidOf(k.accountId)) return this.h.reject(client, "champion not found");
+      fighterId = k.accountId;
+      fighterName = k.name;
+    }
+    c.fighterId = fighterId;
+    c.fighterName = fighterName;
+    c.duelUntil = this.now() + DUEL_WINDOW_MS;
+    const line = `⚔️ The trial is accepted: ${c.challengerName} will face ${fighterName}${fighterId === me.id ? "" : `, champion of ${m.name},`} in the watch house within half an hour.`;
+    this.decree(line);
+    await this.save();
+    this.h.broadcast("notice", { text: line });
+    for (const id of [c.challengerId, fighterId]) {
+      const s = this.sidOf(id);
+      if (s) this.h.client(s)?.send("realmBanner", { kind: "trial", text: "To the watch house! The trial of arms begins when you both stand there." });
+    }
+    this.sendAll();
+  }
+
+  /** Are these two fighting their trial of arms right now (combat lets them hurt each other)? */
+  duelling(a: string, b: string): boolean {
+    const c = this.state.challenge;
+    if (!c?.duelUntil || this.now() > c.duelUntil) return false;
+    const ia = this.h.account(a)?.id;
+    const ib = this.h.account(b)?.id;
+    const pair = (ia === c.challengerId && ib === c.fighterId) || (ia === c.fighterId && ib === c.challengerId);
+    return pair && this.h.player(a)?.map === DUEL_MAP && this.h.player(b)?.map === DUEL_MAP;
+  }
+
+  /** Someone was downed: was it the end of a trial of arms? */
+  async downed(victim: string, killer: string | null) {
+    const c = this.state.challenge;
+    if (!c?.duelUntil || !killer) return;
+    const v = this.h.account(victim)?.id;
+    const k = this.h.account(killer)?.id;
+    if (!((v === c.challengerId && k === c.fighterId) || (v === c.fighterId && k === c.challengerId))) return;
+    if (k === c.challengerId) {
+      await this.crownAccount(c.challengerId, c.challengerName, "won the crown in a trial of arms");
+      return;
+    }
+    this.state.challenge = null;
+    const m = this.state.offices.monarch;
+    const line = `🛡️ ${c.fighterName} defeated ${c.challengerName} in the trial of arms. ${m ? `${m.name} keeps the crown.` : ""}`;
+    this.decree(line);
+    await this.save();
+    this.h.broadcast("notice", { text: line });
+    void news().post("crown", [], () => line);
+    this.sendAll();
+  }
+
+  private successionView(sid: string): SuccessionView {
+    const a = this.h.account(sid);
+    const e = this.state.election;
+    const r = this.state.rebellion;
+    const c = this.state.challenge;
+    return {
+      termEndsAt: this.state.offices.monarch ? this.state.termEndsAt : 0,
+      election: e
+        ? {
+            closesAt: e.closesAt,
+            candidates: e.candidates.map((x) => ({ pid: publicId(x.accountId), name: x.name, votes: Object.values(e.votes).filter((v) => v === x.accountId).length })),
+            myVote: a && e.votes[a.id] ? publicId(e.votes[a.id]!) : "",
+            canVote: this.voteRefusal(sid),
+            canStand: this.standRefusal(sid),
+          }
+        : null,
+      rebellion: r
+        ? {
+            leader: r.leaderName, leaderPid: publicId(r.leaderId), endsAt: r.endsAt,
+            rebels: Object.values(r.pledges).filter((s) => s === "rebel").length,
+            loyal: Object.values(r.pledges).filter((s) => s === "crown").length + 1,
+            mySide: a ? (r.pledges[a.id] ?? "") : "",
+            canPledge: this.pledgeRefusal(sid),
+          }
+        : null,
+      challenge: c ? { challenger: c.challengerName, challengerPid: publicId(c.challengerId), expiresAt: c.expiresAt, accepted: !!c.duelUntil, champion: c.fighterName, duelUntil: c.duelUntil } : null,
+      canRebel: this.rebelRefusal(sid),
+      canChallenge: this.challengeRefusal(sid),
+      barredUntil: a ? (this.state.barred[a.id] ?? 0) : 0,
+    };
   }
 
   // ------------------------------------------------------------------ the Monarch's powers
@@ -411,6 +829,8 @@ export class Realm {
       mine: { office: mine, style: mine ? this.state.offices[mine]!.style : knight?.style ?? 0, knight: !!knight, adult: this.adult(sid), canClaim: this.claimRefusal(sid) },
       candidates,
       proclaimAt: isMonarch && now - this.state.proclaimAt < PROCLAIM_GAP_MS ? this.state.proclaimAt + PROCLAIM_GAP_MS : 0,
+      succession: this.successionView(sid),
+      regents: Object.fromEntries(OFFICES.filter((o) => !this.state.offices[o]).map((o) => [o, REGENTS[o].name])),
     };
     client.send("realm", view);
   }
