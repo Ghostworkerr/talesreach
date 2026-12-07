@@ -3,6 +3,20 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — 2D v1 baseline (Phaser view, `npm run shots -- <dir> --2d`) — overall 5.7/10
+| Line | Score | Key issue |
+|---|:-:|---|
+| World / tiles | 5 | Black autotile corners at path/sand/water edges; grey cobble instead of snow in Greyspire. |
+| Buildings | 5 | Grass showing inside cottage gable roofs; big roofs are flat slabs. |
+| Characters | 7 | Clean doll; hidden behind trees with no outline. |
+| NPCs | 7 | Varied, but several share orange/brown shirts. |
+| Monsters | 8 | Distinct silhouettes; health bars across bodies. |
+| Props / life | 6 | Stalls read as flags; lollipop hedges; fishing line on grass. |
+| Lighting & night | 5 | No window glow; green-tinted player light; flat ruins. |
+| Weather | 5 | Snow over cobble; rocks unfilled. |
+| UI in world | 3 | Overlapping labels; bubble over names; inconsistent monster names; empty-looking bars. |
+| Cohesion | 6 | Black gaps and roof holes in most shots. |
+
 ## 2026-12-07 — v10 waterline, label anchoring, grave lanterns — overall 7.1/10 (no line under 7)
 | Line | Score | Evidence |
 |---|:-:|---|

@@ -1,5 +1,6 @@
+import { buildSites, DOOR_SIGNS, SITE_TYPES, type SitePoint } from "./sites";
 import * as THREE from "three";
-import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, JUMP, NO_COLOUR, kindAt, parseTerrain, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
+import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, JUMP, NO_COLOUR, kindAt, parseTerrain, parseTiledMap, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
 import { ASSET_BASE } from "../portal";
 import type { Prefs, Quality } from "../prefs";
 import { BETA_MAPS, FURNITURE_HEIGHT, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
@@ -395,6 +396,26 @@ function gradeGrass(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.putImageData(img, 0, 0);
 }
 
+/** Painted words on a board (door signs), a flat plane facing the camera side. */
+function signBoard(text: string, w: number, x: number, y: number, z: number): THREE.Mesh {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#7a4e26";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#fff1cf";
+  ctx.font = "bold 30px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 16);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  mesh.position.set(x, y, z);
+  return mesh;
+}
+
 function polyGeometry(m: PolyMesh): THREE.BufferGeometry | null {
   if (!m.idx.length) return null;
   const g = new THREE.BufferGeometry();
@@ -686,6 +707,7 @@ export class View3D {
     if (glow) this.world.add(new THREE.Mesh(glow, this.glowMat));
     // Door lanterns give real light at night.
     for (const l of built.lamps) this.lightSources.push({ x: l.x, z: l.z, radius: 3.2, strength: 0.75, flicker: 0.06, chunk: "town" });
+    void this.addSites(name);
     // A bed of the map's commonest ground colour underneath, so see-through tile edges never show the sky.
     const count = new Map<number, number>();
     for (const c of t.ground) if (c !== NO_COLOUR) count.set(c, (count.get(c) ?? 0) + 1);
@@ -701,6 +723,32 @@ export class View3D {
       bed.receiveShadow = this.shadows;
       this.world.add(bed);
     }
+  }
+
+  /**
+   * The map's working places (weapon racks, anvils, wells, quest boards, tents, waystones, door
+   * signs…), which the 2D view draws in code from the map's points: built here from the same points.
+   */
+  private async addSites(name: string) {
+    const res = await fetch(`${ASSET_BASE}maps/${name}/meta.json`).catch(() => null);
+    if (!res?.ok || this.mapName !== name) return;
+    const map = parseTiledMap(await res.json());
+    if (this.mapName !== name || !this.mats) return;
+    const points: SitePoint[] = map.points.filter((p) => SITE_TYPES.has(p.type)).map((p) => ({ type: p.type, x: p.x, y: p.y }));
+    for (const z of map.zones) {
+      const text = z.type === "door" ? DOOR_SIGNS[String(z.props.to)] : undefined;
+      if (text) points.push({ type: "door_sign", x: z.x + z.width / 2, y: z.y + z.height, text });
+    }
+    const built = buildSites(points);
+    const geo = polyGeometry(built.poly);
+    if (geo) {
+      const mesh = new THREE.Mesh(geo, this.mats.models);
+      mesh.castShadow = this.shadows;
+      mesh.receiveShadow = this.shadows;
+      this.world.add(mesh);
+    }
+    for (const l of built.lights) this.lightSources.push({ ...l, chunk: "town" });
+    for (const sign of built.signs) this.world.add(signBoard(sign.text, sign.w, sign.x, sign.y, sign.z));
   }
 
   private clearWorld() {

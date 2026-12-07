@@ -8,6 +8,7 @@
  */
 import { View3D, type Snapshot } from "./three/view3d";
 import { cast, farmThings, lifeThings, pickScene } from "./galleryScenes";
+import { maybeRecord } from "./galleryRecord";
 
 const scene = pickScene();
 const entities = cast(scene);
@@ -36,3 +37,16 @@ const check = () => {
   else setTimeout(check, 200);
 };
 check();
+
+// Trailer: `&walk=1` strolls you to the right (the camera follows); `&record=N` films it.
+if (new URLSearchParams(location.search).has("walk")) {
+  const me = entities.find((e) => e.me)!;
+  let last = performance.now();
+  const step = (t: number) => {
+    me.x += (t - last) * 0.06;
+    last = t;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+maybeRecord(() => document.querySelector<HTMLCanvasElement>("canvas.view3d"));

@@ -19,6 +19,7 @@ import { snap, type CharacterView } from "./character";
 import { WORLD_ZOOM } from "./display";
 import { audio, type SfxName } from "./audio";
 import type { CombatUi } from "./ui/combatUi";
+import { DOOR_SIGNS } from "./three/sites";
 import { drawAnvil, drawCampfire, drawGrave, drawMonster, drawMarketSign, drawQuestBoard, drawTent, drawTotem, drawWell, monsterLook, type MonsterLook, drawWorkbench, drawLoom, drawAlchemy, drawBrewery, drawJail, drawMillWheel, drawAltarGlow, drawDoorSign, BOSS_KINDS } from "./monsterArt";
 
 /** Combat state the server sends for a player (loose: the server owns it). */
@@ -173,16 +174,6 @@ const DEPTH_TELE = 2.4;
  * the server decides what actually happens.
  */
 /** What the sign over each door says (by where the door leads). */
-const DOOR_SIGNS: Record<string, string> = {
-  smithy: "⚒ Smithy",
-  store: "General Store",
-  chapel: "✝ Chapel",
-  watchhouse: "Watch House",
-  millbrook_inn: "Mill Wheel Inn",
-  inn: "Crossroads Inn",
-  ward: "🏠 Hearthside Ward",
-  guildhall: "⚑ Guild Halls",
-};
 
 export class CombatView {
   private readonly mobs = new Map<string, MobAvatar>();
@@ -381,6 +372,11 @@ export class CombatView {
   }
 
   /** Where each monster is drawn right now, its health and what it's doing (for the 3D view). */
+  /** Monster name labels (so the world can keep them from covering other labels). */
+  labels(): Phaser.GameObjects.Text[] {
+    return [...this.mobs.values()].map((a) => a.label);
+  }
+
   mobSnapshot(): { id: string; kind: string; name: string; x: number; y: number; hp: number; bar: number; action: string; height: number }[] {
     return [...this.mobs.values()]
       .filter((m) => !m.leaving)
@@ -570,10 +566,10 @@ export class CombatView {
     for (const a of this.mobs.values()) {
       if (a.monster) this.moveMonster(a, deltaMs);
       else a.root.setPosition(snap(a.state.x), snap(a.state.y)).setDepth(a.state.y);
-      a.label.setPosition(snap(a.root.x), snap(a.root.y - (a.monster ? a.monster.height + 10 : 30)));
+      a.label.setPosition(snap(a.root.x), snap(a.root.y - (a.monster ? a.monster.height + 10 : 34)));
       this.drawTelegraph(a, now);
       // Health bar: shows when hurt, fades after a while.
-      a.barAlpha = Math.max(a.hp < a.maxHp ? 0.35 : 0, a.barAlpha - deltaMs / 2500);
+      a.barAlpha = Math.max(a.hp < a.maxHp ? 0.8 : 0, a.barAlpha - deltaMs / 2500);
       this.drawHpBar(a);
       const near = a === nearest;
       a.label.setAlpha(Phaser.Math.Linear(a.label.alpha, near ? 1 : 0, 0.15));
@@ -1228,8 +1224,11 @@ export class CombatView {
     if (a.barAlpha <= 0.01) return;
     const w = 18;
     const frac = Phaser.Math.Clamp(a.hp / Math.max(1, a.maxHp), 0, 1);
-    g.fillStyle(0x000000, 0.6 * a.barAlpha).fillRect(-w / 2 - 1, -27, w + 2, 4);
-    g.fillStyle(frac > 0.5 ? 0x7fc85a : frac > 0.25 ? 0xe0b440 : 0xd2503c, a.barAlpha).fillRect(-w / 2, -26, w * frac, 2);
+    // Just above the creature's head (never across its body), dark track, bright fill.
+    const top = -(a.monster ? a.monster.height + 5 : 31);
+    g.fillStyle(0x000000, 0.7 * a.barAlpha).fillRect(-w / 2 - 1, top, w + 2, 4);
+    g.fillStyle(0x3a1a14, a.barAlpha).fillRect(-w / 2, top + 1, w, 2);
+    g.fillStyle(frac > 0.5 ? 0x7fc85a : frac > 0.25 ? 0xe0b440 : 0xd2503c, a.barAlpha).fillRect(-w / 2, top + 1, Math.max(1, Math.round(w * frac)), 2);
   }
 
   // ------------------------------------------------------------------ helpers

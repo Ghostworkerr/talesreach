@@ -52,6 +52,7 @@ import { account } from "../account";
 import { showAgeGate } from "../ui/ageGate";
 import { showCreator } from "../ui/creator";
 import { playCutscene, type CutsceneStep } from "../ui/cutscene";
+import { declutterLabels } from "../labels";
 import { ApiError } from "../account";
 import { SocialUI } from "../ui/social";
 import { DPR } from "../display";
@@ -1308,25 +1309,11 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  /** When people stand close, lift name labels so they don't cover each other. */
+  /** When people stand close, lift name labels so they don't cover each other (monsters' too). */
   private declutterLabels() {
-    const labels = [...this.avatars.values()].map((a) => a.label).concat([...this.npcs.values()].map((n) => n.label));
-    labels.sort((a, b) => b.y - a.y); // lowest on screen first; others move up out of the way
-    const placed: Phaser.Geom.Rectangle[] = [];
-    for (const label of labels) {
-      const w = label.width;
-      const h = label.height;
-      let y = label.y;
-      for (let tries = 0; tries < 4; tries++) {
-        const box = new Phaser.Geom.Rectangle(label.x - w / 2, y - h, w, h);
-        const hit = placed.find((r) => Phaser.Geom.Intersects.RectangleToRectangle(r, box));
-        if (!hit) break;
-        y = hit.y - 0.5;
-      }
-      if (y !== label.y) label.setY(snap(y));
-      placed.push(new Phaser.Geom.Rectangle(label.x - w / 2, label.y - h, w, h));
-    }
+    declutterLabels([...this.avatars.values()].map((a) => a.label).concat([...this.npcs.values()].map((n) => n.label), this.combat?.labels() ?? []));
   }
+
 
   private syncNpcs(state: WorldView, now: number) {
     const seen = new Set<string>();
@@ -1337,7 +1324,7 @@ export class WorldScene extends Phaser.Scene {
         const label = this.add
           .text(snap(n.x), snap(n.y - PLAYER_RADIUS - 6), `${n.name} · ${n.title}`, {
             fontFamily: "system-ui, sans-serif",
-            fontSize: "10px",
+            fontSize: "9px",
             color: "#ffe3a3",
             stroke: "#000000",
             strokeThickness: 3,
@@ -2126,7 +2113,7 @@ export class WorldScene extends Phaser.Scene {
       let h = 0;
       for (const ch of m.kind) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       const body = new Phaser.Display.Color().setFromHSV((h % 360) / 360, 0.45, 0.6).color;
-      entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0, hp: m.hp, bar: m.bar, size: m.height, action: m.action, locked: locked === `mob:${m.id}` });
+      entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, mobKind: m.kind, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0, hp: m.hp, bar: m.bar, size: m.height, action: m.action, locked: locked === `mob:${m.id}` });
     }
     const fx = [...fight.fx, ...this.fx3dExtra.splice(0), ...takeFloats3d()];
     return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx, things: this.things3d(), lines: this.gather?.fishingLines() ?? [] };
@@ -2772,7 +2759,7 @@ export class WorldScene extends Phaser.Scene {
     const label = this.add
       .text(p.x, p.y - PLAYER_RADIUS - 4, nameLine(p.name, "", isMe), {
         fontFamily: "system-ui, sans-serif",
-        fontSize: "11px",
+        fontSize: "10px",
         color: "#f3e6c8",
         stroke: "#000000",
         strokeThickness: 3,

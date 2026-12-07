@@ -1,13 +1,14 @@
 // Art direction (owner request): photograph every 3D gallery scene, so each visual upgrade can be
 // scored on exactly the same views. Uses the Edge browser already on the PC (playwright-core).
-//   npm run shots -- <out-folder> [scene ids…]
+//   npm run shots -- <out-folder> [scene ids…] [--2d]   (--2d: the 2D view instead)
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 
 const out = resolve(process.argv[2] ?? ".art-shots/latest");
-const only = process.argv.slice(3);
+const flat = process.argv.includes("--2d");
+const only = process.argv.slice(3).filter((a) => a !== "--2d");
 // "portrait-<kind>" asks for a close-up of one monster (not in scenes.json; for checking models).
 const listed = JSON.parse(readFileSync(new URL("./scenes.json", import.meta.url), "utf8"));
 const scenes = [...listed.filter((s) => !only.length || only.includes(s.id)), ...only.filter((id) => id.startsWith("portrait-")).map((id) => ({ id }))];
@@ -40,7 +41,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   page.on("pageerror", (e) => console.log("page error:", e.message));
   for (const s of scenes) {
-    await page.goto(`http://localhost:${PORT}/gallery/?scene=${s.id}`);
+    await page.goto(`http://localhost:${PORT}/${flat ? "gallery2d" : "gallery"}/?scene=${s.id}`);
     await page.waitForFunction(() => window.__galleryReady === true, null, { timeout: 60_000 });
     await page.waitForTimeout(600);
     await page.screenshot({ path: resolve(out, `${s.id}.png`) });
