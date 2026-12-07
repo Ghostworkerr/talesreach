@@ -13,6 +13,7 @@ import {
   type ListingRecord, type Offer, type OrderRecord, type PlanResult, type TradePlan,
 } from "./market.js";
 import { planGuildPut, planGuildTake } from "./guildChest.js";
+import { planLegacy, type LegacyInput, type LegacyPlan } from "./legacy.js";
 import { planHouseholdPut, planHouseholdTake, planSplitChest } from "./bonds.js";
 import { KIT_VERSION, planExchange, planGrant, planKit, planMove, type ExchangeRequest, type ExchangeResult, type Grant, type MoveResult } from "./inventory.js";
 
@@ -200,6 +201,13 @@ export interface AccountStore {
   topBounties(limit: number): Promise<{ accountId: string; name: string; dob: string; coins: number }[]>;
   /** Task 3.7c: family name, crest and adopted children (JSON the server checks on load). */
   family(accountId: string): Promise<string>;
+  /**
+   * Task 4.4: retire the character and carry on as a grown child, in one transaction (name, look,
+   * skills, reputation, romance, family line; the inheritance tax taken and logged).
+   */
+  retire(accountId: string, input: LegacyInput, minMs: number): Promise<LegacyPlan | { ok: false; why: "name taken" | "missing" }>;
+  /** Families with a line, for the Great Houses list: their saved family JSON and the account's age group input. */
+  families(limit: number): Promise<{ name: string; dob: string; family: string }[]>;
   saveFamily(accountId: string, json: string): Promise<void>;
   /** Hand one of an item from your bags to a villager (a gift, a ring): gone for good, logged. */
   giveAway(accountId: string, itemId: string, reason: string): Promise<{ result: "ok"; def: string } | { result: "missing" }>;
@@ -956,6 +964,37 @@ export class SqlAccountStore implements AccountStore {
   async family(accountId: string): Promise<string> {
     const [a] = await this.db.select({ f: accounts.family }).from(accounts).where(eq(accounts.id, accountId));
     return a?.f ?? "";
+  }
+
+  async retire(accountId: string, input: LegacyInput, minMs: number) {
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+        if (!a) return { ok: false as const, why: "missing" as const };
+        const plan = planLegacy({ ...a, createdAt: a.createdAt.getTime() }, input, minMs);
+        if (!plan.ok) return plan;
+        await tx.update(accounts).set(plan.set).where(eq(accounts.id, accountId));
+        if (plan.tax) {
+          await tx.insert(economyLog).values({
+            accountId, coinsDelta: plan.set.coins - a.coins, chestDelta: plan.set.chestCoins - a.chestCoins,
+            coinsAfter: plan.set.coins, chestAfter: plan.set.chestCoins, reason: "inheritance_tax",
+          });
+        }
+        return plan;
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) return { ok: false as const, why: "name taken" as const };
+      throw err;
+    }
+  }
+
+  async families(limit: number) {
+    const rows = await this.db
+      .select({ name: accounts.name, dob: accounts.dob, family: accounts.family })
+      .from(accounts)
+      .where(sql`${accounts.family} like '%"line":[{%'`)
+      .limit(limit);
+    return rows;
   }
 
   async saveFamily(accountId: string, json: string) {
@@ -2216,6 +2255,23 @@ export class MemoryAccountStore implements AccountStore {
 
   async family(accountId: string) {
     return this.accounts.get(accountId)?.family ?? "";
+  }
+
+  async retire(accountId: string, input: LegacyInput, minMs: number) {
+    const a = this.accounts.get(accountId);
+    if (!a) return { ok: false as const, why: "missing" as const };
+    const lower = input.name.toLowerCase();
+    for (const o of this.accounts.values()) if (o.id !== accountId && o.name !== "" && o.name.toLowerCase() === lower) return { ok: false as const, why: "name taken" as const };
+    const plan = planLegacy({ ...a, createdAt: a.createdAt.getTime() }, input, minMs);
+    if (!plan.ok) return plan;
+    const before = { coins: a.coins, chest: a.chestCoins };
+    Object.assign(a, plan.set);
+    if (plan.tax) this.addLog(a, a.coins - before.coins, a.chestCoins - before.chest, "inheritance_tax");
+    return plan;
+  }
+
+  async families(limit: number) {
+    return [...this.accounts.values()].filter((a) => a.family.includes('"line":[{')).slice(0, limit).map((a) => ({ name: a.name, dob: a.dob, family: a.family }));
   }
 
   async saveFamily(accountId: string, json: string) {

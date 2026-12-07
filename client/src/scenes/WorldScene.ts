@@ -86,6 +86,7 @@ import { QuestArrow } from "../ui/questArrow";
 import { FurnitureView } from "../furnitureView";
 import { HomeUi } from "../ui/buildPanel";
 import { DishesView } from "../dishView";
+import { legacyPlaying } from "../ui/familyTab";
 import { TargetLock, type LockInfo, type LockKind } from "../targetLock";
 import { levelBand, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
@@ -758,6 +759,7 @@ export class WorldScene extends Phaser.Scene {
         room.onMessage("adoptScene", (m: { id: string; name: string; look: Appearance }) => this.adoptScene(m.id, m.name, m.look));
         room.onMessage("childPlay", (m: { id: string; child: string }) => this.childPlay(m.id, m.child));
         room.onMessage("crestGlow", (m: { id: string }) => this.crestGlow(m.id));
+        room.onMessage("passing", (m: { id: string }) => this.passing(m.id));
         // Houses (task 3.6b).
         this.housePanel = new HousePanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
@@ -953,6 +955,12 @@ export class WorldScene extends Phaser.Scene {
         this.room = null;
         if (code === 4001) {
           say("You're playing on another device or tab now.");
+          return;
+        }
+        if (code === 4002) {
+          // Task 4.4: passed the family on — come back as the heir once the scene has played.
+          const wait = () => (legacyPlaying ? setTimeout(wait, 200) : location.reload());
+          setTimeout(wait, 600);
           return;
         }
         // Couldn't reconnect in time: start fresh (you'll be back at the inn or your bed).
@@ -1852,6 +1860,24 @@ export class WorldScene extends Phaser.Scene {
     const shine = this.add.circle(art.x, art.y - 8, 4, 0xfff2b0, 0.8).setDepth(200_002).setBlendMode(Phaser.BlendModes.ADD);
     this.tweens.add({ targets: shine, scale: 4, alpha: 0, delay: 450, duration: 600, onComplete: () => shine.destroy() });
     this.tweens.add({ targets: art, alpha: 0, delay: 2400, duration: 500, onComplete: () => art.destroy() });
+  }
+
+  /** Task 4.4: someone passes the family on — a candle, soft light, and they fade gently away. */
+  private passing(id: string) {
+    const a = this.avatars.get(id);
+    if (!a) return;
+    const x = a.view.feet.x;
+    const y = a.view.feet.y;
+    const candle = this.add.text(x, y - 30, "🕯️", { fontSize: "9px", resolution: 4 }).setOrigin(0.5).setDepth(200_002).setAlpha(0);
+    this.tweens.add({ targets: candle, alpha: 1, y: y - 34, duration: 700, ease: "Sine.easeOut" });
+    const glow = this.add.circle(x, y - 10, 10, 0xfff2c0, 0.5).setDepth(200_001).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+    this.tweens.add({ targets: glow, alpha: { from: 0, to: 0.6 }, scale: 2.4, yoyo: true, duration: 900, onComplete: () => glow.destroy() });
+    this.tweens.add({ targets: a.view.root, alpha: 0.15, delay: 500, duration: 1000 });
+    for (let i = 0; i < 10; i++) {
+      const s = this.add.text(x + (Math.random() - 0.5) * 16, y - 6, "✨", { fontSize: "5px", resolution: 4 }).setOrigin(0.5).setDepth(200_001);
+      this.tweens.add({ targets: s, y: s.y - 24 - Math.random() * 12, alpha: 0, delay: 300 + i * 90, duration: 1100, onComplete: () => s.destroy() });
+    }
+    this.tweens.add({ targets: candle, alpha: 0, delay: 2200, duration: 500, onComplete: () => candle.destroy() });
   }
 
   /** A coronation: a golden crown descends onto their head, light bursts, petals of gold fall. */

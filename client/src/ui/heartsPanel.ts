@@ -93,6 +93,11 @@ export class HeartsPanel {
       rerender: () => {
         if (this.open && this.tab === "family") this.render();
       },
+      openFamily: () => {
+        this.tab = "family";
+        if (!this.open) this.toggle();
+        else this.render();
+      },
     });
 
     // Friends and bonds between players (task 3.7b).

@@ -1,7 +1,8 @@
 import type { Room } from "@colyseus/sdk";
 import {
   ADOPT_FEE, CREST_COLOURS, CREST_COLOUR_NAMES, CREST_EMBLEMS, CREST_SHAPES, DEFAULT_CREST, EMBLEM_ICONS, FAMILY_NAME_FEE, ITEMS, MAX_CHILDREN, STAGE_NAMES,
-  type Appearance, type Crest, type FamilyView, type OrphanView,
+  INHERIT_TAX_PCT,
+  type Appearance, type Crest, type FamilyView, type GreatHouseView, type OrphanView,
 } from "@talesreach/shared";
 import { drawDoll } from "../doll";
 import { audio } from "../audio";
@@ -12,6 +13,8 @@ export interface FamilyHost {
   /** The character sheet image, for portraits (null until loaded). */
   sheet(): CanvasImageSource | null;
   rerender(): void;
+  /** Open the 💞 sheet on the Family tab. */
+  openFamily(): void;
 }
 
 /** Friendly words for refusals (task 3.7c). */
@@ -23,6 +26,14 @@ export const FAMILY_REFUSALS: Record<string, string> = {
   "no family name": "Choose a family name first.",
   "played today": "You've already spent time with them today. They loved it!",
   "not at home": "Go home to spend time with your children.",
+  // Task 4.4: passing the line on.
+  "no heir": "Choose one of your grown children to carry on.",
+  "not grown": "Only a grown child can carry on the family.",
+  "too soon": "You haven't lived long enough yet to pass on the family.",
+  married: "Not while you're married to another player — that bond is between the two of you.",
+  wanted: "Not while you're Wanted. Settle your bounty first.",
+  "name taken": "Someone already goes by that name — choose another.",
+  "too far": "Speak with Sister Ama at the chapel to open the family register.",
 };
 
 /** A crest as HTML: the shield shape in its colour, a stripe, and the emblem. */
@@ -52,6 +63,9 @@ export class FamilyUi {
   view: FamilyView | null = null;
   private draft: Crest = { ...DEFAULT_CREST };
   private readonly picker: HTMLElement;
+  private houses: GreatHouseView[] | null = null;
+  /** The heir chosen in the register, waiting for "Pass on". */
+  private heir = "";
 
   constructor(
     private readonly root: HTMLElement,
@@ -69,6 +83,11 @@ export class FamilyUi {
       if (v.crest && !v.sharedName) this.draft = { ...v.crest };
       host.rerender();
     });
+    room.onMessage("greatHouses", (h: GreatHouseView[]) => {
+      this.houses = h;
+      host.rerender();
+    });
+    room.onMessage("legacy", (m: LegacyCutscene) => legacyCutscene(root, host.sheet(), m));
     room.onMessage("orphans", (m: { orphans: OrphanView[]; fee: number; refusal: string }) => this.openOrphanage(m));
     room.onMessage("familyEvent", (m: { kind: string; name: string; text?: string }) => {
       if (m.kind === "adopted") {
@@ -95,9 +114,44 @@ export class FamilyUi {
 
   /** `orphanage:open` from Sister Ama's conversation. */
   choose(id: string): boolean {
+    if (id === "legacy:open") {
+      this.room.send("familyInfo", {});
+      this.room.send("greatHouses", {});
+      this.host.openFamily();
+      return true;
+    }
     if (id !== "orphanage:open") return false;
     this.room.send("orphanage", {});
     return true;
+  }
+
+  /** Task 4.4: the family line, its prestige, and passing the family on to a grown child. */
+  private legacyHtml(v: FamilyView): string {
+    const L = v.legacy;
+    if (!L) return "";
+    const years = (a: { from: number; to: number }) => `${new Date(a.from).toLocaleDateString()} – ${new Date(a.to).toLocaleDateString()}`;
+    const line = L.line.length
+      ? `<ol class="dynasty">${L.line
+          .map((a, i) => `<li><span class="pic" data-anc="${i}"></span><div><b>${a.title ? `${esc(a.title)} ` : ""}${esc(a.name)}</b><div class="note">${years(a)} · ⭐ ${a.fame} Fame${a.kin.length ? ` · siblings of the heir: ${a.kin.map(esc).join(", ")}` : ""}</div></div></li>`)
+          .join("")}<li class="now"><b>You</b> <span class="chip">Generation ${L.gen}</span></li></ol>`
+      : `<p class="note">You are the founder of your line — generation 1.</p>`;
+    const grown = v.children.filter((c) => c.stage === "grown");
+    const ready = L.readyAt > Date.now() ? Math.ceil((L.readyAt - Date.now()) / 86_400_000) : 0;
+    let pass: string;
+    if (ready) pass = `<p class="note">You may pass the family on in ${ready} day${ready === 1 ? "" : "s"}.</p>`;
+    else if (L.canRetire) pass = `<p class="note">${esc(FAMILY_REFUSALS[L.canRetire] ?? L.canRetire)}</p>`;
+    else if (!grown.length) pass = `<p class="note">When one of your children is grown, they can carry on the family.</p>`;
+    else
+      pass = `<form class="retire"><p class="note">Retire this character and carry on as one of your grown children. They keep your home, plots, stall, bags, chest, guild, friends, crest and any title; inherit half your skills, Fame and standing, and 🪙 ${L.inherit} (less ${INHERIT_TAX_PCT}% inheritance tax). Infamy is not inherited. <b>This can't be undone.</b> Speak with Sister Ama at the chapel to do it.</p>
+        <div class="row">${grown.map((c) => `<label class="heir"><input type="radio" name="heir" value="${c.id}" ${this.heir === c.id ? "checked" : ""}> ${esc(c.name)}</label>`).join("")}</div>
+        <label>New given name (optional) <input name="n" maxlength="16" autocomplete="off" placeholder="Keep their name"></label>
+        <button class="btn small danger">🕯️ Pass on the family</button></form>`;
+    const houses = this.houses
+      ? this.houses.length
+        ? `<ol class="houses">${this.houses.map((h) => `<li><b>${esc(h.family)}</b> <span class="note">${h.gens} generations · ${h.prestige} prestige · head: ${esc(h.head)}</span></li>`).join("")}</ol>`
+        : `<p class="note">No great houses yet — be the first line to reach a second generation.</p>`
+      : `<p><button type="button" class="btn small" data-houses>📜 Show the great houses</button></p>`;
+    return `<h3>🕯️ The family line</h3><p class="note">Prestige ${L.prestige} · generation ${L.gen}</p>${line}${pass}<h3>🏰 Great houses</h3>${houses}`;
   }
 
   html(): string {
@@ -128,7 +182,7 @@ export class FamilyUi {
       ? `Sister Ama looks after the chapel orphanage. With a home to raise them in, you can adopt up to ${MAX_CHILDREN} children (${ADOPT_FEE} coins to the orphanage). They grow up over a few weeks; spend time with them at home and, once they're old enough, they'll help out each day.`
       : "When you're an adult you'll be able to adopt children from the chapel orphanage. You can take a family name and crest now.";
     return `<div class="family-head">${crest}<div><h3>${title}</h3>${shared}</div></div>${nameForm}${crestForm}
-      <h3>🧸 Children</h3><p class="note">${how}</p><ul class="children">${kids || "<li class='note'>No children yet.</li>"}</ul>`;
+      <h3>🧸 Children</h3><p class="note">${how}</p><ul class="children">${kids || "<li class='note'>No children yet.</li>"}</ul>${this.legacyHtml(v)}`;
   }
 
   hook(panel: HTMLElement) {
@@ -149,6 +203,22 @@ export class FamilyUi {
     panel.querySelectorAll<HTMLButtonElement>("[data-emblem]").forEach((b) => b.addEventListener("click", () => ((this.draft.emblem = b.dataset.emblem as Crest["emblem"]), redraw())));
     panel.querySelector("[data-save-crest]")?.addEventListener("click", () => this.room.send("familyCrest", { ...this.draft }));
     panel.querySelectorAll<HTMLButtonElement>("[data-play]").forEach((b) => b.addEventListener("click", () => this.room.send("childPlay", { child: b.dataset.play! })));
+    panel.querySelector("[data-houses]")?.addEventListener("click", () => this.room.send("greatHouses", {}));
+    panel.querySelectorAll<HTMLInputElement>("input[name=heir]").forEach((r) => r.addEventListener("change", () => (this.heir = r.value)));
+    panel.querySelector<HTMLFormElement>("form.retire")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target as HTMLFormElement);
+      const child = String(f.get("heir") ?? "");
+      const name = String(f.get("n") ?? "").trim();
+      const heir = this.view?.children.find((c) => c.id === child);
+      if (!heir) return this.host.toast("Choose which child will carry on.");
+      if (!confirm(`Pass the family on to ${name || heir.name}? Your current character retires for good.`)) return;
+      this.room.send("retire", name ? { child, name } : { child });
+    });
+    panel.querySelectorAll<HTMLElement>(".dynasty .pic").forEach((el) => {
+      const look = this.view?.legacy?.line[Number(el.dataset.anc)]?.look;
+      if (look) el.append(portrait(this.host.sheet(), look, 2.5));
+    });
     panel.querySelectorAll<HTMLElement>(".children .pic").forEach((el) => {
       try {
         el.append(portrait(this.host.sheet(), JSON.parse(el.dataset.look!) as Appearance, el.dataset.stage === "grown" ? 3 : 2.5));
@@ -196,6 +266,39 @@ export class FamilyUi {
     this.closeOrphanage();
     return true;
   }
+}
+
+interface LegacyCutscene {
+  from: string;
+  to: string;
+  family: string;
+  gen: number;
+  look: Appearance;
+  oldLook: Appearance | null;
+  tax: number;
+}
+
+/** True while the passing-on scene plays (the scene waits for it before reloading as the heir). */
+export let legacyPlaying = false;
+
+/** Task 4.4: the old portrait fades, the heir's appears — "The X line continues". */
+function legacyCutscene(root: HTMLElement, sheet: CanvasImageSource | null, m: LegacyCutscene) {
+  legacyPlaying = true;
+  const el = document.createElement("div");
+  el.className = "legacy-scene";
+  el.setAttribute("role", "dialog");
+  el.innerHTML = `<div class="frames"><span class="old"></span><span class="arrow">➜</span><span class="new"></span></div>
+    <h2>${m.family ? `The ${esc(m.family)} line continues` : "The family continues"}</h2>
+    <p>${esc(m.from)} rests at last. ${esc(m.to)} carries on — generation ${m.gen}.</p>
+    ${m.tax ? `<p class="note">🪙 ${m.tax} paid in inheritance tax.</p>` : ""}`;
+  if (m.oldLook) el.querySelector(".old")!.append(portrait(sheet, m.oldLook, 6));
+  el.querySelector(".new")!.append(portrait(sheet, m.look, 6));
+  root.append(el);
+  audio.play("jingleQuest", { volume: 0.5 });
+  el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, fill: "forwards" });
+  el.querySelector(".old")!.animate([{ opacity: 1, filter: "none" }, { opacity: 0.25, filter: "grayscale(1) sepia(0.6)" }], { duration: 1600, delay: 400, fill: "forwards" });
+  el.querySelector(".new")!.animate([{ opacity: 0, transform: "scale(0.8)" }, { opacity: 1, transform: "scale(1)" }], { duration: 900, delay: 1500, fill: "forwards", easing: "ease-out" });
+  setTimeout(() => (legacyPlaying = false), 3200);
 }
 
 function esc(s: string): string {

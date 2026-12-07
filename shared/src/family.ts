@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LegacyView } from "./legacy.js";
 import { Appearance } from "./appearance.js";
 
 /**
@@ -95,6 +96,8 @@ export interface FamilyView {
   /** Shared from your spouse (you haven't chosen your own). */
   sharedName: boolean;
   children: ChildView[];
+  /** Task 4.4: the family line and passing on. */
+  legacy: LegacyView;
 }
 /** Who lives at the cottage you're standing in (sent on the way in; anyone visiting sees them). */
 export interface HouseholdView {

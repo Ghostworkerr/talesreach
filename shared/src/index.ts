@@ -36,3 +36,4 @@ export * from "./bonds.js";
 export * from "./family.js";
 export * from "./realm.js";
 export * from "./commerce.js";
+export * from "./legacy.js";

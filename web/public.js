@@ -62,6 +62,25 @@
     }, news);
   }
 
+  // ------------------------------------------------------------------ the Great Houses (task 4.4)
+  var houses = document.getElementById("houses");
+  if (houses) {
+    load("/api/public/houses", function (data) {
+      houses.textContent = "";
+      var list = (data && data.houses) || [];
+      if (!list.length) {
+        houses.appendChild(el("li", "waking", "No family has passed its line to an heir yet. Will yours be the first?"));
+        return;
+      }
+      list.forEach(function (h) {
+        var li = el("li", "house");
+        li.appendChild(el("b", "", h.family));
+        li.appendChild(el("span", "", " — generation " + h.gens + ", headed by " + h.head + " · prestige " + h.prestige));
+        houses.appendChild(li);
+      });
+    }, houses);
+  }
+
   // ------------------------------------------------------------------ Most Wanted
   var posters = document.getElementById("posters");
   if (posters) {

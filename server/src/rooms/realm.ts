@@ -991,6 +991,34 @@ export class Realm {
     client.send("realm", view);
   }
 
+  /** Task 4.4: the office or knighthood an account holds, as words ("Queen of the Vale", "Dame"). */
+  nobleTitle(accountId: string): string {
+    const o = this.officeOf(accountId);
+    if (o) return officeTitle(o, this.state.offices[o]!.style);
+    const k = this.state.knights.find((x) => x.accountId === accountId);
+    return k ? rankWord("knight", k.style) : "";
+  }
+
+  /** Task 4.4: a character passed on — their office and knighthood go to the heir. */
+  async inherit(accountId: string, oldName: string, heir: string) {
+    const o = this.officeOf(accountId);
+    const k = this.state.knights.find((x) => x.accountId === accountId);
+    if (!o && !k) return;
+    if (o) {
+      const s = this.state.offices[o]!;
+      s.name = heir;
+      s.since = this.now();
+      this.decree(`${OFFICE_ICONS[o]} ${oldName} has passed on the line; ${heir} inherits the seat as ${officeTitle(o, s.style)}.`);
+      if (o === "monarch") this.h.broadcast("notice", { text: `👑 ${oldName} passes the crown to their heir. Long live ${heir}!` });
+    }
+    if (k) {
+      k.name = heir;
+      if (!o) this.decree(`⚔️ ${heir} inherits the knighthood of ${oldName}.`);
+    }
+    await this.save();
+    this.sendAll();
+  }
+
   /** For tests and the admin: who holds an office. */
   holder(o: OfficeId): string | undefined {
     return this.state.offices[o]?.accountId;

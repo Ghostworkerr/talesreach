@@ -5,6 +5,7 @@ import { getAccountStore } from "../services.js";
 import { publicId } from "../db/store.js";
 import type { WorldRoom } from "../rooms/WorldRoom.js";
 import { limiter } from "./accounts.js";
+import { greatHouses } from "../rooms/family.js";
 
 /** What the public Most Wanted page shows for each outlaw. */
 export interface PublicWanted {
@@ -43,6 +44,7 @@ export function publicRoutes(app: express.Application, perMinute = 60) {
   };
   const herald = cached(async () => ({ news: await getAccountStore().news(40), at: Date.now() }));
   const wanted = cached(async () => ({ entries: await mostWanted(), at: Date.now() }));
+  const houses = cached(async () => ({ houses: await greatHouses(20), at: Date.now() }));
 
   const open = (res: express.Response) => {
     res.set("Access-Control-Allow-Origin", "*");
@@ -55,6 +57,11 @@ export function publicRoutes(app: express.Application, perMinute = 60) {
   app.get("/api/public/wanted", limit, (_req, res) => {
     open(res);
     wanted().then((v) => res.json(v), () => res.status(503).json({ error: "unavailable" }));
+  });
+  // Task 4.4: the Great Houses (family lines of adult players, by prestige).
+  app.get("/api/public/houses", limit, (_req, res) => {
+    open(res);
+    houses().then((v) => res.json(v), () => res.status(503).json({ error: "unavailable" }));
   });
 }
 

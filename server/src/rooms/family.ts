@@ -1,9 +1,10 @@
 import type { Client } from "@colyseus/core";
 import {
   ADOPT_FEE, Appearance, CHILD_CARE_MS, CHILD_HELP_MS, CHILD_PLAY_MS, CHILD_STAGES, Crest, DEFAULT_CREST, FAMILY_NAME_FEE, FAMILY_RENAME_MS, ITEMS,
-  MAX_CHILDREN, OFFICIANT, ORPHANS_OFFERED, STAGE_DAYS,
+  LEGACY_MIN_MS, LEGACY_NPC, inheritTax, prestige, type GreatHouseView, type LegacyView,
+  LINE_MAX, MAX_CHILDREN, OFFICIANT, ORPHANS_OFFERED, STAGE_DAYS,
   ageGroup, checkName, childStage, crestCode,
-  type ClientMessage, type FamilyView, type HouseholdView,
+  type Ancestor, type ClientMessage, type FamilyView, type HouseholdView,
 } from "@talesreach/shared";
 import { getAccountStore, news } from "../services.js";
 import type { Account } from "../db/store.js";
@@ -27,6 +28,11 @@ export interface FamilyHooks {
   sendWallet(client: Client): Promise<unknown>;
   refreshInventory(sid: string): Promise<unknown>;
   notifyNear(sid: string, type: string, msg: unknown): void;
+  /** Task 4.4: coins in purse and chest; Wanted stars; the noble title an account holds; carry out a retirement. */
+  purse(sid: string): Promise<number>;
+  wanted(sid: string): number;
+  nobleTitle(accountId: string): string;
+  retire(sid: string, input: { childId: string; name: string; title: string }): Promise<void>;
   now?(): number;
 }
 
@@ -46,9 +52,12 @@ interface FamilyData {
   children: ChildData[];
   /** When I last spent time with each child (mine or my spouse's), by child id. */
   played: Record<string, number>;
+  /** Task 4.4: the generations before me, oldest first; when this character began (0 = the account's start). */
+  line: Ancestor[];
+  since: number;
 }
 
-const empty = (): FamilyData => ({ name: "", crest: null, renamed: 0, children: [], played: {} });
+const empty = (): FamilyData => ({ name: "", crest: null, renamed: 0, children: [], played: {}, line: [], since: 0 });
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /** Read saved data, keeping only what passes today's rules (never trust old or odd JSON). */
@@ -78,10 +87,34 @@ export function parseFamily(json: string): FamilyData {
   if (raw.played && typeof raw.played === "object") {
     for (const [k, v] of Object.entries(raw.played as Record<string, unknown>).slice(0, 12)) if (/^c[0-9a-z]{4,12}$/.test(k)) out.played[k] = num(v);
   }
+  if (Array.isArray(raw.line)) {
+    for (const a of (raw.line as Record<string, unknown>[]).slice(-LINE_MAX)) {
+      const n = typeof a?.name === "string" ? checkName(a.name) : null;
+      if (!n || n.problem) continue;
+      const look = Appearance.safeParse(a.look);
+      const kin = Array.isArray(a.kin) ? (a.kin as unknown[]).flatMap((k) => (typeof k === "string" && !checkName(k).problem ? [checkName(k).name] : [])).slice(0, MAX_CHILDREN) : [];
+      out.line.push({ name: n.name, look: look.success ? look.data : null, from: num(a.from), to: num(a.to), fame: Math.max(0, Math.floor(num(a.fame))), title: typeof a.title === "string" ? a.title.slice(0, 40) : "", kin });
+    }
+  }
+  out.since = num(raw.since);
   return out;
 }
 
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)]!;
+
+/** Task 4.4: the Great Houses of the Vale — family lines by prestige (adults only; minors are never listed). */
+export async function greatHouses(limit = 10): Promise<GreatHouseView[]> {
+  const rows = await getAccountStore().families(500);
+  return rows
+    .filter((r) => ageGroup(r.dob) === "adult" && r.name)
+    .map((r) => {
+      const f = parseFamily(r.family);
+      return { family: f.name || `the line of ${f.line[0]?.name ?? r.name}`, crest: crestCode(f.crest), gens: f.line.length + 1, prestige: prestige(f.line), head: r.name };
+    })
+    .filter((h) => h.gens > 1)
+    .sort((a, b) => b.prestige - a.prestige || b.gens - a.gens)
+    .slice(0, limit);
+}
 
 /**
  * Task 3.7c: adoption, children and family names. The client only asks ("adopt child 2", "name
@@ -336,6 +369,47 @@ export class Family {
     if (client) this.sendView(client);
   }
 
+  // ------------------------------------------------------------------ task 4.4: legacy and dynasties
+  private async legacyView(sid: string, d: FamilyData): Promise<LegacyView> {
+    const account = this.h.account(sid);
+    const now = this.now();
+    const since = d.since || (account ? new Date(account.createdAt).getTime() : now);
+    const readyAt = since + LEGACY_MIN_MS > now ? since + LEGACY_MIN_MS : 0;
+    const coins = await this.h.purse(sid);
+    return {
+      gen: d.line.length + 1, line: d.line, prestige: prestige(d.line),
+      readyAt, canRetire: this.retireRefusal(sid, readyAt), inherit: coins - inheritTax(coins),
+    };
+  }
+
+  private retireRefusal(sid: string, readyAt: number): string {
+    if (readyAt) return "too soon";
+    if (this.h.spouseId(sid)) return "married";
+    if (this.h.wanted(sid) > 0) return "wanted";
+    return "";
+  }
+
+  /** Pass on: retire this character at the chapel and carry on as a grown child. */
+  async retire(client: Client, msg: ClientMessage<"retire">) {
+    const sid = client.sessionId;
+    const account = this.h.account(sid);
+    const d = this.data.get(sid);
+    if (!account || !d) return;
+    if (!this.h.near(client, LEGACY_NPC)) return this.h.reject(client, "too far");
+    const child = d.children.find((c) => c.id === msg.child);
+    if (!child) return this.h.reject(client, "no heir");
+    if (childStage(child.adopted, this.now()) !== "grown") return this.h.reject(client, "not grown");
+    const why = this.retireRefusal(sid, (await this.legacyView(sid, d)).readyAt);
+    if (why) return this.h.reject(client, why);
+    const n = checkName(msg.name?.trim() ? msg.name : child.name);
+    if (n.problem) return this.h.reject(client, "bad name");
+    await this.h.retire(sid, { childId: child.id, name: n.name, title: this.h.nobleTitle(account.id) });
+  }
+
+  async sendGreatHouses(client: Client) {
+    client.send("greatHouses", await greatHouses());
+  }
+
   sendView(client: Client) {
     const sid = client.sessionId;
     const d = this.data.get(sid);
@@ -350,6 +424,7 @@ export class Family {
         crest: d.name ? d.crest : spouse?.crest ?? null,
         renameAt: d.renamed ? d.renamed + FAMILY_RENAME_MS : 0,
         sharedName: !d.name && !!spouse?.name,
+        legacy: await this.legacyView(sid, d),
         children: kids.map(({ child, spouses }) => {
           const stage = childStage(child.adopted, now);
           const next = CHILD_STAGES[CHILD_STAGES.indexOf(stage) + 1];

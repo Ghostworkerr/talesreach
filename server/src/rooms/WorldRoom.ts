@@ -2,6 +2,7 @@ import { Room, ServerError, type Client, type Deferred } from "@colyseus/core";
 import { StateView } from "@colyseus/schema";
 import {
   type SkillId,
+  LEGACY_MIN_MS,
   type StallId,
   stallDef,
   BLESSING_COOLDOWN_MS,
@@ -29,7 +30,7 @@ import {
 import { CampState, DishState, FurnitureState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
-import { getAccountStore } from "../services.js";
+import { getAccountStore, news } from "../services.js";
 import type { Account } from "../db/store.js";
 import { storedAppearance } from "../http/accounts.js";
 import { Social } from "./social.js";
@@ -49,7 +50,8 @@ import { HOUSE_MAP, Housing, WARD_MAP } from "./housing.js";
 import { GuildHall } from "./guildHall.js";
 import { Romance } from "./romance.js";
 import { Bonds } from "./bonds.js";
-import { Family } from "./family.js";
+import { Family, parseFamily } from "./family.js";
+import { treasury } from "../treasury.js";
 import { Realm } from "./realm.js";
 import { Stalls } from "./stalls.js";
 import { NPC_DEFS } from "../world/npcs.js";
@@ -98,6 +100,7 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   boardOpen: 500,
   marketOpen: 500,
   stallOpen: 300,
+  greatHouses: 2_000,
   grant: 500,
 };
 
@@ -250,6 +253,14 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     sessions: () => this.clients.map((c) => c.sessionId),
     sessionOf: (accountId) => [...this.accountBySession.entries()].find(([, a]) => a.id === accountId)?.[0],
     spouseId: (sid) => this.bonds.spouseId(sid),
+    purse: async (sid) => {
+      const a = this.accountBySession.get(sid);
+      const w = a ? await getAccountStore().wallet(a.id) : null;
+      return w ? w.coins + w.chest : 0;
+    },
+    wanted: (sid) => this.law.wanted(sid),
+    nobleTitle: (accountId) => this.realm.nobleTitle(accountId),
+    retire: (sid, input) => this.retireCharacter(sid, input),
     ownsHouse: async (accountId) => (await getAccountStore().houses()).some((h) => h.ownerId === accountId),
     instance: (sid) => this.housing.instance(sid),
     ownerOf: (plot) => this.housing.recordOf(plot)?.ownerId,
@@ -577,7 +588,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       hello: (sid, npc) => this.romance.hello(sid, npc),
       romanceOptions: (sid, npc) => [
         ...this.romance.options(sid, npc),
-        ...(npc === OFFICIANT ? [{ id: "orphanage:open", label: "🧸 Visit the orphanage" }] : []),
+        ...(npc === OFFICIANT ? [{ id: "orphanage:open", label: "🧸 Visit the orphanage" }, { id: "legacy:open", label: "🕯️ The family register" }] : []),
         ...(npc === CROWN_NPC ? [{ id: "realm:open", label: "👑 Matters of the realm" }] : []),
       ],
     });
@@ -729,6 +740,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("stallTake", (client, msg) => void this.stalls.take(client, msg).catch(() => undefined));
     this.handle("stallBuy", (client, msg) => void this.stalls.buy(client, msg).catch(() => undefined));
     this.handle("stallLeave", (client, msg) => void this.stalls.leave(client, msg).catch(() => undefined));
+    this.handle("retire", (client, msg) => void this.family.retire(client, msg).catch(() => undefined));
+    this.handle("greatHouses", (client) => void this.family.sendGreatHouses(client).catch(() => undefined));
     this.handle("answerChallenge", (client, msg) => void this.realm.answerChallenge(client, msg).catch(() => undefined));
     this.handle("pray", (client) => this.pray(client));
     this.handle("sit", (client, msg) => this.sit(client, msg.target));
@@ -1050,7 +1063,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.bonds.leave(client.sessionId);
     this.family.leave(client.sessionId);
     this.realm.leave(client.sessionId);
-    if (account) void this.saveSkillsOf(client.sessionId, account.id);
+    const retired = this.retired.delete(client.sessionId);
+    if (account && !retired) void this.saveSkillsOf(client.sessionId, account.id);
     const here = this.state.players.get(client.sessionId);
     if (account && here) {
       const place = { map: here.map, x: Math.round(here.x), y: Math.round(here.y), weapon: this.combat?.borrowedWeapon(client.sessionId) ?? "" };
@@ -1063,11 +1077,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     const law = this.law.leave(client.sessionId);
     if (account && law) void getAccountStore().saveLaw(account.id, law).catch(() => undefined);
     const rep = this.reps.leave(client.sessionId);
-    if (account && rep) void getAccountStore().saveReputation(account.id, rep).catch(() => undefined);
+    if (account && rep && !retired) void getAccountStore().saveReputation(account.id, rep).catch(() => undefined);
     const journal = this.quests.leave(client.sessionId);
     if (account && journal) void getAccountStore().saveJournal(account.id, journal).catch(() => undefined);
     const needs = this.survival.leave(client.sessionId);
-    if (account && needs) void getAccountStore().saveNeeds(account.id, needs).catch(() => undefined);
+    if (account && needs && !retired) void getAccountStore().saveNeeds(account.id, needs).catch(() => undefined);
     this.combat?.removePlayer(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.queues.delete(client.sessionId);
@@ -1284,9 +1298,39 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (xp) await getAccountStore().saveSkills(accountId, { ...xp } as Record<string, number>).catch(() => this.skillsDirty.add(sid));
   }
 
+  /** Sessions whose character just passed on (task 4.4): they're leaving; nothing more is done or saved for them. */
+  private readonly retired = new Set<string>();
+
+  /**
+   * Task 4.4: pass the line on. Everything the old character has in memory is saved first, then
+   * one store transaction rewrites the account as the heir; the session then closes (nothing
+   * of the old character is saved over it) and the player comes back as the heir.
+   */
+  private async retireCharacter(sid: string, input: { childId: string; name: string; title: string }) {
+    const account = this.accountBySession.get(sid);
+    const client = this.clients.find((c) => c.sessionId === sid);
+    if (!account || !client || this.retired.has(sid)) return;
+    const oldName = this.state.players.get(sid)?.name || account.name;
+    await this.saveSkillsOf(sid, account.id);
+    await getAccountStore().saveReputation(account.id, JSON.stringify(this.reps.of(sid))).catch(() => undefined);
+    const r = await getAccountStore().retire(account.id, { ...input, now: Date.now() }, LEGACY_MIN_MS);
+    if (!r.ok) return this.reject(client, r.why);
+    this.retired.add(sid);
+    void treasury().income(r.tax, "inherit", account.id).catch(() => undefined);
+    await this.realm.inherit(account.id, oldName, r.heir).catch(() => undefined);
+    const fam = parseFamily(r.set.family);
+    const line = fam.name ? `the ${fam.name} line` : "the family line";
+    void news().post("family", [{ name: oldName, dob: account.dob }, { name: r.heir, dob: account.dob }], (o, h) => `🕯️ ${o} has passed on ${line} after ${Math.max(1, Math.round((r.ancestor.to - r.ancestor.from) / 86_400_000))} days. ${h} carries it on — generation ${fam.line.length + 1}.`);
+    client.send("legacy", { from: oldName, to: r.heir, family: fam.name, gen: fam.line.length + 1, look: JSON.parse(r.set.appearance), oldLook: r.ancestor.look, tax: r.tax });
+    const p = this.state.players.get(sid);
+    if (p) this.notifyNear(p.map, p.x, p.y, "passing", { id: sid });
+    this.clock.setTimeout(() => client.leave(4002, "passed on"), 1500);
+  }
+
   /** Register a handler that only ever sees messages that passed the shared Zod schema. */
   private handle<T extends ClientMessageType>(type: T, fn: (client: Client, msg: ClientMessage<T>) => void) {
     this.onMessage(type, (client, payload: unknown) => {
+      if (this.retired.has(client.sessionId)) return;
       const parsed = parseClientMessage(type, payload);
       if (!parsed.ok) return this.reject(client, parsed.reason);
       const run = () => fn(client, parsed.data as ClientMessage<T>);

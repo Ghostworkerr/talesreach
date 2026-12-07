@@ -134,3 +134,7 @@ th { font-family: Georgia, serif; }
 .poster .button.small { margin-top: 8px; font-size: 14px; padding: 6px 10px; }
 .note { color: var(--ink-soft); font-size: 14px; }
 .posters > .waking { grid-column: 1 / -1; }
+/* Task 4.4: the Great Houses on the Herald page */
+.houses { padding-left: 1.4em; }
+.houses li { margin: 6px 0; }
+.houses li b { font-family: Georgia, serif; }
