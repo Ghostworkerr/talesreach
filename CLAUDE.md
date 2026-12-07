@@ -49,7 +49,8 @@ Read these before any task:
   Herald, Most Wanted as real HTML), `assets/`, `tests/`, `docs/`.
 - PostgreSQL (Neon or Supabase free tier) via Drizzle or Prisma.
 - Maps made in Tiled (.tmj); the server uses the same map for collision.
-- Hosting: client on Cloudflare Pages (talesreach.pages.dev); server on Render free tier
+- Hosting: client on Cloudflare Workers (https://talesreach.playtalesreach.workers.dev, game at /play/);
+  server on Render free tier (https://talesreach-server.onrender.com)
   (show a "The world is waking up…" screen while it spins up). Keep a Dockerfile so the
   server can move to any host.
 

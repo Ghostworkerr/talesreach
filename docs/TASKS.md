@@ -60,7 +60,7 @@ reached, with simple step-by-step instructions written for a non-programmer on a
 - [x] 2.12 Low-data mode, quality setting, "world is waking up" screen, load test with
       50 bot players, fresh security review session.
 - **Gate:** 10 people play an hour on mixed devices, nobody can teleport or dupe, half want
-  to return. Then public launch on talesreach.pages.dev and an itch.io page.
+  to return. Then public launch on https://talesreach.playtalesreach.workers.dev and an itch.io page.
 
 ## Phase 3 — The society
 - [x] 3.1 Player trading + market with listing fee and sales tax; orders board.
