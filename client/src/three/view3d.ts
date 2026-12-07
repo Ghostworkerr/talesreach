@@ -1,13 +1,15 @@
 import * as THREE from "three";
-import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, NO_COLOUR, parseTerrain, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
+import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, JUMP, NO_COLOUR, kindAt, parseTerrain, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
 import { ASSET_BASE } from "../portal";
 import type { Prefs, Quality } from "../prefs";
-import { BETA_MAPS, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
+import { BETA_MAPS, FURNITURE_HEIGHT, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
 import { NPC_LOOKS, VS, buildPerson, lookFromAppearance, lookFromNpcFrame, type Figure3, type FramePixels } from "./characters";
 import { buildMonster } from "./monsters";
 import { voxMesh } from "./voxelKit";
 import { buildTownscape, findTownscape, type PolyMesh, type Townscape } from "./buildings";
 import { buildProps, type PropKind } from "./props";
+import { buildThing, thingKey, type SnapThing } from "./things";
+export type { SnapThing };
 
 /** Props big enough to hide a person (they trigger the see-through silhouette). */
 const TALL_PROPS = new Set<PropKind>(["pine", "oak", "fruit", "dead", "deadTall", "pillar", "tentL"]);
@@ -46,6 +48,14 @@ export interface SnapEntity {
   npcFrame?: number;
   /** Monsters: what kind (each kind has its own model). */
   mobKind?: string;
+  /** A body gesture under way (swing, cast, crouch, bob, hurt) and how far through it is (0..1). */
+  gesture?: { kind: string; k: number };
+  /** Turned left (-1) or right (1) on purpose (at a tree, a fishing spot…). */
+  face?: number;
+  /** What their speech bubble says right now. */
+  say?: string;
+  /** You have them targeted (a ring under their feet). */
+  locked?: boolean;
 }
 export interface SnapTelegraph {
   kind: string;
@@ -64,6 +74,10 @@ export interface Snapshot {
   telegraphs: SnapTelegraph[];
   shots: { x: number; y: number; look: string }[];
   fx: { text: string; colour: string; x: number; y: number; big: boolean }[];
+  /** Gathering spots, crops, placed furniture, dishes, camps. */
+  things?: SnapThing[];
+  /** Fishing lines: who is fishing and where their bobber floats (world pixels). */
+  lines?: { id: string; x: number; y: number }[];
 }
 
 const TILE_PX = 16;
@@ -101,6 +115,8 @@ interface Figure {
   key: string;
   action: string;
   actAt: number;
+  /** Speech bubble over the head. */
+  bubble?: { text: string; sprite: THREE.Sprite };
 }
 
 interface Floater {
@@ -128,7 +144,8 @@ const SNOW_COLOUR = `#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
     vcol.b -= 4.0;
     vec3 tx = diffuseColor.rgb;
     float sat = max(tx.r, max(tx.g, tx.b)) - min(tx.r, min(tx.g, tx.b));
-    float snowy = 1.0 - smoothstep(0.08, 0.2, sat);
+    float warmth = tx.r - tx.b;
+    float snowy = 1.0 - smoothstep(0.13, 0.24, warmth);
     diffuseColor.rgb = mix(tx * 1.15, vec3(0.74, 0.78, 0.86), snowy);
   }
   diffuseColor *= vcol;
@@ -139,7 +156,7 @@ const SNOW_COLOUR = `#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
  * Indoors the whole front wall opens like a dolls' house. Outdoors only what lies on the line from
  * you to the camera turns see-through: a round window with a soft dotted rim.
  */
-function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night = true): M {
+function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night = true, shore = false): M {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCut = cutUniform;
     sh.uniforms.uCutWide = cutWide;
@@ -176,15 +193,63 @@ function withCutaway<M extends THREE.Material>(mat: M, overhead: boolean, night 
     const grade = night
       ? "\n  float nLum = dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11));\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, nLum * vec3(0.72, 0.9, 1.45), uNight * 0.7 * (1.0 - clamp((gl_FragColor.r - gl_FragColor.b) * 9.0, 0.0, 0.85)));"
       : "";
+    // The shore (ground only): cut land away past the smooth water line, damp just before it.
+    sh.uniforms.uShore = shoreTex;
+    sh.uniforms.uShoreSize = shoreSize;
+    sh.uniforms.uShoreOn = shoreOn;
+    const shoreCut = shore
+      ? "\n  float shoreM = uShoreOn > 0.5 && abs(vWorld3.y) < 0.03 ? texture2D(uShore, vWorld3.xz / uShoreSize).r : 0.0;\n  if (shoreM > 0.5) discard;"
+      : "";
+    const shoreDamp = shore ? "\n  diffuseColor.rgb *= mix(1.0, 0.6, smoothstep(0.18, 0.5, shoreM));" : "";
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;\nuniform float uNight;")
-      .replace("void main() {", `void main() {\n  ${test}`)
-      .replace("#include <color_fragment>", SNOW_COLOUR)
+      .replace("#include <common>", `#include <common>\nvarying vec3 vWorld3;\nuniform vec4 uCut;\nuniform float uCutWide;\nuniform vec3 uCam;\nuniform float uNight;${SHORE_PARS}`)
+      .replace("void main() {", `void main() {\n  ${test}${shoreCut}`)
+      .replace("#include <color_fragment>", SNOW_COLOUR + shoreDamp)
       .replace("#include <opaque_fragment>", `#include <opaque_fragment>${grade}`);
   };
-  mat.customProgramCacheKey = () => (overhead ? "cut-over" : "cut") + (night ? "-n" : "");
+  mat.customProgramCacheKey = () => (overhead ? "cut-over" : "cut") + (night ? "-n" : "") + (shore ? "-s" : "");
   return mat;
 }
+
+/**
+ * The shore: a small picture of the map, one pixel per tile, white where there is water. Read
+ * with smooth filtering it makes a soft field whose half-way line is a smooth curve through the
+ * tile corners; land is cut away beyond it (showing the water sheet below), darkened as damp sand
+ * just before it, and the water foams just past it. No stair-steps.
+ */
+const shoreTex = { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture };
+const shoreSize = { value: new THREE.Vector2(1, 1) };
+const shoreOn = { value: 0 };
+function setShore(t: Terrain | null, indoors: boolean) {
+  shoreTex.value.dispose();
+  if (!t || indoors) {
+    shoreTex.value = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    shoreOn.value = 0;
+    return;
+  }
+  // A gentle 3×3 blur rounds the corners of ponds and bays; straight shores stay where they are.
+  const water = (x: number, y: number) => {
+    const cx = Math.min(t.w - 1, Math.max(0, x));
+    const cy = Math.min(t.h - 1, Math.max(0, y));
+    return kindAt(t, cx, cy) === "w" ? 1 : 0;
+  };
+  const px = new Uint8Array(t.w * t.h * 4);
+  for (let y = 0; y < t.h; y++)
+    for (let x = 0; x < t.w; x++) {
+      let v = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) v += water(x + dx, y + dy) * (dx ? 1 : 2) * (dy ? 1 : 2);
+      px[(y * t.w + x) * 4] = Math.round((v / 16) * 255);
+    }
+  const tex = new THREE.DataTexture(px, t.w, t.h);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  shoreTex.value = tex;
+  shoreSize.value.set(t.w, t.h);
+  shoreOn.value = 1;
+}
+const SHORE_PARS = "\nuniform sampler2D uShore;\nuniform vec2 uShoreSize;\nuniform float uShoreOn;";
 
 /** Seconds since start, for moving water. */
 const timeUniform = { value: 0 };
@@ -197,22 +262,27 @@ function waterLook<M extends THREE.Material>(mat: M): M {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = timeUniform;
     sh.uniforms.uNight = nightUniform;
+    sh.uniforms.uShore = shoreTex;
+    sh.uniforms.uShoreSize = shoreSize;
+    sh.uniforms.uShoreOn = shoreOn;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWorldW;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorldW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vWorldW;\nuniform float uTime;\nuniform float uNight;")
-      // Calm the 2D tile's white dashes (they read as rain from above): mostly a deep sea colour.
-      .replace("#include <map_fragment>", "#include <map_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.2, 0.26), 0.74);")
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorldW;\nuniform float uTime;\nuniform float uNight;" + SHORE_PARS)
+      // Calm the 2D tile's white dashes and drawn pond rims (the shader draws its own foam): mostly
+      // a deep sea colour, and the light pixels fully so.
+      .replace("#include <map_fragment>", "#include <map_fragment>\n  float wl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));\n  diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.03, 0.2, 0.26), 0.74), vec3(0.04, 0.24, 0.3), smoothstep(0.25, 0.6, wl));")
       .replace(
         "#include <opaque_fragment>",
         `#include <opaque_fragment>
   vec2 wp = vWorldW.xz;
   float r1 = sin(wp.x * 1.2 + uTime * 0.6 + sin(wp.y * 0.9 + uTime * 0.3) * 1.8);
   float r2 = sin(wp.y * 1.5 - uTime * 0.5 + sin(wp.x * 0.7 - uTime * 0.2) * 1.8);
-  float glint = smoothstep(0.8, 1.0, r1 * r2);
-  float foam = clamp((vColor.g - 1.0) * 2.0, 0.0, 1.0);
-  float lap = foam * (0.55 + 0.45 * sin(uTime * 1.6 + (wp.x + wp.y) * 2.2));
+  float glint = smoothstep(0.9, 1.0, r1 * r2) * 0.7;
+  float shoreW = texture2D(uShore, wp / uShoreSize).r;
+  float foam = uShoreOn > 0.5 ? 1.0 - smoothstep(0.5, 0.7, shoreW) : clamp((vColor.g - 1.0) * 2.0, 0.0, 1.0);
+  float lap = foam * (0.6 + 0.4 * sin(uTime * 1.6 + (wp.x + wp.y) * 2.2 - shoreW * 9.0));
   float day = 1.0 - uNight * 0.65;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 0.94, 0.97) * day, lap * 0.55);
   gl_FragColor.rgb += glint * vec3(0.16, 0.2, 0.22) * day;
@@ -283,6 +353,14 @@ export class View3D {
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
   private readonly world = new THREE.Group();
   private readonly fxGroup = new THREE.Group();
+  /** Things on the ground that come and go (gathering spots, crops, furniture, dishes, camps). */
+  private readonly thingGroup = new THREE.Group();
+  private readonly things = new Map<string, { key: string; obj: THREE.Object3D }>();
+  private readonly thingLights = new Map<string, { x: number; z: number; radius: number; strength: number; flicker: number; chunk: string }>();
+  /** Fishing lines (rod tip → bobber) and their bobbers. */
+  private readonly linePool: { line: THREE.Line; bob: THREE.Mesh }[] = [];
+  /** The ring under whoever you've targeted. */
+  private lockRing: THREE.Mesh | null = null;
   private readonly figures = new Map<string, Figure>();
   private terrain: Terrain | null = null;
   private townscape: Townscape | null = null;
@@ -345,7 +423,7 @@ export class View3D {
     this.renderer.toneMappingExposure = 1.05;
     this.scene.background = new THREE.Color(INDOOR_BG);
     this.scene.fog = new THREE.Fog(INDOOR_BG, 24, 52);
-    this.scene.add(this.world, this.fxGroup, this.teleGroup);
+    this.scene.add(this.world, this.thingGroup, this.fxGroup, this.teleGroup);
 
     this.hemi = new THREE.HemisphereLight(0xf4f0ff, 0x4a3a2a, 1.6);
     this.scene.add(this.hemi);
@@ -434,11 +512,17 @@ export class View3D {
   }
 
   /** Screen position (game canvas pixels) → world pixels on the floor, for tap-to-walk. */
-  screenToWorld(sx: number, sy: number, width: number, height: number): { x: number; y: number } | null {
+  /**
+   * Where a tap lands in the world (2D pixels). `at` is the height to aim at: 0 for the floor; a
+   * little above it for things you tap the top of (a chair seat, a bed, a table), since the camera
+   * looks down at an angle and a tap on a seat would otherwise land on the floor behind it.
+   */
+  screenToWorld(sx: number, sy: number, width: number, height: number, at = 0): { x: number; y: number } | null {
     const ndc = new THREE.Vector2((sx / width) * 2 - 1, -(sy / height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.floorPlane, hit)) return null;
+    const plane = at ? new THREE.Plane(new THREE.Vector3(0, 1, 0), -at) : this.floorPlane;
+    if (!this.raycaster.ray.intersectPlane(plane, hit)) return null;
     return { x: hit.x * TILE_PX, y: hit.z * TILE_PX };
   }
 
@@ -464,7 +548,7 @@ export class View3D {
       this.atlas = { tex, w: c.width, h: c.height, rpgH: rpg!.height };
       const base = { map: tex, vertexColors: true, alphaTest: 0.5 };
       this.mats = {
-        solid: withCutaway(new THREE.MeshLambertMaterial(base), false),
+        solid: withCutaway(new THREE.MeshLambertMaterial(base), false, true, true),
         cutout: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), false),
         overhead: withCutaway(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), true),
         // Built 3D models (houses, ruins, props): plain vertex colours; outsides only, so a cut-away shows what is behind.
@@ -497,6 +581,7 @@ export class View3D {
     const t = parseTerrain(await res.json());
     if (this.mapName !== name) return;
     this.terrain = t;
+    setShore(t, this.indoors);
     // Real 3D buildings and ruins for the whole map (a few thousand triangles; always shown).
     this.townscape = findTownscape(t, name);
     const built = buildTownscape(this.townscape);
@@ -527,6 +612,7 @@ export class View3D {
   private clearWorld() {
     for (const o of [...this.world.children]) this.disposeGroup(o);
     this.world.clear();
+    for (const id of [...this.things.keys()]) this.removeThing(id);
     this.chunks.clear();
     this.lightSources = [];
     this.terrain = null;
@@ -815,7 +901,9 @@ export class View3D {
         const hw = (rx - lx) / 2 + 6;
         const hh = ((rx - lx) * (size.y / size.x)) / 2 - 2;
         const r: [number, number, number, number] = [cx - hw, cy - hh, cx + hw, cy + hh];
-        if (!last && placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1])) continue;
+        // A sideways nudge must not push the name off the screen (straight up is always allowed).
+        const offScreen = side !== 0 && (r[0] < 2 || r[2] > w - 2);
+        if (!last && (offScreen || placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1]))) continue;
         placed.push(r);
         if (f.bar && f.label.parent) {
           // The bar sits just above the name, laid out along the screen (whichever way the figure faces).
@@ -922,15 +1010,26 @@ export class View3D {
       const k = Math.min(1, age / 0.4);
       f.pose.rotation.x = k * Math.PI * 2;
       f.pose.position.y = Math.sin(k * Math.PI) * 0.25;
+    } else if (action === "jump") {
+      // Up and down again, knees tucked at the top, arms thrown up.
+      const k = Math.min(1, age / (JUMP.durationMs / 1000));
+      const up = Math.sin(k * Math.PI);
+      f.pose.position.y = up * 0.65;
+      f.legL.rotation.x = -up * 0.9;
+      f.legR.rotation.x = -up * 0.6;
+      f.armL.rotation.x = -up * 2.2;
+      f.armR.rotation.x = -up * 2.2;
     } else if (action === "downed" || action === "lying") {
       f.pose.rotation.x = -Math.PI / 2;
-      f.pose.position.set(0, 0.2, -0.6);
+      // In bed you lie on top of it (beds stand FURNITURE_HEIGHT tall); knocked down, on the ground.
+      f.pose.position.set(0, action === "lying" ? 0.2 + FURNITURE_HEIGHT * 0.85 : 0.2, -0.6);
       f.legL.rotation.x = 0;
       f.legR.rotation.x = 0;
     } else if (action === "sitting" || action === "sittingFire") {
       f.legL.rotation.x = -Math.PI / 2;
       f.legR.rotation.x = -Math.PI / 2;
-      f.pose.position.y = -0.3;
+      // On a chair or bench you sit on its seat; by a campfire, on the ground.
+      f.pose.position.y = action === "sitting" ? -0.3 + FURNITURE_HEIGHT * 0.6 : -0.3;
     } else if (action === "reviving") {
       f.pose.position.y = -0.2;
       f.armL.rotation.x = -1.2 + Math.sin(this.clock * 8) * 0.2;
@@ -939,7 +1038,218 @@ export class View3D {
       f.pose.rotation.z = Math.sin(this.clock * 9) * 0.1;
     } else if (action === "equip" && age < 0.4) {
       f.armR.rotation.x = -Math.sin((age / 0.4) * Math.PI) * 1.6;
+    } else if (!action) this.gesture(f, e);
+  }
+
+  /** Everyday moves the 2D figure makes too: chopping, casting, kneeling to pick or cook, eating, flinching. */
+  private gesture(f: Figure, e: SnapEntity) {
+    if (this.fishing.has(e.id)) {
+      // Holding the rod out over the water.
+      f.armR.rotation.x = -0.9;
+      f.armL.rotation.x = -0.6;
     }
+    const g = e.gesture;
+    if (!g) return;
+    const k = g.k;
+    const env = Math.min(1, k * 6, (1 - k) * 6);
+    switch (g.kind) {
+      case "swing":
+        f.armR.rotation.x = -2.6 * Math.sin(k * Math.PI) - (k < 0.5 ? 0.4 : 0);
+        f.armL.rotation.x = -1.6 * Math.sin(k * Math.PI);
+        f.pose.position.z = Math.sin(k * Math.PI) * 0.1;
+        break;
+      case "cast":
+        // Rod back over the shoulder, then flicked forward.
+        f.armR.rotation.x = k < 0.4 ? 0.9 * (k / 0.4) : 0.9 - ((k - 0.4) / 0.6) * 1.8;
+        break;
+      case "crouch":
+        f.pose.position.y = -0.28 * env;
+        f.legL.rotation.x = -0.9 * env;
+        f.legR.rotation.x = -0.9 * env;
+        f.armR.rotation.x = -0.9 * env + Math.sin(this.clock * 9) * 0.15 * env;
+        f.armL.rotation.x = -0.7 * env;
+        break;
+      case "bob":
+        // Nibble, nibble: hand to mouth, little bobs.
+        f.armR.rotation.x = -2 * env;
+        f.pose.position.y = Math.abs(Math.sin(k * Math.PI * 6)) * 0.05;
+        break;
+      case "hurt":
+        f.pose.rotation.x = -0.3 * Math.sin(k * Math.PI);
+        break;
+    }
+  }
+
+  /** Who is fishing right now (set each frame from the lines). */
+  private fishing = new Set<string>();
+
+  // ------------------------------------------------------------------ things on the ground
+  private syncThings(list: SnapThing[]) {
+    if (!this.mats) return;
+    const seen = new Set<string>();
+    for (const t of list) {
+      seen.add(t.id);
+      const key = thingKey(t);
+      const have = this.things.get(t.id);
+      if (have?.key === key) continue;
+      if (have) this.removeThing(t.id);
+      const built = buildThing(t, this.uvOf);
+      const group = new THREE.Group();
+      const poly = built.poly ? polyGeometry(built.poly) : null;
+      if (poly) {
+        const m = new THREE.Mesh(poly, this.mats.models);
+        m.castShadow = m.receiveShadow = this.shadows;
+        group.add(m);
+      }
+      const tiles = built.tiles ? geometryOf(built.tiles) : null;
+      if (tiles) {
+        const m = new THREE.Mesh(tiles, this.mats.cutout);
+        m.castShadow = m.receiveShadow = this.shadows;
+        group.add(m);
+      }
+      this.thingGroup.add(group);
+      this.things.set(t.id, { key, obj: group });
+      if (built.light) this.thingLights.set(t.id, { ...built.light, chunk: t.id });
+    }
+    for (const id of [...this.things.keys()]) if (!seen.has(id)) this.removeThing(id);
+  }
+
+  private removeThing(id: string) {
+    const t = this.things.get(id);
+    if (!t) return;
+    this.thingGroup.remove(t.obj);
+    // Materials are shared; only the geometry is this thing's own.
+    t.obj.traverse((c) => {
+      if (c instanceof THREE.Mesh) c.geometry.dispose();
+    });
+    this.things.delete(id);
+    this.thingLights.delete(id);
+  }
+
+  /** Fishing lines: a sagging line from the rod tip out to a red-and-white bobber on the water. */
+  private drawLines(list: { id: string; x: number; y: number }[]) {
+    this.fishing = new Set(list.map((l) => l.id));
+    while (this.linePool.length < list.length) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(13 * 3), 3));
+      // The first stretch (hand → tip) is the wooden rod; the rest is pale line.
+      const cols = new Float32Array(13 * 3).fill(0.85);
+      cols.set([0.35, 0.22, 0.1, 0.35, 0.22, 0.1]);
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true }));
+      const bob = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe0402a }));
+      this.fxGroup.add(line, bob);
+      this.linePool.push({ line, bob });
+    }
+    this.linePool.forEach((p, i) => {
+      const l = list[i];
+      const f = l ? this.figures.get(l.id) : undefined;
+      p.line.visible = p.bob.visible = !!(l && f);
+      if (!l || !f) return;
+      const bob = new THREE.Vector3(l.x / TILE_PX, -0.08 + Math.sin(this.clock * 3 + i) * 0.02, l.y / TILE_PX);
+      p.bob.position.copy(bob);
+      // The rod tip: out in front of them, above head height.
+      const h = f.root.rotation.y;
+      const tip = new THREE.Vector3(f.root.position.x + Math.sin(h) * 0.9, 1.7, f.root.position.z + Math.cos(h) * 0.9);
+      const mid = tip.clone().lerp(bob, 0.5);
+      mid.y = Math.min(tip.y, bob.y) + 0.25;
+      const curve = new THREE.QuadraticBezierCurve3(tip, mid, bob);
+      const pos = p.line.geometry.getAttribute("position") as THREE.BufferAttribute;
+      // 13 points: the rod (hand → tip, brown would need a second line; the first point is the hand), then the line.
+      const hand = new THREE.Vector3(f.root.position.x + Math.sin(h) * 0.3, 0.95, f.root.position.z + Math.cos(h) * 0.3);
+      pos.setXYZ(0, hand.x, hand.y, hand.z);
+      for (let k = 0; k < 12; k++) {
+        const q = curve.getPoint(k / 11);
+        pos.setXYZ(k + 1, q.x, q.y, q.z);
+      }
+      pos.needsUpdate = true;
+      p.line.geometry.computeBoundingSphere();
+    });
+  }
+
+  /** A slowly turning ring under the one you've targeted (red for monsters, gold for people). */
+  private drawLockRing(list: SnapEntity[]) {
+    const e = list.find((x) => x.locked);
+    const f = e ? this.figures.get(e.id) : undefined;
+    if (!this.lockRing) {
+      const geo = new THREE.RingGeometry(0.55, 0.68, 28, 1, 0, Math.PI * 1.7);
+      geo.rotateX(-Math.PI / 2);
+      this.lockRing = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.85, depthWrite: false }));
+      this.lockRing.renderOrder = 5;
+      this.fxGroup.add(this.lockRing);
+    }
+    this.lockRing.visible = !!(e && f);
+    if (!e || !f) return;
+    const r = (e.size ?? 16) / 24;
+    this.lockRing.scale.setScalar(e.kind === "mob" ? Math.max(1, r) : 1);
+    this.lockRing.position.set(f.root.position.x, 0.04, f.root.position.z);
+    this.lockRing.rotation.y = this.clock * 1.5;
+    (this.lockRing.material as THREE.MeshBasicMaterial).color.setHex(e.kind === "mob" ? 0xff5a4a : 0xffd24a);
+  }
+
+  /** A speech bubble over their head while they're saying something. */
+  private updateBubble(f: Figure, say: string | undefined) {
+    if ((f.bubble?.text ?? "") === (say ?? "")) {
+      if (f.bubble) f.bubble.sprite.position.set(0, f.label.position.y + f.label.scale.y / 2 + f.bubble.sprite.scale.y / 2 + 0.08, 0);
+      return;
+    }
+    if (f.bubble) {
+      f.root.remove(f.bubble.sprite);
+      this.disposeSprite(f.bubble.sprite);
+      f.bubble = undefined;
+    }
+    if (!say) return;
+    const sprite = this.bubbleSprite(say);
+    f.root.add(sprite);
+    f.bubble = { text: say, sprite };
+    sprite.position.set(0, f.label.position.y + f.label.scale.y / 2 + sprite.scale.y / 2 + 0.08, 0);
+  }
+
+  private bubbleSprite(text: string): THREE.Sprite {
+    const px = 30;
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d")!;
+    const font = `${px}px system-ui, sans-serif`;
+    ctx.font = font;
+    // Wrap to about 14 em.
+    const maxW = px * 11;
+    const lines: string[] = [];
+    let cur = "";
+    for (const word of text.split(/\s+/)) {
+      const next = cur ? `${cur} ${word}` : word;
+      if (ctx.measureText(next).width > maxW && cur) {
+        lines.push(cur);
+        cur = word;
+      } else cur = next;
+    }
+    if (cur) lines.push(cur);
+    const w = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 28;
+    const lh = Math.ceil(px * 1.25);
+    const h = lines.length * lh + 22 + 12;
+    c.width = w;
+    c.height = h;
+    ctx.font = font;
+    const bh = h - 12;
+    ctx.fillStyle = "rgba(251,243,226,0.96)";
+    ctx.strokeStyle = "#8a6542";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(2, 2, w - 4, bh - 4, 14);
+    ctx.moveTo(w / 2 - 10, bh - 3);
+    ctx.lineTo(w / 2, h - 2);
+    ctx.lineTo(w / 2 + 10, bh - 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#3b2a1a";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    lines.forEach((l, i) => ctx.fillText(l, w / 2, 13 + lh * (i + 0.5)));
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    s.scale.set(w / 80, h / 80, 1);
+    s.renderOrder = 11;
+    return s;
   }
 
   // ------------------------------------------------------------------ effects
@@ -1150,7 +1460,7 @@ export class View3D {
     this.renderer.setClearColor(bg);
     // The closest few torches and candles get a real light.
     if (!me) return;
-    const near = this.lightSources
+    const near = [...this.lightSources, ...this.thingLights.values()]
       .map((l) => ({ l, d: (l.x - me.x) ** 2 + (l.z - me.z) ** 2 }))
       .filter((e) => e.d < 18 * 18)
       .sort((a, b) => a.d - b.d);
@@ -1209,7 +1519,10 @@ export class View3D {
       const moved = Math.hypot(dx, dy);
       f.speed += ((dt > 0 ? moved / dt : 0) - f.speed) * Math.min(1, dt * 12);
       if (moved > 0.05) f.heading = Math.atan2(dx, dy);
+      // Turned on purpose (chopping a tree, casting a line): face that way while standing.
+      else if (e.face) f.heading = e.face > 0 ? Math.PI / 2 : -Math.PI / 2;
       f.last.set(e.x, e.y);
+      this.updateBubble(f, e.say);
       let turn = f.heading - f.root.rotation.y;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       f.root.rotation.y += turn * Math.min(1, dt * 14);
@@ -1228,6 +1541,9 @@ export class View3D {
     }
     for (const id of [...this.figures.keys()]) if (!seen.has(id)) this.removeFigure(id);
 
+    this.syncThings(snap.things ?? []);
+    this.drawLines(snap.lines ?? []);
+    this.drawLockRing(snap.entities);
     for (const fx of snap.fx) this.float(fx.text, fx.colour, fx.x / TILE_PX, 1.9, fx.y / TILE_PX, fx.big);
     this.updateFloaters(dt);
     this.drawTelegraphs(snap.telegraphs);
@@ -1242,7 +1558,8 @@ export class View3D {
       // Indoors the whole front wall opens like a dolls' house; outdoors just what's right in front of you.
       cutUniform.value.set(x, z, this.indoors ? 80 : 1, this.indoors ? 1 : 0);
       cutWide.value = this.indoors ? 200 : 2.6;
-      this.camTarget.lerp(mePos, this.camTarget.lengthSq() === 0 ? 1 : Math.min(1, dt * 6));
+      // Follow closely (a long, soft follow made walking feel draggy); still smooth over small jitters.
+      this.camTarget.lerp(mePos, this.camTarget.lengthSq() === 0 ? 1 : 1 - Math.exp(-dt * 18));
       const far = (this.indoors ? 1 : 1.22) * this.zoom;
       this.camera.position.set(this.camTarget.x, this.camTarget.y + 15 * far, this.camTarget.z + 11.5 * far);
       this.camera.lookAt(this.camTarget.x, this.camTarget.y + 0.6, this.camTarget.z);

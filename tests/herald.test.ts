@@ -34,7 +34,10 @@ describe("the Herald and Discord", () => {
     const posts: { url: string; body: { content: string; allowed_mentions: unknown } }[] = [];
     const sink = new DiscordSink(HOOK, 20, async (url, body) => void posts.push({ url, body: body as never }));
     for (let i = 0; i < 7; i++) sink.send(`line ${i} @everyone`);
-    await new Promise((r) => setTimeout(r, 120));
+    // Wait for both batches (a busy machine may run the 20 ms timer late), then a little longer
+    // to be sure no third post follows.
+    for (let t = 0; t < 100 && posts.length < 2; t++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 60));
     expect(posts.length).toBe(2);
     expect(posts[0]!.url).toBe(HOOK);
     expect(posts[0]!.body.content.split("\n").length).toBe(5);

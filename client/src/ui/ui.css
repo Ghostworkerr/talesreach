@@ -332,6 +332,7 @@
 .cbtn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .cbtn.attack { right: 0; bottom: 0; width: 76px; height: 76px; font-size: 32px; background: radial-gradient(circle at 40% 35%, #b0503a, #7a2a1a); }
 .cbtn.dodge { right: 88px; bottom: 0; width: 56px; height: 56px; }
+.cbtn.jump { right: 152px; bottom: 0; width: 50px; height: 50px; font-size: 22px; background: radial-gradient(circle at 40% 35%, #6f8a4a, #3f5a26); }
 .cbtn.guard { right: 8px; bottom: 88px; width: 56px; height: 56px; }
 .cbtn.guard.held { background: radial-gradient(circle at 40% 35%, #6a8aa8, #34506a); transform: scale(0.94); }
 @media (pointer: fine) {

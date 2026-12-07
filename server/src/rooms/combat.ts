@@ -5,6 +5,7 @@ import {
   CHILL_WINDUP,
   DEATH_COIN_SHARE,
   DODGE,
+  JUMP,
   DOWNED_MS,
   GUARD,
   HP_REGEN,
@@ -110,6 +111,9 @@ interface PlayerFighter extends Fighter {
   worn: Set<string>;
   dodge: { until: number; invulnerableUntil: number; dir: Vec } | null;
   dodgeReadyAt: number;
+  /** In the air until (0 = on the ground), and when the next jump is allowed. */
+  jumpUntil: number;
+  jumpReadyAt: number;
   guardOn: boolean;
   guardSince: number;
   downedUntil: number;
@@ -330,7 +334,7 @@ export class Combat {
     this.players.set(sessionId, {
       id: sessionId, mob: false, hp: MAX_HP, maxHp: MAX_HP, statuses: [], resist: {}, lastHitAt: 0,
       stamina: MAX_STAMINA, lastSpend: 0, combo: 0, comboUntil: 0, busyUntil: 0, pending: null,
-      dodge: null, dodgeReadyAt: 0, guardOn: false, guardSince: 0, downedUntil: 0, downedAt: 0, downedDanger: "safe",
+      dodge: null, dodgeReadyAt: 0, jumpUntil: 0, jumpReadyAt: 0, guardOn: false, guardSince: 0, downedUntil: 0, downedAt: 0, downedDanger: "safe",
       lastAttacker: null, revive: null, weapon: "unarmed", skills: {}, cooldowns: {}, titleId: "", gear: {}, worn: new Set(),
       needs: { stamina: 1, health: 1, power: 1, drain: 0 },
     });
@@ -732,6 +736,20 @@ export class Combat {
     this.act(p, "dodge");
   }
 
+  /** A hop, for show: refused when you can't (down, stunned, rolling, mid-swing, seated) or too soon. */
+  jump(client: Client, now = Date.now()) {
+    const f = this.players.get(client.sessionId);
+    const p = this.player(client.sessionId);
+    if (!f || !p) return;
+    if (f.downedUntil > 0) return this.room.reject(client, "downed");
+    if (this.has(f, "stun", now)) return this.room.reject(client, "stunned");
+    if (/^(sitting|lying|sittingFire)$/.test(p.action)) return this.room.reject(client, "seated");
+    if (f.dodge || f.pending || f.jumpUntil > 0 || now < f.jumpReadyAt) return this.room.reject(client, "busy");
+    f.jumpUntil = now + JUMP.durationMs;
+    f.jumpReadyAt = now + JUMP.durationMs + JUMP.cooldownMs;
+    this.act(p, "jump");
+  }
+
   guard(client: Client, msg: ClientMessage<"guard">, now = Date.now()) {
     const f = this.players.get(client.sessionId);
     const p = this.player(client.sessionId);
@@ -832,6 +850,10 @@ export class Combat {
         f.dodge = null;
         if (p.action === "dodge") this.act(p, "");
       }
+    }
+    if (f.jumpUntil > 0 && now >= f.jumpUntil) {
+      f.jumpUntil = 0;
+      if (p.action === "jump") this.act(p, "");
     }
     if (f.pending && now >= f.pending.at) {
       const hit = f.pending;

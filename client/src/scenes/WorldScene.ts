@@ -90,7 +90,7 @@ import { t } from "../i18n";
 import { EmotePanel } from "../ui/emotePanel";
 import { InputStepper } from "../core/inputStepper";
 import { prefs, tooSlowFor3d } from "../prefs";
-import type { Snapshot, SnapEntity, View3D } from "../three/view3d";
+import type { Snapshot, SnapEntity, SnapThing, View3D } from "../three/view3d";
 import { VoiceChat } from "../ui/voiceChat";
 import { gameplayStart } from "../portal";
 import { HousePanel } from "../ui/housePanel";
@@ -103,6 +103,7 @@ import { HomeUi } from "../ui/buildPanel";
 import { DishesView } from "../dishView";
 import { legacyPlaying } from "../ui/familyTab";
 import { TargetLock, type LockInfo, type LockKind } from "../targetLock";
+import { float3d, takeFloats3d } from "../fx3d";
 import { levelBand, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
@@ -175,6 +176,8 @@ interface Avatar {
   name: string;
   /** Speech bubble over the head, if they said something recently. */
   bubble?: Phaser.GameObjects.Container;
+  /** What the bubble says (the 3D view draws its own bubble). */
+  said?: string;
   /** Which look the view is showing (players can change it later). */
   look: string;
   /** Title shown above the name (from skill milestones). */
@@ -323,6 +326,23 @@ export class WorldScene extends Phaser.Scene {
 
   create() {
     this.cameras.main.setZoom(WORLD_ZOOM);
+    // Every little pop-up over the world (picked herbs, caught fish, zzz, sneezes, sparkles, emotes…)
+    // is a short text drawn on top of everything. When the 3D view is on, copy each one over to it,
+    // so nothing the 2D view shows goes missing in 3D.
+    const makeText = this.add.text.bind(this.add);
+    this.add.text = ((x: number, y: number, text: string | string[], style?: Phaser.Types.GameObjects.Text.TextStyle) => {
+      const made = makeText(x, y, text, style);
+      if (this.view3d?.visible)
+        queueMicrotask(() => {
+          const s = Array.isArray(text) ? text.join(" ") : text;
+          if (!made.active || made.depth < 200_000 || made.parentContainer || !s.trim() || s.length > 32) return;
+          if (made.alpha === 0 && /[a-z]{3}/i.test(s)) return; // a name tag waiting to fade in, not a pop-up
+          const view = this.cameras.main.worldView;
+          if (made.y < view.y + 4) return; // petals and stars falling from the top of the screen
+          float3d(s, made.x, made.y + 24, typeof made.style.color === "string" ? made.style.color : "#ffffff", s.length <= 2);
+        });
+      return made;
+    }) as typeof this.add.text;
     this.weatherView = new WeatherView(this, DEPTH.weather, DEPTH.flash);
     this.scene.launch("ui");
     // The UI scene starts on the next tick; hook its taps once it exists.
@@ -405,28 +425,36 @@ export class WorldScene extends Phaser.Scene {
     ui.moveInput.onTap((sx, sy) => {
       // In the 3D view, a tap lands where it touches the 3D floor.
       const p = (this.view3d?.visible ? this.view3d.screenToWorld(sx, sy, this.scale.width, this.scale.height) : null) ?? this.cameras.main.getWorldPoint(sx, sy);
+      // In 3D, things you tap the top of (chairs, beds, tables, stalls, barrels) are tried first at
+      // seat height: a tap on a seat would otherwise land on the floor just behind it.
+      const raised = this.view3d?.visible ? this.view3d.screenToWorld(sx, sy, this.scale.width, this.scale.height, 0.45) : null;
+      const spots: Vec2[] = raised ? [raised, p] : [p];
+      const onThing = (f: (q: Vec2) => unknown) => spots.some((q) => !!f(q));
       // Build mode (and the storage barrel) at home come first.
-      if (this.homeUi?.tap(p)) return;
+      if (onThing((q) => this.homeUi?.tap(q))) return;
       // Tapping a monster locks onto it, and swings at it if it's in reach (else you walk there).
-      const mob = this.combat?.mobAt(p);
+      // (In 3D you tap their body, which stands above the ground: try body height first.)
+      const atMob = spots.find((q) => this.combat?.mobAt(q)) ?? p;
+      const mob = this.combat?.mobAt(atMob);
       if (mob) this.lock?.set("mob", mob);
-      if (this.combat?.tapAttack(p)) return;
+      if (this.combat?.tapAttack(atMob)) return;
       // Tapped another player: lock onto them and open their menu instead of walking there.
-      const other = this.playerAt(p.x, p.y);
+      const atOther = spots.find((q) => this.playerAt(q.x, q.y)) ?? p;
+      const other = this.playerAt(atOther.x, atOther.y);
       const otherId = other ? [...this.avatars].find(([, a]) => a === other)?.[0] : undefined;
       if (otherId) this.lock?.set("player", otherId);
       // A villager: lock onto them too (you still walk over to talk).
-      const npc = !mob && !other ? this.npcAt(p.x, p.y) : undefined;
+      const npc = !mob && !other ? spots.map((q) => this.npcAt(q.x, q.y)).find(Boolean) : undefined;
       if (npc) this.lock?.set("npc", npc);
       if (other && this.social) {
         const st = otherId ? this.room?.state.players?.get(otherId) : undefined;
         this.social.openPlayerMenu(other.pid, other.name, sx / DPR, sy / DPR, st ? { fame: st.fame ?? 0, infamy: st.infamy ?? 0, guildTag: st.guildTag ?? "" } : undefined);
       }
-      else if (this.dishes?.tapAt(p)) return;
-      else if (this.tapWaystone(p)) return;
-      else if (this.tapStall(p)) return;
-      else if (this.tapGuildHall(p)) return;
-      else if (!this.trySit(p)) {
+      else if (onThing((q) => this.dishes?.tapAt(q))) return;
+      else if (onThing((q) => this.tapWaystone(q))) return;
+      else if (onThing((q) => this.tapStall(q))) return;
+      else if (onThing((q) => this.tapGuildHall(q))) return;
+      else if (!onThing((q) => this.trySit(q))) {
         this.pendingSit = null;
         this.walkTo(p);
       }
@@ -504,6 +532,7 @@ export class WorldScene extends Phaser.Scene {
     label.setPosition(0, -4);
     const bubble = this.add.container(0, 0, [bg, label]).setDepth(DEPTH.labels + 1).setScale(0.4).setAlpha(0);
     a.bubble = bubble;
+    a.said = short;
     this.tweens.add({ targets: bubble, scale: 1, alpha: 1, duration: 160, ease: "Back.easeOut" });
     this.tweens.add({
       targets: bubble,
@@ -512,7 +541,10 @@ export class WorldScene extends Phaser.Scene {
       duration: 400,
       onComplete: () => {
         bubble.destroy();
-        if (a.bubble === bubble) a.bubble = undefined;
+        if (a.bubble === bubble) {
+          a.bubble = undefined;
+          a.said = undefined;
+        }
       },
     });
   }
@@ -662,6 +694,7 @@ export class WorldScene extends Phaser.Scene {
           attack: () => this.combat?.attack(),
           special: (slot) => this.combat?.special(slot),
           dodge: () => this.combat?.dodge(),
+          jump: () => this.combat?.jump(),
           guard: (on) => this.combat?.guard(on),
           revive: () => this.combat?.revive(),
           respawn: () => this.combat?.respawn(),
@@ -1141,6 +1174,7 @@ export class WorldScene extends Phaser.Scene {
       a.label.destroy();
       a.bubble?.destroy();
       this.avatars.delete(id);
+      this.exactPos.delete(id);
     }
   }
 
@@ -1257,6 +1291,9 @@ export class WorldScene extends Phaser.Scene {
         pos = a.interp.sample(now);
       }
       if (!pos) continue;
+      // The 3D view gets the exact position (the 2D one is snapped to whole pixels, which in 3D
+      // shows as tiny jumps while walking).
+      this.exactPos.set(id, pos);
       // Walk/idle animation, facing, depth and pixel snapping all happen in the view.
       a.view.update(pos.x, pos.y, deltaMs);
       a.label.setPosition(snap(pos.x), snap(pos.y - PLAYER_RADIUS - 6)).setDepth(DEPTH.labels);
@@ -1980,8 +2017,10 @@ export class WorldScene extends Phaser.Scene {
     if (on) void this.view3d.setMap(map);
     if (on !== this.view3d.visible) {
       this.view3d.show(on);
-      // The 2D picture hides (it still takes taps and the joystick underneath).
+      // The 2D picture hides (it still takes taps and the joystick underneath), and stops being
+      // drawn at all: drawing both pictures every frame halved the frame rate and made walking feel draggy.
       this.game.canvas.style.opacity = on ? "0" : "";
+      this.cameras.main.setVisible(!on);
       if (!on && map) this.combatUi3dNote(map);
     }
   }
@@ -2038,35 +2077,77 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Everyone on my map, where the 2D view draws them right now (the 3D view reads this). */
+  /** Where each player really is this frame (unsnapped), for the 3D view. */
+  private readonly exactPos = new Map<string, Vec2>();
+
   private snapshot3d(): Snapshot | null {
     const room = this.room;
     if (!room || !this.world) return null;
     const entities: SnapEntity[] = [];
+    const now = performance.now();
+    const cur = this.lock?.current();
+    const locked = cur ? (cur.kind === "player" ? cur.id : `${cur.kind}:${cur.id}`) : "";
     const fight = this.combat?.snapshot3d() ?? { telegraphs: [], shots: [], fx: [], actions: new Map<string, string>() };
     for (const [id, a] of this.avatars) {
       const p = room.state.players?.get(id) as (Appearance & { name: string }) | undefined;
       const hair = HAIR_COLOUR_ORIGINS[p?.hairColour ?? 0];
       entities.push({
-        id, kind: "player", name: a.name, me: id === room.sessionId, x: a.view.feet.x, y: a.view.feet.y,
+        id, kind: "player", name: a.name, me: id === room.sessionId, x: this.exactPos.get(id)?.x ?? a.view.feet.x, y: this.exactPos.get(id)?.y ?? a.view.feet.y,
         skin: this.frameColour(BODY_FRAMES[p?.body ?? 0], 0xe0b090),
         outfit: this.frameColour(OUTFIT_FRAMES[p?.outfit ?? 0], 0x6a5acd),
         legs: this.frameColour(LEG_FRAMES[p?.legs ?? 0], 0x4a3a2a),
         hair: this.frameColour(hair ? hair.row * CHAR_COLS + hair.col : undefined, 0x5a3a1a),
-        action: fight.actions.get(id) ?? "",
+        // Fighting moves first; otherwise sitting on a chair or lying in bed (from the server).
+        action: fight.actions.get(id) || ((room.state.players?.get(id) as { action?: string } | undefined)?.action ?? ""),
+        ...this.motion3d(a.view, now),
+        say: a.said,
+        locked: locked === id,
       });
     }
     for (const [id, n] of this.npcs) {
       const colour = this.frameColour(n.frame, 0x8a6a4a);
-      entities.push({ id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a });
+      entities.push({ id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.activity === "sleeping" ? "lying" : "", ...this.motion3d(n.view, now), locked: locked === `npc:${id}` });
     }
     for (const m of this.combat?.mobSnapshot() ?? []) {
       let h = 0;
       for (const ch of m.kind) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       const body = new Phaser.Display.Color().setFromHSV((h % 360) / 360, 0.45, 0.6).color;
-      entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0, hp: m.hp, bar: m.bar, size: m.height, action: m.action });
+      entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0, hp: m.hp, bar: m.bar, size: m.height, action: m.action, locked: locked === `mob:${m.id}` });
     }
-    const fx = [...fight.fx, ...this.fx3dExtra.splice(0)];
-    return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx };
+    const fx = [...fight.fx, ...this.fx3dExtra.splice(0), ...takeFloats3d()];
+    return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx, things: this.things3d(), lines: this.gather?.fishingLines() ?? [] };
+  }
+
+  /** A figure's latest gesture (swing, cast, crouch, nibble, flinch) and the way it's turned, for the 3D view. */
+  private motion3d(view: CharacterView, now: number): Pick<SnapEntity, "gesture" | "face"> {
+    const g = view.gesture;
+    const k = g ? (now - g.at) / g.ms : 1;
+    return {
+      gesture: g && k >= 0 && k < 1 ? { kind: g.kind, k } : undefined,
+      face: view.faced && now < view.faced.until ? view.faced.dx : undefined,
+    };
+  }
+
+  /** Things on the ground the 3D view must show: gathering spots, farm plots, placed furniture, dishes, camps. */
+  private things3d(): SnapThing[] {
+    const s = this.room?.state as
+      | {
+          nodes?: { forEach(cb: (n: { map: string; kind: string; x: number; y: number; left: number; max: number }, id: string) => void): void };
+          plots?: { forEach(cb: (p: { map: string; x: number; y: number; owner: string; crops: string }, id: string) => void): void };
+          furniture?: { forEach(cb: (f: { map: string; x: number; y: number; def: string }, id: string) => void): void };
+          dishes?: { forEach(cb: (d: { map: string; x: number; y: number; def: string }, id: string) => void): void };
+          camps?: { forEach(cb: (c: { map: string; x: number; y: number }, id: string) => void): void };
+        }
+      | undefined;
+    const map = this.world?.name ?? "";
+    const out: SnapThing[] = [];
+    if (!s) return out;
+    s.nodes?.forEach((n, id) => n.map === map && out.push({ id: `node:${id}`, kind: "node", x: n.x, y: n.y, sub: n.kind, amount: n.left / Math.max(1, n.max) }));
+    s.plots?.forEach((p, id) => p.map === map && out.push({ id: `plot:${id}`, kind: "plot", x: p.x, y: p.y, sub: p.crops, owner: p.owner }));
+    s.furniture?.forEach((f, id) => f.map === map && out.push({ id: `furn:${id}`, kind: "furniture", x: f.x, y: f.y, sub: f.def }));
+    s.dishes?.forEach((d, id) => d.map === map && out.push({ id: `dish:${id}`, kind: "dish", x: d.x, y: d.y, sub: d.def }));
+    s.camps?.forEach((c, id) => c.map === map && out.push({ id: `camp:${id}`, kind: "camp", x: c.x, y: c.y, sub: "" }));
+    return out;
   }
 
   /** Task 5.3: an emote over someone's head — each with its own little animation. */
@@ -2077,8 +2158,6 @@ export class WorldScene extends Phaser.Scene {
     const y = a.view.feet.y - 30;
     const txt = (s: string, size: number, dx = 0, dy = 0) => this.add.text(x + dx, y + dy, s, { fontSize: `${size}px`, resolution: 4 }).setOrigin(0.5).setDepth(200_003);
     const icon = txt(EMOTE_ICONS[emote], 10).setScale(0.2);
-    this.fx3dExtra.push({ text: EMOTE_ICONS[emote], colour: "#ffffff", x, y: y + 30, big: true });
-    if (this.fx3dExtra.length > 20) this.fx3dExtra.shift();
     this.tweens.add({ targets: icon, scale: 1, y: y - 6, duration: 260, ease: "Back.easeOut" });
     this.tweens.add({ targets: icon, alpha: 0, y: y - 14, delay: 1600, duration: 400, onComplete: () => icon.destroy() });
     switch (emote) {

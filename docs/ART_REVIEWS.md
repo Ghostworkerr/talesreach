@@ -3,6 +3,22 @@
 Scored by the art director against `docs/ART_DIRECTION.md` from screenshots of the fixed gallery
 scenes (`npm run shots`).
 
+## 2026-12-07 — v7 thatch, shorelines, labels — overall 6.8/10
+| Line | Score | Evidence |
+|---|:-:|---|
+| Readability | 7 | Every name shown, none overlap. New: labels pushed sideways ran off-screen (Sparring Scarecrow, Goblin Shaman cut at the left edge). |
+| Character variety | 7 | Unchanged: Sly Wren a green cube; Hale, Brienne, Orla alike; Bandit's sword hard to read from above. |
+| Architecture | 7 | Big step: thatch reads as ragged straw with a bound ridge roll. Inn front still ~10 identical windows; inn interior bare. |
+| Nature & props | 7 | Octagon pond reads as a pond; bigger driftwood, shell clusters. No rowboat in frame; flat empty beach; sparse crops. |
+| Lighting & mood | 7 | millbrook-night lovely. ruins-night: one candle pool and the lantern, otherwise murky blue. |
+| Consistency | 6 | Saltcove coast still stair-stepped with green flecks; greyspire stepped snow borders and grey path band; dithered pillar fade in ruins-night; clipped labels. |
+| Faithfulness | 7 | Layouts kept; smuggler still looks tipped over. |
+| Polish | 6 | Wide shots hold it back: bare stepped beach, two stalls on an empty plaza, blank snow, sparse farms. |
+
+**Top 5 next:** truly smooth coast and snow edges; keep labels on screen and near their owner; fill the wide shots (rowboat, fuller square, dense crops); ruins-night warmth and no dithered fade; break up the inn front and furnish the inside.
+
+**Regressions:** labels pushed off-screen (fixed since with a screen-edge clamp).
+
 ## 2026-12-07 — v6 snow, edges, beach, warm night — overall 6.8/10
 | Line | Score | Evidence |
 |---|:-:|---|

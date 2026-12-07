@@ -721,6 +721,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("attack", (client, msg) => (this.law.held(client.sessionId) ? this.reject(client, "held") : this.combat?.attack(client, msg)));
     this.handle("dodge", (client, msg) => (this.law.held(client.sessionId) ? this.reject(client, "held") : this.combat?.dodge(client, msg)));
     this.handle("guard", (client, msg) => this.combat?.guard(client, msg));
+    this.handle("jump", (client) => (this.law.held(client.sessionId) ? this.reject(client, "held") : this.combat?.jump(client)));
     // Crime and the law (task 3.4).
     this.handle("pickpocket", (client, msg) => void this.law.pickpocket(client, msg).catch(() => undefined));
     this.handle("arrestChoice", (client, msg) => void this.law.arrestChoice(client, msg).catch(() => undefined));

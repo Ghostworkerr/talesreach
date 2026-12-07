@@ -1,5 +1,7 @@
 [
   { "id": "inn", "label": "Inside the Crossroads Inn", "map": "inn", "x": 19.5, "y": 13.5, "cast": "tavern" },
+  { "id": "life", "label": "Everyday life: gathering, farming, fishing, a camp, chat", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "life" },
+  { "id": "inn-beds", "label": "An inn room: someone asleep in bed", "map": "inn", "x": 7.5, "y": 13.5, "cast": "beds" },
   { "id": "inn-front", "label": "The inn and the square outside", "map": "crossroads", "x": 64.5, "y": 70.5, "cast": "street" },
   { "id": "beside-building", "label": "Walking right beside a house (should never turn see-through unless hidden)", "map": "crossroads", "x": 57.5, "y": 77.5, "cast": "solo" },
   { "id": "training-yard", "label": "Training yard with dummies and the sparring scarecrow", "map": "crossroads", "x": 70.5, "y": 68.5, "cast": "training" },

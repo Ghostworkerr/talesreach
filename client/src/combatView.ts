@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import type { Room } from "@colyseus/sdk";
 import {
   DODGE,
+  JUMP,
   ATTACK_MOVE_FACTOR,
   REVIVE_RANGE,
   WEAPONS,
@@ -349,6 +350,12 @@ export class CombatView {
     this.lockUntil = performance.now() + DODGE.durationMs;
   }
 
+  /** Jump: just a hop (the server says if you can). */
+  jump() {
+    if (!this.host.myPosition() || this.isDownedMe()) return;
+    this.host.room.send("jump", {});
+  }
+
   guard(on: boolean) {
     if (on === this.guarding) return;
     this.guarding = on;
@@ -626,6 +633,9 @@ export class CombatView {
       view.roll(face.x || (Math.random() < 0.5 ? -1 : 1), DODGE.durationMs);
       this.afterimages(view);
       audio.play("dodge" as SfxName, { volume: 0.55 });
+    } else if (action === "jump") {
+      view.hop(JUMP.height, JUMP.durationMs);
+      if (id === this.host.room.sessionId) audio.play("cloth", { volume: 0.45, detune: 300 });
     } else if (action === "reviving") {
       this.sparkles(view.feet.x, view.feet.y - 8, 0x9fe3c8, 8);
     } else if (action === "" && prev === "downed") {

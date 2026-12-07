@@ -86,6 +86,12 @@ export class CharacterView {
 
   /** Wet ground (rain): footsteps splash instead of kicking up dust. */
   wet = false;
+  /**
+   * The last body gesture (a swing, a crouch, a nibble, a flinch) and which way they last turned
+   * on purpose, so the 3D view plays the same moves as this 2D figure.
+   */
+  gesture: { kind: "swing" | "cast" | "crouch" | "bob" | "hurt"; at: number; ms: number } | null = null;
+  faced: { dx: number; until: number } | null = null;
   private phase = 0;
   private stillFor = 0;
   private idleClock = Math.random() * BREATH_EVERY_MS;
@@ -200,6 +206,7 @@ export class CharacterView {
     if (Math.abs(dx) < 0.05 || this.lying) return;
     this.flipper.setScale(dx < 0 ? -1 : 1, 1);
     this.faceLockUntil = performance.now() + holdMs;
+    this.faced = { dx: Math.sign(dx), until: this.faceLockUntil };
   }
 
   /** A quick step into a swing (or a shove back from a hit), then back. */
@@ -210,6 +217,7 @@ export class CharacterView {
 
   /** Little up-down bobs (eating: nibble, nibble). */
   bob(times: number, dy: number, ms: number) {
+    this.gesture = { kind: "bob", at: performance.now(), ms: ms * times };
     this.scene.tweens.killTweensOf(this.actionOffset);
     this.actionOffset.y = 0;
     this.scene.tweens.add({ targets: this.actionOffset, y: dy, duration: ms / 2, ease: "Sine.easeInOut", yoyo: true, repeat: times - 1 });
@@ -217,8 +225,17 @@ export class CharacterView {
 
   /** Kneel down for a while (drinking, cooking, pitching a tent), then stand up. */
   crouch(ms: number) {
+    this.gesture = { kind: "crouch", at: performance.now(), ms };
     this.scene.tweens.killTweensOf(this.flipper);
     this.scene.tweens.add({ targets: this.flipper, scaleY: 0.86, y: 2, duration: 160, ease: "Quad.easeOut", yoyo: true, hold: Math.max(0, ms - 320) });
+  }
+
+  /** A jump: up and down again, squashing a little on take-off and landing; the shadow stays put and shrinks. */
+  hop(height: number, ms: number) {
+    this.scene.tweens.killTweensOf(this.actionOffset);
+    this.actionOffset.y = 0;
+    this.scene.tweens.add({ targets: this.actionOffset, y: -height, duration: ms / 2, ease: "Quad.easeOut", yoyo: true });
+    this.scene.tweens.add({ targets: this.shadow, scaleX: 0.7, scaleY: 0.7, duration: ms / 2, ease: "Quad.easeOut", yoyo: true });
   }
 
   /** A forward roll (dodge): one full turn of the body. */
@@ -277,6 +294,7 @@ export class CharacterView {
 
   /** Flash red and shake when hurt; `fromX/fromY` knocks you back a little. */
   hurt(fromX?: number, fromY?: number) {
+    this.gesture = { kind: "hurt", at: performance.now(), ms: 260 };
     for (const p of Object.values(this.pieces)) p.setTint(0xff7a6a);
     this.scene.time.delayedCall(120, () => {
       for (const p of Object.values(this.pieces)) p.clearTint();
@@ -299,6 +317,7 @@ export class CharacterView {
 
   /** Animate the weapon for a move. */
   swingWeapon(style: "slash" | "backslash" | "thrust" | "spin" | "bash" | "shoot" | "cast" | "punch", ms: number) {
+    this.gesture = { kind: style === "cast" ? "cast" : "swing", at: performance.now(), ms: Math.max(ms, 220) };
     const w = this.weaponArt;
     const tw = this.scene.tweens;
     tw.killTweensOf(w);

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   DEATH_COIN_SHARE,
   DODGE,
+  JUMP,
   DOWNED_MS,
   GUARD,
   MAX_STAMINA,
@@ -108,6 +109,9 @@ describe("combat rules (shared)", () => {
       ["dodge", { dir: { x: Number.NaN, y: 0 } }],
       ["dodge", { dir: { x: 0, y: 0 }, distance: 400 }],
       ["dodge", { x: 900, y: 900 }],
+      ["jump", { height: 999 }],
+      ["jump", { x: 10, y: 10 }],
+      ["jump", null],
       ["guard", { on: "yes" }],
       ["guard", { on: true, perfect: true }],
       ["revive", { pid: "../../etc" }],
@@ -119,6 +123,7 @@ describe("combat rules (shared)", () => {
     expect(parseClientMessage("attack", { aim: { x: 0.6, y: -0.8 } }).ok).toBe(true);
     expect(parseClientMessage("dodge", { dir: { x: -1, y: 0 } }).ok).toBe(true);
     expect(parseClientMessage("guard", { on: false }).ok).toBe(true);
+    expect(parseClientMessage("jump", {}).ok).toBe(true);
     expect(parseClientMessage("revive", { pid: "0123456789ab" }).ok).toBe(true);
     expect(parseClientMessage("respawn", {}).ok).toBe(true);
   });
@@ -219,6 +224,33 @@ describe("the server's combat", () => {
     run(1000);
     combat.attack(c, { aim: { x: 1, y: 0 } }, T);
     expect(p.action).toBe("attack1");
+  });
+
+  it("jumping: a hop that lands by itself; spam, jumping while down or seated is refused", async () => {
+    const { c, p } = await addPlayer("a", { x: 100, y: 100 });
+    const x0 = p.x;
+    combat.jump(c, T);
+    expect(p.action).toBe("jump");
+    combat.jump(c, T + 100); // spam mid-air
+    expect(reasons("a")).toEqual(["busy"]);
+    run(JUMP.durationMs + 50);
+    expect(p.action).toBe("");
+    expect(p.x).toBe(x0); // a jump never moves you
+    combat.jump(c, T); // landed, but still on cooldown
+    expect(reasons("a")).toEqual(["busy", "busy"]);
+    run(JUMP.cooldownMs + 50);
+    combat.jump(c, T);
+    expect(p.action).toBe("jump");
+    run(JUMP.durationMs + 50);
+    p.action = "sitting";
+    run(JUMP.cooldownMs + 50);
+    combat.jump(c, T);
+    expect(reasons("a")).toContain("seated");
+    expect(p.action).toBe("sitting");
+    p.action = "";
+    combat.debugPlayer("a")!.downedUntil = T + 10_000;
+    combat.jump(c, T);
+    expect(reasons("a")).toContain("downed");
   });
 
   it("you can't swing when out of stamina", async () => {

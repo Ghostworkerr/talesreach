@@ -40,6 +40,11 @@ export const COMBO_WINDOW_MS = 600;
 
 // ---------- dodge / guard ----------
 export const DODGE = { stamina: 22, durationMs: 320, distance: 44, invulnerableMs: 260, cooldownMs: 450 } as const;
+/**
+ * A jump: just for fun and for show (everyone nearby sees it). It doesn't dodge attacks, cross
+ * walls or cost stamina; you keep walking while in the air. A short cooldown stops spamming.
+ */
+export const JUMP = { durationMs: 520, cooldownMs: 280, height: 10 } as const;
 /** Guarding: frontal hits are softened; guarding just before a hit lands is a parry. */
 export const GUARD = { arc: 140, damageTaken: 0.2, staminaPerDamage: 1.2, parryWindowMs: 220, parryStunMs: 1200, playerStaggerMs: 500 } as const;
 
@@ -187,6 +192,8 @@ const Dir = z.number().min(-1).max(1);
 export const AttackMessage = z.object({ aim: z.object({ x: Dir, y: Dir }).strict() }).strict();
 /** "dodge": roll toward `dir`. */
 export const DodgeMessage = z.object({ dir: z.object({ x: Dir, y: Dir }).strict() }).strict();
+/** "jump": hop on the spot (no payload: the server decides if you can). */
+export const JumpMessage = z.object({}).strict();
 /** "guard": start (true) or stop (false) guarding. */
 export const GuardMessage = z.object({ on: z.boolean() }).strict();
 /** "revive": help a downed player up (you must stay close for a few seconds). */

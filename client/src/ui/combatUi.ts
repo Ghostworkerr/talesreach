@@ -5,6 +5,7 @@ export interface CombatActions {
   attack(): void;
   special(slot: 1 | 2 | 3): void;
   dodge(): void;
+  jump(): void;
   guard(on: boolean): void;
   revive(): void;
   respawn(): void;
@@ -64,6 +65,7 @@ export class CombatUi {
     this.pad = el("div", "combat-pad");
     const attack = button("cbtn attack", "⚔️", "Attack (J)");
     const dodge = button("cbtn dodge", "💨", "Roll (Space)");
+    const jump = button("cbtn jump", "⤴️", "Jump (X)");
     this.guardBtn = button("cbtn guard", "🛡️", "Guard (hold Shift)");
     for (const slot of [1, 2, 3] as const) {
       const b = button(`cbtn special s${slot}`, "", `Special move ${slot} (${slot})`);
@@ -74,7 +76,7 @@ export class CombatUi {
       });
       this.specialBtns.push(b);
     }
-    this.pad.append(dodge, this.guardBtn, attack, ...this.specialBtns);
+    this.pad.append(dodge, jump, this.guardBtn, attack, ...this.specialBtns);
     // pointerdown, not click: thumbs need instant answers.
     press(attack, () => {
       this.pop(attack);
@@ -83,6 +85,10 @@ export class CombatUi {
     press(dodge, () => {
       this.pop(dodge);
       this.act.dodge();
+    });
+    press(jump, () => {
+      this.pop(jump);
+      this.act.jump();
     });
     press(this.guardBtn, () => this.act.guard(true));
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) this.guardBtn.addEventListener(ev, () => this.act.guard(false));
@@ -100,6 +106,9 @@ export class CombatUi {
         e.preventDefault();
         this.pop(dodge);
         this.act.dodge();
+      } else if (e.key === "x" || e.key === "X") {
+        this.pop(jump);
+        this.act.jump();
       } else if (e.key === "j" || e.key === "J") {
         this.pop(attack);
         this.act.attack();

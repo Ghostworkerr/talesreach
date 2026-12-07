@@ -15,7 +15,9 @@ export type PropKind =
   | "sign" | "barrel" | "stall" | "grave" | "tomb" | "pillar" | "cross" | "tentL" | "tentR" | "awningL" | "awningR" | "campfire"
   | "tuft" | "flowers" | "yellowFlowers" | "daisies"
   // Beach dressing (scattered on sand near the sea; looks only, never blocks).
-  | "driftwood" | "shells" | "seaweed" | "rowboat";
+  | "driftwood" | "shells" | "seaweed" | "rowboat"
+  // Market clutter round the edge of a square with stalls (looks only, never blocks).
+  | "crate" | "hay" | "sacks";
 
 /** The upright tiles of the 2D sheet each model replaces (gid → kind). */
 export const PROP_TILES: Record<number, PropKind> = {
@@ -129,6 +131,30 @@ export function buildProps(props: PlacedProp[], opt: PropOptions = {}): PolyMesh
     const g = tint(0x46823a, 0.95 + hash3(q.x, q.z, 5, 2) * 0.1);
     if (bush.has(`${q.x + 1},${q.z}`)) p.box(q.x + 0.5, 0, q.z + 0.22, q.x + 1.5, 0.5, q.z + 0.78, g, "b", 0.8);
     if (bush.has(`${q.x},${q.z + 1}`)) p.box(q.x + 0.22, 0, q.z + 0.5, q.x + 0.78, 0.5, q.z + 1.5, g, "b", 0.8);
+  }
+  // Bunting: strings of little coloured flags between neighbouring market stalls in a row.
+  const stallsAt = props.filter((q) => q.kind === "stall" || q.kind === "awningL" || q.kind === "awningR");
+  const flagCols = [0xd8402e, 0xf0c040, 0x3a7ad8, 0xf4f0e4, 0x4aa84a];
+  for (const a of stallsAt) {
+    const b = stallsAt
+      .filter((q) => q.z === a.z && q.x > a.x + 1 && q.x - a.x <= 6)
+      .sort((u, v) => u.x - v.x)[0];
+    if (!b) continue;
+    const ax = a.x + 0.9;
+    const bx = b.x + 0.1;
+    const y = 1.55;
+    const zc = a.z + 0.5;
+    const n = Math.max(3, Math.round((bx - ax) / 0.32));
+    const sag = (t: number) => y - Math.sin(t * Math.PI) * 0.22;
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n;
+      const t1 = (i + 1) / n;
+      beam(p, [ax + (bx - ax) * t0, sag(t0), zc], [ax + (bx - ax) * t1, sag(t1), zc], 0.012, 0x3a2a1a);
+      const fx = ax + (bx - ax) * (t0 + t1) / 2;
+      const fy = sag((t0 + t1) / 2);
+      p.triOut([fx - 0.13, fy, zc + 0.01], [fx + 0.13, fy, zc + 0.01], [fx, fy - 0.27, zc + 0.01], flagCols[(i + a.x) % flagCols.length]!, [0, 0, 1]);
+      p.triOut([fx + 0.13, fy, zc - 0.01], [fx - 0.13, fy, zc - 0.01], [fx, fy - 0.27, zc - 0.01], flagCols[(i + a.x) % flagCols.length]!, [0, 0, -1]);
+    }
   }
   return p.m;
 }
@@ -353,6 +379,29 @@ function prop(p: Poly, { kind, x, z }: PlacedProp, opt: PropOptions) {
         const bx = cx + (i - 2) * 0.16 + (r(20 + i) - 0.5) * 0.1;
         const bz = cz + (r(25 + i) - 0.5) * 0.3;
         lump(p, bx, 0.04, bz, 0.22, 0.06, 0.16, tint(0x3e5a2a, 0.85 + r(30 + i) * 0.3), s + i, 5);
+      }
+      break;
+    }
+    case "crate": {
+      const c = tint(0x9a6a3a, 0.9 + r(40) * 0.2);
+      const h = 0.36;
+      p.box(cx - 0.22, 0, cz - 0.22, cx + 0.22, h, cz + 0.22, c, "b");
+      p.box(cx - 0.23, h - 0.04, cz - 0.23, cx + 0.23, h, cz + 0.23, tint(c, 0.75), "b");
+      p.box(cx - 0.23, 0.14, cz + 0.22, cx + 0.23, 0.18, cz + 0.235, tint(c, 0.7), "b");
+      if (r(41) < 0.5) p.box(cx - 0.18, h, cz - 0.16, cx + 0.12, h + 0.26, cz + 0.16, tint(c, 1.08), "b"); // a second, stacked
+      break;
+    }
+    case "hay": {
+      const g = tint(0xd8b050, 0.92 + r(42) * 0.14);
+      p.box(cx - 0.34, 0, cz - 0.2, cx + 0.34, 0.32, cz + 0.2, g, "b");
+      for (const ox of [-0.18, 0.18]) p.box(cx + ox - 0.02, 0, cz - 0.21, cx + ox + 0.02, 0.33, cz + 0.21, 0x8a6a30, "b");
+      break;
+    }
+    case "sacks": {
+      for (let i = 0; i < 3; i++) {
+        const bx = cx + (i - 1) * 0.22;
+        lump(p, bx, 0.14, cz + (i % 2) * 0.08, 0.13, 0.15, 0.12, tint(0xc8b490, 0.9 + r(43 + i) * 0.15), s + i, 6);
+        p.box(bx - 0.03, 0.27, cz + (i % 2) * 0.08 - 0.03, bx + 0.03, 0.31, cz + (i % 2) * 0.08 + 0.03, 0x6a4a2a, "b");
       }
       break;
     }

@@ -78,7 +78,20 @@ function cast(s: Scene): SnapEntity[] {
   const me = player(0, x, y, true);
   switch (s.cast) {
     case "tavern":
-      return [me, npc(0, x - 3, y - 4), npc(1, x + 2, y - 1), npc(2, x - 6, y + 1), player(1, x + 4, y + 2), player(2, x - 2, y + 2, false, "sitting"), player(3, x + 6, y - 3)];
+      return [me, npc(0, x - 3, y - 4), npc(1, x + 2, y - 1), npc(2, x - 6, y + 1), player(1, x + 4, y + 2), player(2, x - 3, y + 1, false, "sitting"), player(3, x + 6, y - 3)];
+    case "beds":
+      // Someone asleep in the inn's bed, someone sitting up beside you.
+      return [me, player(1, x - 2, y - 1, false, "lying"), player(2, x - 2, y + 2, false, "")];
+    case "life":
+      // Everyday life: chopping, picking, fishing, chatting, jumping; a wolf targeted.
+      return [
+        { ...me, action: "jump" },
+        { ...player(1, x + 3.6, y - 1.2), gesture: { kind: "swing", k: 0.35 }, face: 1 },
+        { ...player(2, x - 3.4, y - 1), gesture: { kind: "crouch", k: 0.5 }, face: -1 },
+        { ...player(3, x - 1.5, y + 2.5), face: -1 },
+        { ...player(4, x + 2, y + 2.2), say: "Fresh carrots, two coins each!" },
+        { ...mob("grey_wolf", x + 6, y + 3, "w1"), locked: true },
+      ];
     case "street":
       return [me, npc(4, x + 2, y + 1), npc(3, x - 3, y + 2), player(4, x + 4, y - 1), player(5, x - 5, y - 2), npc(9, x + 1, y + 4)];
     case "training":
@@ -131,7 +144,29 @@ const snap: Snapshot = {
   telegraphs: [],
   shots: [],
   fx: [],
+  ...(scene.cast === "life" ? lifeThings(scene) : {}),
 };
+
+/** Gathering spots, a farm plot, a camp, furniture and a fishing line for the "life" scene. */
+function lifeThings(s: Scene): Pick<Snapshot, "things" | "lines"> {
+  const px = (dx: number) => (s.x + dx) * T;
+  const py = (dy: number) => (s.y + dy) * T;
+  const crops = "carrot:3:1|cabbage:3:0|wheat:2:1|potato:1:0|hops:3:1|:0:0";
+  return {
+    things: [
+      { id: "n1", kind: "node", sub: "log", x: px(4.6), y: py(-1.3), amount: 1 },
+      { id: "n2", kind: "node", sub: "herb", x: px(-4.4), y: py(-1), amount: 1 },
+      { id: "n3", kind: "node", sub: "mushroom", x: px(-5.4), y: py(0.3), amount: 0.8 },
+      { id: "n4", kind: "node", sub: "ore", x: px(5.6), y: py(0.6), amount: 1 },
+      { id: "n5", kind: "node", sub: "berry", x: px(-6.4), y: py(-1.6), amount: 1 },
+      { id: "p1", kind: "plot", sub: crops, x: px(-1), y: py(-3.5), owner: "Wren" },
+      { id: "c1", kind: "camp", sub: "", x: px(1.5), y: py(4.6) },
+      { id: "f1", kind: "furniture", sub: "storage_chest", x: px(-3) - 8, y: py(3.6) - 8 },
+      { id: "f2", kind: "furniture", sub: "wooden_chair", x: px(-4) - 8, y: py(3.6) - 8 },
+    ],
+    lines: [{ id: "p3", x: px(-4.2), y: py(2.8) }],
+  };
+}
 const stage = document.getElementById("stage")!;
 const view = new View3D(stage, () => snap, { quality: "high", shadows: true, effects: "full", fpsCap: 0 });
 view.zoom = scene.zoom ?? 1;

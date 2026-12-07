@@ -100,58 +100,8 @@ function quad(m: MeshArrays, c: [V3, V3, V3, V3], uv: readonly [number, number, 
   m.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
-/**
- * A flat polygon inside tile (tx, ty), its texture mapped by position (so a cut tile keeps its picture).
- * Points go round in the same order as a floor quad: (0,1) (1,1) (1,0) (0,0) in tile fractions.
- */
-function fan(m: MeshArrays, pts: V3[], tx: number, ty: number, uv: readonly [number, number, number, number], shade: number, tint?: (p: V3) => V3) {
-  const base = m.pos.length / 3;
-  const [u0, v0, u1, v1] = uv;
-  for (const p of pts) {
-    m.pos.push(p[0], p[1], p[2]);
-    m.uv.push(u0 + (p[0] - tx) * (u1 - u0), v0 + (p[2] - ty) * (v1 - v0));
-    const [r, g, b] = tint ? tint(p) : [1, 1, 1];
-    m.col.push(shade * r, shade * g, shade * b);
-  }
-  for (let i = 1; i + 1 < pts.length; i++) m.idx.push(base, base + i, base + i + 1);
-}
-
-/** A bank from the ground (y 0) down to the water at `level`, along a → b, facing (nx, nz). */
-function bankWall(m: MeshArrays, a: [number, number], b: [number, number], level: number, n: [number, number], uv: readonly [number, number, number, number], shade: number) {
-  // The quad's normal is (b - a) × (b_low - a): flip the ends if it faces away from the water.
-  const ex = b[0] - a[0];
-  const ez = b[1] - a[1];
-  const facing = level * ez * n[0] - level * ex * n[1];
-  const [p, q] = facing >= 0 ? [a, b] : [b, a];
-  quad(m, [[p[0], level, p[1]], [q[0], level, q[1]], [q[0], 0, q[1]], [p[0], 0, p[1]]], uv, shade);
-}
-
-/** The four corners of a tile, in floor-quad order, as (cx, cz) fractions. */
-const CORNERS: [number, number][] = [[0, 1], [1, 1], [1, 0], [0, 0]];
-
-/**
- * A tile with its stair-step corners cut on the diagonal: `cut[i]` cuts CORNERS[i] at half a tile.
- * Returns the outline, and the cut-off triangles (same point order, so they face up too).
- */
-function chamfer(tx: number, ty: number, y: number, cut: boolean[]): { outline: V3[]; bits: V3[][] } {
-  const outline: V3[] = [];
-  const bits: V3[][] = [];
-  for (let i = 0; i < 4; i++) {
-    const [cx, cz] = CORNERS[i]!;
-    const [px, pz] = CORNERS[(i + 3) % 4]!;
-    const [nx, nz] = CORNERS[(i + 1) % 4]!;
-    const at = (fx: number, fz: number): V3 => [tx + fx, y, ty + fz];
-    if (!cut[i]) {
-      outline.push(at(cx, cz));
-      continue;
-    }
-    const a = at((cx + px) / 2, (cz + pz) / 2);
-    const b = at((cx + nx) / 2, (cz + nz) / 2);
-    outline.push(a, b);
-    bits.push([a, at(cx, cz), b]);
-  }
-  return { outline, bits };
-}
+/** Height of the water sheet: just below the ground, so the shore cut shows no tall drop. */
+export const WATER_Y = -0.14;
 
 /** Smooth value noise from whole-tile corners (shared by neighbouring tiles, so no seams). */
 function vnoise(x: number, z: number, scale: number, seed: number): number {
@@ -200,21 +150,18 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
   const L = (name: string, lx: number, ly: number) => chunk.layers[name]?.[ly]?.[lx] ?? 0;
   const kind = (tx: number, ty: number): TerrainKind => (tx < 0 || ty < 0 || tx >= terrain.w || ty >= terrain.h ? "x" : kindAt(terrain, tx, ty));
   const upright = (k: TerrainKind) => k === "r" || (k === "f" && !indoors);
-  // Shoreline corners cut on the diagonal (outdoors only). A water corner is cut when land lies on
-  // both its sides and across; a land corner when water does. Both sides of a shore agree on these.
   const isW = (x: number, y: number) => kind(x, y) === "w";
-  const isDry = (x: number, y: number) => { const n = kind(x, y); return n === "." || n === "x" || n === "f" || n === "r"; };
-  const waterCornerCut = (x: number, y: number, cx: number, cz: number) => {
-    if (indoors || !isW(x, y)) return false;
-    const dx = cx ? 1 : -1;
-    const dz = cz ? 1 : -1;
-    return isDry(x + dx, y) && isDry(x, y + dz) && isDry(x + dx, y + dz);
-  };
-  const landCornerCut = (x: number, y: number, cx: number, cz: number) => {
-    if (indoors || kind(x, y) !== ".") return false;
-    const dx = cx ? 1 : -1;
-    const dz = cz ? 1 : -1;
-    return isW(x + dx, y) && isW(x, y + dz) && isW(x + dx, y + dz);
+  // Market squares: stalls in this chunk (clutter gathers round the edges of their square).
+  const stalls: [number, number][] = [];
+  for (let y = 0; y < chunk.h; y++)
+    for (let x = 0; x < chunk.w; x++) {
+      const g = L("Furniture", x, y) || L("Decor", x, y) || L("Walls", x, y);
+      if (PROP_TILES[g] === "stall") stalls.push([chunk.x + x, chunk.y + y]);
+    }
+  const grassAt = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= terrain.w || y >= terrain.h) return false;
+    const gc = terrain.ground[y * terrain.w + x] ?? NO_COLOUR;
+    return gc !== NO_COLOUR && ((gc >> 4) & 15) > ((gc >> 8) & 15) + 1 && ((gc >> 4) & 15) > (gc & 15) + 1;
   };
   /** Ground picture of the tile at (lx+dx, ly+dy) if it's in this chunk and is land / water. */
   const groundUv = (lx: number, ly: number, dx: number, dy: number, wantWater: boolean) => {
@@ -236,7 +183,6 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
       const decor = L("Decor", lx, ly);
       const furn = L("Furniture", lx, ly);
       const above = L("Above", lx, ly);
-      const landUv = (dx: number, dy: number) => groundUv(lx, ly, dx, dy, false);
       const waterUv = (dx: number, dy: number) => groundUv(lx, ly, dx, dy, true);
       const x0 = tx;
       const x1 = tx + 1;
@@ -247,64 +193,34 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
         if (l) out.lights.push({ x: tx + 0.5, z: ty + 0.5, radius: l.radius / 16, strength: l.strength, flicker: l.flicker });
       }
 
-      // ---- liquids: sunk a little, with banks down to them
-      if (k === "w" || k === "l") {
-        const level = KIND_HEIGHT[k];
+      // ---- liquids. Lava: sunk a little, with banks down to it. Water: a sheet just below the
+      // ground that also runs under the shore; the shader cuts the land away along a smooth curve
+      // traced from the map (see shore in view3d.ts), so coasts and ponds have no stair-steps.
+      if (k === "l") {
+        const level = KIND_HEIGHT.l;
         const uv = uvOf(ground);
         if (uv) {
           const dry = (dx: number, dy: number) => {
             const n = kind(tx + dx, ty + dy);
             return n !== "w" && n !== "l";
           };
-          // Water: corners touching land are brighter than 1 (the shader draws lapping foam there),
-          // open water a little deeper.
-          const shore = (p: V3): V3 => {
-            const cx = Math.round(p[0]) - tx;
-            const cz = Math.round(p[2]) - ty;
-            const edge = dry(cx - 1, cz - 1) || dry(cx, cz - 1) || dry(cx - 1, cz) || dry(cx, cz);
-            return edge ? [1.5, 1.5, 1.5] : [0.82, 0.9, 0.95];
-          };
-          // Coasts and ponds: a water corner with land on both sides (and the diagonal) is cut on the
-          // diagonal, and land fills the cut, so shorelines run smooth instead of in stair-steps.
-          const wet = k === "w";
-          const cut = CORNERS.map(([cx, cz]) => wet && waterCornerCut(tx, ty, cx, cz));
-          const { outline, bits } = chamfer(tx, ty, level, cut);
-          fan(wet ? out.water : out.lava, outline, tx, ty, uv, 1, wet ? shore : undefined);
-          bits.forEach((bit, bi) => {
-            const ci = cut.map((c, i) => (c ? i : -1)).filter((i) => i >= 0)[bi]!;
-            const [cx, cz] = CORNERS[ci]!;
-            const land = landUv(cx ? 1 : -1, 0) ?? landUv(0, cz ? 1 : -1);
-            if (!land) return;
-            const gc = terrain.ground[ty * terrain.w + tx + (cx ? 1 : -1)] ?? NO_COLOUR;
-            const grassy = gc !== NO_COLOUR && ((gc >> 4) & 15) > ((gc >> 8) & 15) + 1 && ((gc >> 4) & 15) > (gc & 15) + 1;
-            fan(out.solid, bit.map((p): V3 => [p[0], 0, p[2]]), tx, ty, land, 1, (p) => mottle(p[0], p[2], snowMap && !grassy, grassy));
-            bankWall(out.solid, [bit[0]![0], bit[0]![2]], [bit[2]![0], bit[2]![2]], level, [cx ? -1 : 1, cz ? -1 : 1], land, 0.6);
-          });
-          // Banks show the land next to them (wet sand, earth), not a dark strip of water texture.
-          // Each straight bank stops where a corner is cut (ours, or the land tile's beside it).
-          const bank = (dx: number, dy: number) => landUv(dx, dy) ?? uv;
-          const span = (from: number, to: number, cutFrom: boolean, cutTo: boolean): [number, number] | null => {
-            const a = cutFrom ? (from + to) / 2 : from;
-            const b = cutTo ? (from + to) / 2 : to;
-            return cutFrom && cutTo ? null : [a, b];
-          };
-          const ci = (cx: number, cz: number) => CORNERS.findIndex(([a, b]) => a === cx && b === cz);
-          if (wet || dry(0, -1) || dry(-1, 0) || dry(1, 0)) {
-            if (dry(0, -1)) {
-              const s = span(x0, x1, cut[ci(0, 0)]! || landCornerCut(tx, ty - 1, 0, 1), cut[ci(1, 0)]! || landCornerCut(tx, ty - 1, 1, 1));
-              if (s) bankWall(out.solid, [s[0], z0], [s[1], z0], level, [0, 1], bank(0, -1), 0.62);
-            }
-            if (dry(-1, 0)) {
-              const s = span(z0, z1, cut[ci(0, 0)]! || landCornerCut(tx - 1, ty, 1, 0), cut[ci(0, 1)]! || landCornerCut(tx - 1, ty, 1, 1));
-              if (s) bankWall(out.solid, [x0, s[0]], [x0, s[1]], level, [1, 0], bank(-1, 0), 0.55);
-            }
-            if (dry(1, 0)) {
-              const s = span(z0, z1, cut[ci(1, 0)]! || landCornerCut(tx + 1, ty, 0, 0), cut[ci(1, 1)]! || landCornerCut(tx + 1, ty, 0, 1));
-              if (s) bankWall(out.solid, [x1, s[0]], [x1, s[1]], level, [-1, 0], bank(1, 0), 0.55);
-            }
-          }
+          quad(out.lava, [[x0, level, z1], [x1, level, z1], [x1, level, z0], [x0, level, z0]], uv, 1);
+          if (dry(0, -1)) quad(out.solid, [[x0, level, z0], [x1, level, z0], [x1, 0, z0], [x0, 0, z0]], uv, 0.5);
+          if (dry(-1, 0)) quad(out.solid, [[x0, level, z1], [x0, level, z0], [x0, 0, z0], [x0, 0, z1]], uv, 0.45);
+          if (dry(1, 0)) quad(out.solid, [[x1, level, z0], [x1, level, z1], [x1, 0, z1], [x1, 0, z0]], uv, 0.45);
         }
         continue;
+      }
+      if (k === "w") {
+        const uv = uvOf(ground);
+        if (uv) quad(out.water, [[x0, WATER_Y, z1], [x1, WATER_Y, z1], [x1, WATER_Y, z0], [x0, WATER_Y, z0]], uv, 1);
+        continue;
+      }
+      // Land beside water: the water sheet runs on underneath it.
+      if (!indoors && k !== "W") {
+        let wuv: ReturnType<UvOf> | null = null;
+        for (let dy = -1; dy <= 1 && !wuv; dy++) for (let dx = -1; dx <= 1 && !wuv; dx++) if (dx || dy) wuv = waterUv(dx, dy);
+        if (wuv) quad(out.water, [[x0, WATER_Y, z1], [x1, WATER_Y, z1], [x1, WATER_Y, z0], [x0, WATER_Y, z0]], wuv, 1);
       }
 
       // ---- the floor: outdoors gently mottled (soft patches, no tile grid), snow made white
@@ -313,35 +229,7 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
         const gc = terrain.ground[ty * terrain.w + tx] ?? NO_COLOUR;
         const grassy = gc !== NO_COLOUR && ((gc >> 4) & 15) > ((gc >> 8) & 15) + 1 && ((gc >> 4) & 15) > (gc & 15) + 1;
         const snowy = snowMap && !grassy;
-        // Land touching water is darker where the waves wet it (a damp band along shores).
-        const wetCorner = (p: V3) => {
-          const cx = Math.round(p[0]);
-          const cz = Math.round(p[2]);
-          return isW(cx - 1, cz - 1) || isW(cx, cz - 1) || isW(cx - 1, cz) || isW(cx, cz);
-        };
-        const tintF = indoors
-          ? undefined
-          : (p: V3): V3 => {
-              const m = mottle(p[0], p[2], snowy, grassy);
-              if (!wetCorner(p)) return m;
-              return [m[0] * 0.72, m[1] * 0.74, snowy ? m[2] : m[2] * 0.8];
-            };
-        const cut = CORNERS.map(([cx, cz]) => k === "." && landCornerCut(tx, ty, cx, cz));
-        if (!cut.some(Boolean)) quad(out.solid, [[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], floorUv, 1, tintF);
-        else {
-          // A point of land sticking into water: cut on the diagonal, water fills the cut.
-          const { outline, bits } = chamfer(tx, ty, 0, cut);
-          fan(out.solid, outline, tx, ty, floorUv, 1, tintF);
-          const level = KIND_HEIGHT.w;
-          const idx = cut.map((c, i) => (c ? i : -1)).filter((i) => i >= 0);
-          bits.forEach((bit, bi) => {
-            const [cx, cz] = CORNERS[idx[bi]!]!;
-            const wuv = waterUv(cx ? 1 : -1, 0) ?? waterUv(0, cz ? 1 : -1);
-            if (!wuv) return;
-            fan(out.water, bit.map((p): V3 => [p[0], level, p[2]]), tx, ty, wuv, 1, () => [1.5, 1.5, 1.5]);
-            bankWall(out.solid, [bit[0]![0], bit[0]![2]], [bit[2]![0], bit[2]![2]], level, [cx ? 1 : -1, cz ? 1 : -1], floorUv, 0.6);
-          });
-        }
+        quad(out.solid, [[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], floorUv, 1, indoors ? undefined : (p) => mottle(p[0], p[2], snowy, grassy));
       }
 
       // Drawn as a real 3D model instead (buildings, ruined walls: see buildings.ts).
@@ -418,6 +306,19 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
         }
       }
 
+      // ---- market clutter on the edge of a square that has stalls
+      if (k === "." && !indoors && !decor && !furn && !wall && stalls.length && !grassAt(tx, ty)) {
+        let edge = false;
+        for (let dy = -2; dy <= 2 && !edge; dy++) for (let dx = -2; dx <= 2 && !edge; dx++) edge = grassAt(tx + dx, ty + dy);
+        const near = stalls.some(([sx, sy]) => Math.abs(sx - tx) <= 7 && Math.abs(sy - ty) <= 6);
+        const clear = !stalls.some(([sx, sy]) => Math.abs(sx - tx) <= 1 && Math.abs(sy - ty) <= 1);
+        if (edge && near && clear) {
+          const h = hash3(tx, ty, 3, 17);
+          const clutter: PropKind | null = h < 0.08 ? "crate" : h < 0.13 ? "hay" : h < 0.18 ? "sacks" : h < 0.21 ? "barrel" : null;
+          if (clutter) out.props.push({ kind: clutter, x: tx, z: ty });
+        }
+      }
+
       // ---- flat things on walkable ground (rugs, flowers, paths)
       if (k === "." || k === "x") {
         let lift = 0.01;
@@ -429,7 +330,8 @@ export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapNa
           }
           const uv = uvOf(g);
           if (!uv) continue;
-          quad(out.cutout, [[x0, lift, z1], [x1, lift, z1], [x1, lift, z0], [x0, lift, z0]], uv, 1);
+          // On snow, overlays (paths) get the same clean-snow treatment as the ground under them.
+          quad(out.cutout, [[x0, lift, z1], [x1, lift, z1], [x1, lift, z0], [x0, lift, z0]], uv, 1, snowMap ? () => [1, 1, 5] : undefined);
           lift += 0.005;
         }
       }

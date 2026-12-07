@@ -204,6 +204,11 @@ export class GatherView {
     this.scene.tweens.add({ targets: t, y: t.y - 14, alpha: 0, duration: 800, ease: "Quad.easeOut", onComplete: () => t.destroy() });
   }
 
+  /** Fishing lines in the water now: who is fishing and where the bobber is (for the 3D view). */
+  fishingLines(): { id: string; x: number; y: number }[] {
+    return [...this.lines].map(([id, l]) => ({ id, x: l.bob.x, y: l.bob.y }));
+  }
+
   private castLine(id: string, to: Vec2) {
     const view = this.host.avatar(id);
     if (!view) return;

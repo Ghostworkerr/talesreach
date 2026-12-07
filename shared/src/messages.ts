@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AdRewardMessage, CosmeticsMessage, EmoteMessage } from "./emotes.js";
 import { VoiceJoinMessage, VoiceLeaveMessage, VoiceSignalMessage } from "./voice.js";
 import { ChestMessage, InteractMessage, RestMessage, SongRequestMessage } from "./economy.js";
-import { AttackMessage, DodgeMessage, GuardMessage, ReviveMessage } from "./combat.js";
+import { AttackMessage, DodgeMessage, GuardMessage, JumpMessage, ReviveMessage } from "./combat.js";
 import { EquipMessage, SpecialMessage } from "./weapons.js";
 import { LowerSkillMessage, SetTitleMessage, SkillsRequestMessage } from "./skills.js";
 import { CookMessage, DrinkMessage, UseItemMessage } from "./survival.js";
@@ -78,6 +78,7 @@ export const ClientMessageSchemas = {
   requestSong: SongRequestMessage,
   attack: AttackMessage,
   dodge: DodgeMessage,
+  jump: JumpMessage,
   guard: GuardMessage,
   revive: ReviveMessage,
   respawn: EmptyMessage,
