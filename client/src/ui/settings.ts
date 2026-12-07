@@ -1,6 +1,6 @@
 import { audio, type AudioSettings } from "../audio";
 import { account, ApiError } from "../account";
-import { prefs, type Prefs, type Quality } from "../prefs";
+import { FPS_CAPS, autoGraphics, prefs, type Prefs, type Quality } from "../prefs";
 import { LANGS, LANG_NAMES, REGION_NAMES } from "@talesreach/shared";
 import { t } from "../i18n";
 import { currentRegion, serverRegions } from "../net";
@@ -217,7 +217,66 @@ function graphicsSection(): HTMLElement {
   vNote.className = "note";
   vNote.textContent = t("set.view3dNote");
 
+  // 3D upgrade step 4: shadows, reduced effects, frame-rate cap, auto-detect.
+  const toggle = (label: string, get: (p: Prefs) => boolean, set: (on: boolean) => Partial<Prefs>) => {
+    const row = document.createElement("label");
+    row.className = "toggle-row";
+    const text = document.createElement("span");
+    text.textContent = label;
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.addEventListener("change", () => prefs.set(set(box.checked)));
+    row.append(text, box);
+    return { row, sync: (p: Prefs) => (box.checked = get(p)) };
+  };
+  const shadows = toggle(t("set.shadows"), (p) => p.shadows, (on) => ({ shadows: on }));
+  const reduced = toggle(t("set.reduced"), (p) => p.effects === "reduced", (on) => ({ effects: on ? "reduced" : "full" }));
+  const fRow = document.createElement("div");
+  fRow.className = "quality-row";
+  const fName = document.createElement("span");
+  fName.textContent = t("set.fps");
+  const fGroup = document.createElement("div");
+  fGroup.className = "seg";
+  fGroup.setAttribute("role", "radiogroup");
+  fGroup.setAttribute("aria-label", t("set.fps"));
+  const caps = new Map<number, HTMLButtonElement>();
+  for (const cap of FPS_CAPS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn small";
+    b.textContent = cap === 0 ? t("set.fpsMax") : String(cap);
+    b.setAttribute("role", "radio");
+    b.addEventListener("click", () => {
+      prefs.set({ fpsCap: cap });
+      audio.play("select", { volume: 0.6 });
+    });
+    caps.set(cap, b);
+    fGroup.append(b);
+  }
+  fRow.append(fName, fGroup);
+  const auto = document.createElement("button");
+  auto.type = "button";
+  auto.className = "btn small auto-detect";
+  auto.textContent = `✨ ${t("set.autoDetect")}`;
+  const autoNote = document.createElement("p");
+  autoNote.className = "note";
+  autoNote.hidden = true;
+  auto.addEventListener("click", () => {
+    const pick = autoGraphics(detectGpu());
+    prefs.set(pick);
+    audio.play("select", { volume: 0.6 });
+    autoNote.hidden = false;
+    autoNote.textContent = t("set.autoDone", { view: pick.view === "3d" ? t("set.view3d") : t("set.view2d"), quality: t(`set.${pick.quality}`) });
+    auto.animate([{ transform: "scale(0.92)" }, { transform: "scale(1)" }], { duration: 160 });
+  });
+
   const render = (p: Prefs) => {
+    shadows.sync(p);
+    reduced.sync(p);
+    for (const [cap, b] of caps) {
+      b.classList.toggle("on", p.fpsCap === cap);
+      b.setAttribute("aria-checked", String(p.fpsCap === cap));
+    }
     for (const [v, b] of views) {
       b.classList.toggle("on", p.view === v);
       b.setAttribute("aria-checked", String(p.view === v));
@@ -231,7 +290,7 @@ function graphicsSection(): HTMLElement {
   };
   render(prefs.get());
   prefs.onChange(render);
-  box.append(qRow, dRow, vRow, vNote);
+  box.append(qRow, dRow, vRow, vNote, shadows.row, reduced.row, fRow, auto, autoNote);
   return box;
 }
 
@@ -279,4 +338,26 @@ function accountSection(): HTMLElement {
     }
   });
   return box;
+}
+
+/** What this device's graphics can do (for Auto-detect): WebGL 2 and the graphics chip's name. */
+function detectGpu() {
+  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+  let webgl2 = false;
+  let renderer: string | undefined;
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    webgl2 = !!gl;
+    if (gl) {
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch {
+    /* no WebGL */
+  }
+  return {
+    webgl2, renderer, deviceMemory: nav.deviceMemory, cores: nav.hardwareConcurrency, saveData: nav.connection?.saveData,
+    mobile: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent),
+  };
 }

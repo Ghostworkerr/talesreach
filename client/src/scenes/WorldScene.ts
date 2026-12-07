@@ -1957,9 +1957,9 @@ export class WorldScene extends Phaser.Scene {
       void import("../three/view3d")
         .then(({ View3D, BETA_MAPS }) => {
           const parent = this.game.canvas.parentElement ?? document.body;
-          this.view3d = new View3D(parent, () => this.snapshot3d(), prefs.get().quality);
+          this.view3d = new View3D(parent, () => this.snapshot3d(), prefs.get());
           (this.view3d as View3D & { beta?: string[] }).beta = BETA_MAPS;
-          prefs.onChange((p) => this.view3d?.setQuality(p.quality));
+          prefs.onChange((p) => this.view3d?.setPrefs(p));
         })
         .catch(() => undefined)
         .finally(() => (this.view3dLoading = false));

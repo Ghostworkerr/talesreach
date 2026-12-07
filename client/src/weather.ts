@@ -111,7 +111,7 @@ export class WeatherView {
     this.fog2.setVisible(show && fog > 0.01);
     this.vignette.setVisible(show && fog > 0.01);
     if (show) {
-      const k = PARTICLE_SCALE[prefs.get().quality];
+      const k = PARTICLE_SCALE[prefs.get().quality] * (prefs.get().effects === "reduced" ? 0.5 : 1);
       this.drawRain(view, Math.round(rainCount * k), dt, now === "storm" ? 1.6 : 1);
       this.drawSnow(view, Math.round(snowCount * k), dt);
       this.drawFog(view, fog, dt);
@@ -194,7 +194,7 @@ export class WeatherView {
     this.lastBolt = slot;
     if (hash(slot + Math.floor(sky.weatherSince / 1000)) > 0.16) return; // about one bolt every 20 s
     const near = hash(slot * 7 + 3) < 0.4;
-    if (!indoors) {
+    if (!indoors && prefs.get().effects !== "reduced") {
       this.scene.tweens.chain({
         targets: this.flash,
         tweens: [

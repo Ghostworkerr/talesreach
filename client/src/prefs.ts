@@ -17,7 +17,15 @@ export interface Prefs {
   region: string;
   /** 3D upgrade step 2: the classic 2D view, or the opt-in 3D beta. */
   view: "2d" | "3d";
+  /** 3D upgrade step 4: soft shadows (3D view). */
+  shadows: boolean;
+  /** "reduced": no screen shake, no lightning flashes, fewer particles (also kinder to motion-sensitive players). */
+  effects: "full" | "reduced";
+  /** Frames per second cap: 0 = as fast as the screen allows. */
+  fpsCap: 0 | 30 | 60;
 }
+
+export const FPS_CAPS: readonly (0 | 30 | 60)[] = [0, 60, 30];
 
 const KEY = "talesreach.prefs";
 const QUALITIES: Quality[] = ["low", "medium", "high"];
@@ -39,7 +47,42 @@ interface DeviceHints {
 export function defaultPrefs(hints: DeviceHints): Prefs {
   const weak = (hints.deviceMemory !== undefined && hints.deviceMemory <= 2) || (hints.cores !== undefined && hints.cores <= 2);
   const mid = (hints.deviceMemory !== undefined && hints.deviceMemory <= 4) || (hints.cores !== undefined && hints.cores <= 4);
-  return { quality: weak ? "low" : mid ? "medium" : "high", lowData: hints.saveData === true, lang: "auto", region: "auto", view: "2d" };
+  const quality: Quality = weak ? "low" : mid ? "medium" : "high";
+  return { quality, lowData: hints.saveData === true, lang: "auto", region: "auto", view: "2d", shadows: quality !== "low", effects: "full", fpsCap: weak ? 30 : 0 };
+}
+
+/** What the graphics check found (WebGL, the GPU's name, the device). */
+export interface GpuHints extends DeviceHints {
+  webgl2: boolean;
+  /** The graphics chip's name, if the browser shares it. */
+  renderer?: string;
+  mobile?: boolean;
+}
+
+/** Software renderers (no real graphics chip): 3D would crawl. */
+const SOFTWARE_GPU = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i;
+/** Older or low-end phone chips that manage 2D fine but not 3D. */
+const WEAK_GPU = /mali-4|mali-t[67]|adreno \(tm\) [34]\d\d|adreno [34]\d\d|powervr sgx|powervr rogue ge|videocore|intel\(r\) hd graphics [2-5]\d{2,3}/i;
+
+/**
+ * 3D upgrade step 4: "Auto-detect" picks view, quality, shadows and frame-rate cap for this device.
+ * 3D only where there's WebGL 2 and a real graphics chip that isn't a weak one.
+ */
+export function autoGraphics(h: GpuHints): Pick<Prefs, "view" | "quality" | "shadows" | "fpsCap"> {
+  const base = defaultPrefs(h);
+  const gpu = h.renderer ?? "";
+  const software = SOFTWARE_GPU.test(gpu);
+  const weakGpu = WEAK_GPU.test(gpu);
+  const can3d = h.webgl2 && !software && !weakGpu && base.quality !== "low";
+  let quality = base.quality;
+  if (software || weakGpu) quality = "low";
+  else if (h.mobile && quality === "high" && (h.deviceMemory ?? 8) < 6) quality = "medium";
+  return {
+    view: can3d ? "3d" : "2d",
+    quality,
+    shadows: can3d && quality === "high",
+    fpsCap: quality === "low" ? 30 : 0,
+  };
 }
 
 /** Read saved prefs, falling back to the defaults for anything missing or broken. */
@@ -53,6 +96,9 @@ export function parsePrefs(raw: string | null, fallback: Prefs): Prefs {
       lang: typeof v.lang === "string" && /^[a-z]{2,8}$/.test(v.lang) ? v.lang : fallback.lang,
       region: typeof v.region === "string" && /^[a-z]{2,8}$/.test(v.region) ? v.region : fallback.region,
       view: v.view === "3d" || v.view === "2d" ? v.view : fallback.view,
+      shadows: typeof v.shadows === "boolean" ? v.shadows : fallback.shadows,
+      effects: v.effects === "full" || v.effects === "reduced" ? v.effects : fallback.effects,
+      fpsCap: v.fpsCap === 0 || v.fpsCap === 30 || v.fpsCap === 60 ? v.fpsCap : fallback.fpsCap,
     };
   } catch {
     return { ...fallback };

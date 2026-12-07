@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { CHUNK_TILES, INDOOR_MAPS, NO_COLOUR, parseTerrain, rgb24, type Terrain } from "@talesreach/shared";
 import { ASSET_BASE } from "../portal";
-import type { Quality } from "../prefs";
+import type { Prefs, Quality } from "../prefs";
 import { BETA_MAPS, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
 
 /**
@@ -167,17 +167,27 @@ export class View3D {
   private readonly shotPool: THREE.Mesh[] = [];
   private weather: { kind: string; points: THREE.Points | THREE.LineSegments; speed: Float32Array } | null = null;
   private flash = 0;
+  private quality: Quality;
+  private shadows: boolean;
+  private reduced: boolean;
+  private fpsCap: number;
+  private lastDraw = 0;
 
   constructor(
     private readonly container: HTMLElement,
     private readonly snapshot: () => Snapshot | null,
-    private quality: Quality,
+    p: Pick<Prefs, "quality" | "shadows" | "effects" | "fpsCap">,
   ) {
+    this.quality = p.quality;
+    this.shadows = p.shadows;
+    this.reduced = p.effects === "reduced";
+    this.fpsCap = p.fpsCap;
+    const quality = p.quality;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "view3d";
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: quality !== "low", powerPreference: "high-performance" });
     this.renderer.setClearColor(INDOOR_BG);
-    this.renderer.shadowMap.enabled = quality !== "low";
+    this.renderer.shadowMap.enabled = this.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.background = new THREE.Color(INDOOR_BG);
     this.scene.fog = new THREE.Fog(INDOOR_BG, 24, 52);
@@ -187,7 +197,7 @@ export class View3D {
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 1.5);
     this.sun.position.set(-8, 18, 6);
-    this.sun.castShadow = quality !== "low";
+    this.sun.castShadow = this.shadows;
     this.sun.shadow.mapSize.set(quality === "high" ? 2048 : 1024, quality === "high" ? 2048 : 1024);
     this.sun.shadow.bias = -0.0008;
     const s = this.sun.shadow.camera;
@@ -212,8 +222,35 @@ export class View3D {
     this.resize();
   }
 
-  setQuality(q: Quality) {
-    this.quality = q;
+  /** Settings changed: quality, shadows, effects, frame-rate cap. */
+  setPrefs(p: Pick<Prefs, "quality" | "shadows" | "effects" | "fpsCap">) {
+    const rebuild = p.quality !== this.quality || p.shadows !== this.shadows;
+    this.quality = p.quality;
+    this.reduced = p.effects === "reduced";
+    this.fpsCap = p.fpsCap;
+    if (p.shadows !== this.shadows) {
+      this.shadows = p.shadows;
+      this.renderer.shadowMap.enabled = p.shadows;
+      this.sun.castShadow = p.shadows;
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const x of Array.isArray(m) ? m : m ? [m] : []) x.needsUpdate = true;
+      });
+    }
+    // Rebuild the chunks (their shadow flags) and the rain/snow (its amount).
+    if (rebuild && this.terrain) {
+      for (const g of this.chunks.values()) if (g !== "loading") {
+        this.world.remove(g);
+        this.disposeGroup(g);
+      }
+      this.chunks.clear();
+      this.lightSources = [];
+    }
+    if (this.weather) {
+      this.scene.remove(this.weather.points);
+      this.weather.points.geometry.dispose();
+      this.weather = null;
+    }
     this.resize();
   }
 
@@ -306,7 +343,7 @@ export class View3D {
       const bed = new THREE.Mesh(new THREE.PlaneGeometry(t.w + 40, t.h + 40), new THREE.MeshLambertMaterial({ color: new THREE.Color(rgb24(common)).convertSRGBToLinear() }));
       bed.rotation.x = -Math.PI / 2;
       bed.position.set(t.w / 2, -0.6, t.h / 2);
-      bed.receiveShadow = this.quality !== "low";
+      bed.receiveShadow = this.shadows;
       this.world.add(bed);
     }
   }
@@ -365,8 +402,8 @@ export class View3D {
           const g = geometryOf(m);
           if (!g) return;
           const mesh = new THREE.Mesh(g, mat);
-          mesh.castShadow = cast && this.quality !== "low";
-          mesh.receiveShadow = receive && this.quality !== "low";
+          mesh.castShadow = cast && this.shadows;
+          mesh.receiveShadow = receive && this.shadows;
           group.add(mesh);
         };
         add(built.solid, this.mats.solid, true);
@@ -695,7 +732,7 @@ export class View3D {
       }
       this.weather = null;
       if (want) {
-        const n = this.quality === "low" ? 220 : this.quality === "medium" ? 500 : 900;
+        const n = Math.round((this.quality === "low" ? 220 : this.quality === "medium" ? 500 : 900) * (this.reduced ? 0.5 : 1));
         const pos = new Float32Array(n * (want === "rain" ? 6 : 3));
         const speed = new Float32Array(n);
         for (let i = 0; i < n; i++) speed[i] = want === "rain" ? 18 + Math.random() * 8 : 1.2 + Math.random() * 1.2;
@@ -734,7 +771,7 @@ export class View3D {
       if (a[o + 1]! < 0 || Math.abs(dx) > 16 || Math.abs(dz) > 16) this.respawnDrop(i, centre, 14);
     }
     attr.needsUpdate = true;
-    if (kind === "storm" && Math.random() < dt * 0.08) this.flash = 1;
+    if (kind === "storm" && !this.reduced && Math.random() < dt * 0.08) this.flash = 1;
   }
 
   private respawnDrop(i: number, c: THREE.Vector3, top: number) {
@@ -810,6 +847,9 @@ export class View3D {
   private readonly frame = (t: number) => {
     if (!this.running) return;
     requestAnimationFrame(this.frame);
+    // Frame-rate cap: skip drawing until it's time (a little early is fine).
+    if (this.fpsCap > 0 && t - this.lastDraw < 1000 / this.fpsCap - 2) return;
+    this.lastDraw = t;
     const dt = Math.min(0.1, (t - this.lastT) / 1000);
     this.lastT = t;
     this.clock += dt;

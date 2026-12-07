@@ -36,5 +36,10 @@ back is always one switch away.
    - Animations: walking, sword swings, guarding, dodge rolls, lying downed, sitting, reviving,
      dizzy when stunned; monsters lunge when they attack and topple when beaten.
    - Walls and trees right in front of you cut away so they never hide you.
-4. **Graphics settings**: view (2D/3D), quality, shadows, effects, frame-rate cap, auto-detect.
+4. **Graphics settings**: view (2D/3D), quality, shadows, effects, frame-rate cap, auto-detect. — ✅ done
+   - ⚙ Settings: View 2D/3D, Quality Low/Medium/High, Shadows (3D), Reduced effects (no screen
+     shake, no lightning or impact flashes, half the rain/snow), Frame rate Max/60/30, and
+     ✨ Auto-detect (checks WebGL 2 and the graphics chip: software or old chips get 2D/Low/30 fps,
+     mid phones 3D/Medium without shadows, strong devices 3D/High with shadows).
+   - Everything applies at once, no reload (the frame-rate cap too, in both views).
 5. **3D by default on capable devices** once it does everything 2D does and is fast enough.

@@ -8,6 +8,7 @@ import { WorldScene } from "./scenes/WorldScene";
 import { ASSET_BASE, initPortal, isPortal } from "./portal";
 import { initLang } from "./i18n";
 import { chooseRegion } from "./net";
+import { prefs } from "./prefs";
 
 // Task 5.3: the player's language and the nearest world server, before the first screen.
 // (The portal SDK loads alongside and never holds the game up.)
@@ -30,7 +31,29 @@ const game = new Phaser.Game({
   roundPixels: true,
   // The game lives at /play/; art, sound and maps are served from the site root.
   loader: { baseURL: ASSET_BASE },
+  fps: { limit: prefs.get().fpsCap },
   scene: [WorldScene, UIScene],
+});
+
+// 3D upgrade step 4: "Reduced effects" turns every screen shake and flash off, wherever it comes from.
+{
+  const cam = Phaser.Cameras.Scene2D.Camera.prototype as unknown as Record<"shake" | "flash", (...a: unknown[]) => unknown>;
+  for (const name of ["shake", "flash"] as const) {
+    const original = cam[name]!;
+    cam[name] = function (this: unknown, ...args: unknown[]) {
+      return prefs.get().effects === "reduced" ? this : original.apply(this, args);
+    };
+  }
+}
+// The frame-rate cap changes without a reload.
+prefs.onChange((p) => {
+  const loop = game.loop as unknown as { fpsLimit: number; hasFpsLimit: boolean; _limitRate: number; callback: (t: number, d: number) => void; stop(): void; start(cb: (t: number, d: number) => void): void };
+  if (loop.fpsLimit === p.fpsCap) return;
+  loop.stop();
+  loop.fpsLimit = p.fpsCap;
+  loop.hasFpsLimit = p.fpsCap > 0;
+  loop._limitRate = p.fpsCap > 0 ? 1000 / p.fpsCap : 0;
+  loop.start(loop.callback);
 });
 
 const uiRoot = document.getElementById("ui");
