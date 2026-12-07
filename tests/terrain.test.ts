@@ -100,3 +100,17 @@ describe("the drawing-free world model", () => {
     expect(m.entities.has("them")).toBe(false);
   });
 });
+
+describe("the 3D beta view (3D upgrade step 2)", () => {
+  it("only offers maps that have a terrain layer, and the inn builds into a sensible voxel room", async () => {
+    const { BETA_MAPS, blockCount } = await import("../client/src/three/voxels.js");
+    expect(BETA_MAPS).toContain("inn");
+    for (const name of BETA_MAPS) expect(() => parseTerrain(read(`${name}/terrain.json`))).not.toThrow();
+    const inn = blockCount(parseTerrain(read("inn/terrain.json")));
+    expect(inn.floors).toBeGreaterThan(300);
+    expect(inn.walls).toBeGreaterThan(300);
+    expect(inn.props).toBeGreaterThan(10);
+    // Small enough for a phone: well under ten thousand blocks.
+    expect(inn.floors + inn.walls + inn.props).toBeLessThan(10_000);
+  });
+});

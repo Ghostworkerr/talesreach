@@ -345,6 +345,11 @@ export class CombatView {
   }
 
   /** The monster under a tapped point, if any. */
+  /** Where each monster is drawn right now (for the 3D view). */
+  mobSnapshot(): { id: string; kind: string; name: string; x: number; y: number }[] {
+    return [...this.mobs.values()].filter((m) => !m.leaving).map((m) => ({ id: m.id, kind: m.kind, name: m.label.text, x: m.root.x, y: m.root.y }));
+  }
+
   mobAt(p: Vec2): string | null {
     for (const m of this.mobs.values()) {
       if (m.state.map !== this.host.mapName() || m.action === "down") continue;

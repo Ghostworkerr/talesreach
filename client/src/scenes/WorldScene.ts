@@ -15,6 +15,11 @@ import {
   INDOOR_MAPS,
   WEATHER_LABELS,
   SNOWY_MAPS,
+  BODY_FRAMES,
+  OUTFIT_FRAMES,
+  LEG_FRAMES,
+  HAIR_COLOUR_ORIGINS,
+  CHAR_COLS,
   EMOTE_ICONS,
   type EmoteId,
   type WeatherKind,
@@ -84,6 +89,8 @@ import { CalendarPanel } from "../ui/calendarPanel";
 import { t } from "../i18n";
 import { EmotePanel } from "../ui/emotePanel";
 import { InputStepper } from "../core/inputStepper";
+import { prefs } from "../prefs";
+import type { Snapshot, SnapEntity, View3D } from "../three/view3d";
 import { VoiceChat } from "../ui/voiceChat";
 import { gameplayStart } from "../portal";
 import { HousePanel } from "../ui/housePanel";
@@ -158,6 +165,8 @@ interface NpcAvatar {
   activity: string;
   /** Countdown to the next floating effect (music notes, zzz). */
   fx: number;
+  /** Sprite frame (the 3D view takes its colours from it). */
+  frame: number;
 }
 
 interface Avatar {
@@ -265,6 +274,10 @@ export class WorldScene extends Phaser.Scene {
   private predictor: Predictor | null = null;
   /** Visual offset that fades out so server corrections never look like a jump. */
   private correction: Vec2 = { x: 0, y: 0 };
+  /** The opt-in 3D beta view (3D upgrade step 2), loaded only when switched on. */
+  private view3d: View3D | null = null;
+  private view3dLoading = false;
+  private readonly frameColours = new Map<number, number>();
   /** Fixed-rate movement input, shared with the 3D view (3D upgrade step 1). */
   private readonly stepper = new InputStepper();
   /** Tap-to-move route (world-pixel waypoints) and how long we've made no progress. */
@@ -390,7 +403,8 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     ui.moveInput.onTap((sx, sy) => {
-      const p = this.cameras.main.getWorldPoint(sx, sy);
+      // In the 3D view, a tap lands where it touches the 3D floor.
+      const p = (this.view3d?.visible ? this.view3d.screenToWorld(sx, sy, this.scale.width, this.scale.height) : null) ?? this.cameras.main.getWorldPoint(sx, sy);
       // Build mode (and the storage barrel) at home come first.
       if (this.homeUi?.tap(p)) return;
       // Tapping a monster locks onto it, and swings at it if it's in reach (else you walk there).
@@ -1147,6 +1161,7 @@ export class WorldScene extends Phaser.Scene {
   private frame(_time: number, deltaMs: number) {
     const room = this.room;
     if (!room) return;
+    this.sync3d();
     this.streamTimer -= deltaMs;
     if (this.world && this.streamTimer <= 0) {
       this.streamTimer = 250;
@@ -1285,7 +1300,7 @@ export class WorldScene extends Phaser.Scene {
           .setOrigin(0.5, 1)
           .setDepth(DEPTH.labels)
           .setResolution(WORLD_ZOOM);
-        a = { view, label, interp: new Interpolator(150), name: n.name, activity: n.activity, fx: 0 };
+        a = { view, label, interp: new Interpolator(150), name: n.name, activity: n.activity, fx: 0, frame: n.frame };
         this.npcs.set(id, a);
       }
       a.activity = n.activity;
@@ -1919,6 +1934,116 @@ export class WorldScene extends Phaser.Scene {
         }
       }
     }
+  }
+
+  /**
+   * 3D upgrade step 2: show the 3D beta view where it's ready (the inn for now), else the 2D view.
+   * The 2D scene keeps running underneath either way (input, panels, sounds).
+   */
+  private sync3d() {
+    const want = prefs.get().view === "3d";
+    const map = this.world?.name ?? "";
+    if (!want) {
+      if (this.view3d) {
+        this.view3d.destroy();
+        this.view3d = null;
+        this.game.canvas.style.opacity = "";
+      }
+      return;
+    }
+    if (!this.view3d) {
+      if (this.view3dLoading) return;
+      this.view3dLoading = true;
+      void import("../three/view3d")
+        .then(({ View3D, BETA_MAPS }) => {
+          const parent = this.game.canvas.parentElement ?? document.body;
+          this.view3d = new View3D(parent, () => this.snapshot3d(), prefs.get().quality);
+          (this.view3d as View3D & { beta?: string[] }).beta = BETA_MAPS;
+          prefs.onChange((p) => this.view3d?.setQuality(p.quality));
+        })
+        .catch(() => undefined)
+        .finally(() => (this.view3dLoading = false));
+      return;
+    }
+    const beta = (this.view3d as View3D & { beta?: string[] }).beta ?? [];
+    const on = beta.includes(map);
+    if (on) void this.view3d.setMap(map);
+    if (on !== this.view3d.visible) {
+      this.view3d.show(on);
+      // The 2D picture hides (it still takes taps and the joystick underneath).
+      this.game.canvas.style.opacity = on ? "0" : "";
+      if (!on && map) this.combatUi3dNote(map);
+    }
+  }
+
+  private noted3d = "";
+  private combatUi3dNote(map: string) {
+    if (this.noted3d === map) return;
+    this.noted3d = map;
+    document.getElementById("status")?.replaceChildren(t("set.view3dNote"));
+    window.setTimeout(() => document.getElementById("status")?.replaceChildren(), 4000);
+  }
+
+  /** Average colour of one 16×16 frame of the character sheet (so 3D figures match their 2D look). */
+  private frameColour(frame: number | undefined, fallback: number): number {
+    if (frame === undefined || frame === null) return fallback;
+    const cached = this.frameColours.get(frame);
+    if (cached !== undefined) return cached;
+    let out = fallback;
+    try {
+      const img = this.textures.get(SHEETS.chars.key).getSourceImage() as CanvasImageSource;
+      const c = document.createElement("canvas");
+      c.width = 16;
+      c.height = 16;
+      const ctx = c.getContext("2d", { willReadFrequently: true })!;
+      ctx.drawImage(img, (frame % CHAR_COLS) * 17, Math.floor(frame / CHAR_COLS) * 17, 16, 16, 0, 0, 16, 16);
+      const d = ctx.getImageData(0, 0, 16, 16).data;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4)
+        if (d[i + 3]! > 200) {
+          r += d[i]!;
+          g += d[i + 1]!;
+          b += d[i + 2]!;
+          n++;
+        }
+      if (n) out = (Math.round(r / n) << 16) | (Math.round(g / n) << 8) | Math.round(b / n);
+    } catch {
+      /* texture not ready */
+    }
+    this.frameColours.set(frame, out);
+    return out;
+  }
+
+  /** Everyone on my map, where the 2D view draws them right now (the 3D view reads this). */
+  private snapshot3d(): Snapshot | null {
+    const room = this.room;
+    if (!room || !this.world) return null;
+    const entities: SnapEntity[] = [];
+    for (const [id, a] of this.avatars) {
+      const p = room.state.players?.get(id) as (Appearance & { name: string }) | undefined;
+      const hair = HAIR_COLOUR_ORIGINS[p?.hairColour ?? 0];
+      entities.push({
+        id, kind: "player", name: a.name, me: id === room.sessionId, x: a.view.feet.x, y: a.view.feet.y,
+        skin: this.frameColour(BODY_FRAMES[p?.body ?? 0], 0xe0b090),
+        outfit: this.frameColour(OUTFIT_FRAMES[p?.outfit ?? 0], 0x6a5acd),
+        legs: this.frameColour(LEG_FRAMES[p?.legs ?? 0], 0x4a3a2a),
+        hair: this.frameColour(hair ? hair.row * CHAR_COLS + hair.col : undefined, 0x5a3a1a),
+      });
+    }
+    for (const [id, n] of this.npcs) {
+      const colour = this.frameColour(n.frame, 0x8a6a4a);
+      entities.push({ id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a });
+    }
+    for (const m of this.combat?.mobSnapshot() ?? []) {
+      let h = 0;
+      for (const ch of m.kind) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      const body = new Phaser.Display.Color().setFromHSV((h % 360) / 360, 0.45, 0.6).color;
+      entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0 });
+    }
+    return { map: this.world.name, entities };
   }
 
   /** Task 5.3: an emote over someone's head — each with its own little animation. */

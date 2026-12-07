@@ -185,7 +185,44 @@ function graphicsSection(): HTMLElement {
   data.addEventListener("change", () => prefs.set({ lowData: data.checked }));
   dRow.append(dText, data);
 
+  // 3D upgrade step 2: the opt-in 3D beta view.
+  const vRow = document.createElement("div");
+  vRow.className = "quality-row";
+  const vName = document.createElement("span");
+  vName.textContent = t("set.view");
+  const vGroup = document.createElement("div");
+  vGroup.className = "seg";
+  vGroup.setAttribute("role", "radiogroup");
+  vGroup.setAttribute("aria-label", t("set.view"));
+  const views = new Map<"2d" | "3d", HTMLButtonElement>();
+  for (const [v, label] of [
+    ["2d", t("set.view2d")],
+    ["3d", t("set.view3d")],
+  ] as const) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn small";
+    b.textContent = label;
+    b.setAttribute("role", "radio");
+    b.addEventListener("click", () => {
+      prefs.set({ view: v });
+      audio.play("select", { volume: 0.6 });
+      b.animate([{ transform: "scale(0.9)" }, { transform: "scale(1)" }], { duration: 140 });
+    });
+    views.set(v, b);
+    vGroup.append(b);
+  }
+  vRow.append(vName, vGroup);
+  const vNote = document.createElement("p");
+  vNote.className = "note";
+  vNote.textContent = t("set.view3dNote");
+
   const render = (p: Prefs) => {
+    for (const [v, b] of views) {
+      b.classList.toggle("on", p.view === v);
+      b.setAttribute("aria-checked", String(p.view === v));
+    }
+    vNote.hidden = p.view !== "3d";
     for (const [q, b] of buttons) {
       b.classList.toggle("on", p.quality === q);
       b.setAttribute("aria-checked", String(p.quality === q));
@@ -194,7 +231,7 @@ function graphicsSection(): HTMLElement {
   };
   render(prefs.get());
   prefs.onChange(render);
-  box.append(qRow, dRow);
+  box.append(qRow, dRow, vRow, vNote);
   return box;
 }
 

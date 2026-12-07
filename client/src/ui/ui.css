@@ -1120,3 +1120,7 @@ form.retire .heir { display: inline-flex; gap: 4px; align-items: center; margin-
 .voice-consent .panel { max-width: 420px; }
 .voice-consent ul { padding-left: 18px; }
 .voice-consent .row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---- 3D beta view (3D upgrade step 2) ---- */
+canvas.view3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
+canvas.view3d[hidden] { display: none; }

@@ -15,6 +15,8 @@ export interface Prefs {
   lang: string;
   /** Task 5.3: a world server region id, or "auto" for the fastest. */
   region: string;
+  /** 3D upgrade step 2: the classic 2D view, or the opt-in 3D beta. */
+  view: "2d" | "3d";
 }
 
 const KEY = "talesreach.prefs";
@@ -37,7 +39,7 @@ interface DeviceHints {
 export function defaultPrefs(hints: DeviceHints): Prefs {
   const weak = (hints.deviceMemory !== undefined && hints.deviceMemory <= 2) || (hints.cores !== undefined && hints.cores <= 2);
   const mid = (hints.deviceMemory !== undefined && hints.deviceMemory <= 4) || (hints.cores !== undefined && hints.cores <= 4);
-  return { quality: weak ? "low" : mid ? "medium" : "high", lowData: hints.saveData === true, lang: "auto", region: "auto" };
+  return { quality: weak ? "low" : mid ? "medium" : "high", lowData: hints.saveData === true, lang: "auto", region: "auto", view: "2d" };
 }
 
 /** Read saved prefs, falling back to the defaults for anything missing or broken. */
@@ -50,6 +52,7 @@ export function parsePrefs(raw: string | null, fallback: Prefs): Prefs {
       lowData: typeof v.lowData === "boolean" ? v.lowData : fallback.lowData,
       lang: typeof v.lang === "string" && /^[a-z]{2,8}$/.test(v.lang) ? v.lang : fallback.lang,
       region: typeof v.region === "string" && /^[a-z]{2,8}$/.test(v.region) ? v.region : fallback.region,
+      view: v.view === "3d" || v.view === "2d" ? v.view : fallback.view,
     };
   } catch {
     return { ...fallback };
