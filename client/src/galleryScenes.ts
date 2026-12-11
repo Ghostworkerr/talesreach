@@ -95,6 +95,27 @@ export function cast(s: Scene): SnapEntity[] {
       return [me, mob("shore_crab", x + 3, y + 1, "c1"), mob("shore_crab", x - 3, y + 2, "c2"), mob("smuggler", x + 1, y - 3)];
     case "undead":
       return [me, mob("skeleton", x + 2, y - 1, "s1"), mob("skeleton", x - 2, y - 2, "s2"), mob("cultist", x + 4, y - 3), mob("ghoul", x - 4, y)];
+    case "moves": {
+      // Art direction for moves: every weapon's attacks and specials held mid-swing, in rows.
+      const rows: [string, string[]][] = [
+        ["unarmed", ["attack1", "attack2", "attack3", "special1", "special2", "special3"]],
+        ["sword", ["attack1", "attack2", "attack3", "special1", "special2", "special3"]],
+        ["bow", ["attack1", "special1", "guard", "dodge", "jump", ""]],
+        ["staff", ["attack1", "special1", "special2", "special3", "guard", "downed"]],
+      ];
+      // Each move held a little past its start, where it reads best.
+      const at: Record<string, number> = { attack1: 0.16, attack2: 0.16, attack3: 0.2, special1: 0.25, special2: 0.28, special3: 0.25, guard: 0.3, dodge: 0.18, jump: 0.25, downed: 1 };
+      // (You stand in the middle of the grid, so the camera centres on the line-up.)
+      const out: SnapEntity[] = [me];
+      let i = 1;
+      rows.forEach(([weapon, actions], r) =>
+        actions.forEach((action, c) => {
+          out.push({ ...player(i, x + (c - 2.5) * 2.2, y + (r - 1.5) * 2.5, false, action), id: `m${i}`, weapon, actionSeq: 1, actionAge: at[action] ?? 0.2, face: 1 });
+          i++;
+        }),
+      );
+      return out;
+    }
     case "people": {
       // Players on the back row (you in the middle), villagers in two rows in front.
       const out: SnapEntity[] = [me];

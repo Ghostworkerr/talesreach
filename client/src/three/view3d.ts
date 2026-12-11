@@ -1,10 +1,10 @@
 import { buildSites, DOOR_SIGNS, SITE_TYPES, type SitePoint } from "./sites";
 import * as THREE from "three";
-import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, JUMP, NO_COLOUR, kindAt, parseTerrain, parseTiledMap, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
+import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, JUMP, NO_COLOUR, WEAPONS, type Move, type WeaponId, kindAt, parseTerrain, parseTiledMap, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
 import { ASSET_BASE } from "../portal";
 import type { Prefs, Quality } from "../prefs";
 import { BETA_MAPS, FURNITURE_HEIGHT, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
-import { NPC_LOOKS, VS, buildPerson, lookFromAppearance, lookFromNpcFrame, type Figure3, type FramePixels } from "./characters";
+import { NPC_LOOKS, VS, buildPerson, lookFromAppearance, lookFromNpcFrame, weaponExtras, type Figure3, type FramePixels } from "./characters";
 import { buildMonster } from "./monsters";
 import { voxMesh } from "./voxelKit";
 import { buildTownscape, findTownscape, type PolyMesh, type Townscape } from "./buildings";
@@ -42,6 +42,12 @@ export interface SnapEntity {
   size?: number;
   /** What they're doing ("attack1", "guard", "dodge", "downed", "sitting"…). */
   action?: string;
+  /** Counts up with every new action (so a second swing of the same kind plays again). */
+  actionSeq?: number;
+  /** Players: the weapon in hand ("sword", "bow", "staff"; "unarmed"). */
+  weapon?: string;
+  /** Art gallery only: hold the action at this many seconds in (a still frame of a move). */
+  actionAge?: number;
   /** Players: their chosen look (hair, beard, hat, outfit… — drawn from the same character sheet as 2D). */
   appearance?: Appearance;
   /** Villagers: who they are (for their own look) and their 2D sprite. */
@@ -84,6 +90,51 @@ export interface Snapshot {
 }
 
 const TILE_PX = 16;
+
+/** How a move animates (each weapon swings its own way). */
+type MoveAnim = "slash" | "backslash" | "lunge" | "jab" | "cross" | "hook" | "spin" | "spinlow" | "bash" | "overhead" | "draw" | "cast" | "slam" | "raise" | "palm";
+interface MoveStyle {
+  anim: MoveAnim;
+  move: Move;
+}
+const MOVE_ANIM: Record<string, MoveAnim> = {
+  jab: "jab", cross: "cross", haymaker: "hook", sweep: "spinlow", ironfist: "lunge", thunderpalm: "palm",
+  slash1: "slash", slash2: "backslash", thrust: "lunge", bash: "bash", whirlwind: "spin", cleave: "overhead",
+  firebolt: "cast", frostnova: "slam", fireball: "cast", meteor: "raise",
+};
+/** Seconds each kind of move takes to play. */
+const STYLE_TIME: Record<MoveAnim, number> = {
+  slash: 0.3, backslash: 0.3, lunge: 0.4, jab: 0.2, cross: 0.22, hook: 0.45, spin: 0.5, spinlow: 0.5, bash: 0.35, overhead: 0.55, draw: 0.5, cast: 0.4, slam: 0.5, raise: 0.8, palm: 0.45,
+};
+/** The colour of each kind of damage (trails, rings, sparks). */
+const PHYSICAL = { core: 0xf3e6c8, edge: 0x5a4128 };
+const TYPE_COLOUR: Record<string, { core: number; edge: number }> = {
+  slash: PHYSICAL, blunt: PHYSICAL, pierce: PHYSICAL,
+  fire: { core: 0xffd27a, edge: 0xe0561e },
+  frost: { core: 0xbfefff, edge: 0x5fb8e8 },
+  lightning: { core: 0xfff36b, edge: 0x8a5a00 },
+};
+const e3 = (t: number) => 1 - (1 - t) ** 3;
+
+/** "attack2" with a sword → the Backslash and how it moves. */
+function moveStyle(weapon: string | undefined, action: string): MoveStyle | null {
+  const w = WEAPONS[(weapon ?? "unarmed") as WeaponId] ?? WEAPONS.unarmed;
+  const m = /^(attack|special)(\d)$/.exec(action);
+  if (!m) return null;
+  const move = (m[1] === "attack" ? w.combo : w.specials)[Number(m[2]) - 1];
+  if (!move) return null;
+  const anim = MOVE_ANIM[move.id] ?? (w.id === "bow" ? "draw" : w.id === "staff" ? "cast" : "slash");
+  return { anim, move };
+}
+
+interface Burst {
+  obj: THREE.Object3D;
+  born: number;
+  delay: number;
+  life: number;
+  step: (k: number, obj: THREE.Object3D) => void;
+  owner?: string;
+}
 const INDOOR_BG = 0x1b1611;
 const DAY_SKY = new THREE.Color(0x9cc8e6);
 const DUSK_SKY = new THREE.Color(0xe0a070);
@@ -118,6 +169,11 @@ interface Figure {
   key: string;
   action: string;
   actAt: number;
+  seq: number;
+  /** Art gallery: a move held still at this age. */
+  frozen?: number;
+  /** The see-through guard shield (made the first time they guard). */
+  shield?: THREE.Mesh;
   /** Speech bubble over the head. */
   bubble?: { text: string; sprite: THREE.Sprite };
 }
@@ -920,8 +976,12 @@ export class View3D {
       build = () => buildPerson(lookFromNpcFrame(e.npcId ?? e.name, e.npcFrame, this.pixels), 2);
     } else {
       const a = e.appearance;
-      key = `p|${a ? Object.values(a).join(",") : e.name}|${this.sheet ? 1 : 0}`;
-      build = () => buildPerson(a ? lookFromAppearance(a, this.pixels) : NPC_LOOKS.server!, 3);
+      const held = weaponExtras(e.weapon);
+      key = `p|${a ? Object.values(a).join(",") : e.name}|${held.join(",")}|${this.sheet ? 1 : 0}`;
+      build = () => {
+        const look = a ? lookFromAppearance(a, this.pixels) : NPC_LOOKS.server!;
+        return buildPerson({ ...look, extras: [...look.extras, ...held] }, 3);
+      };
     }
     let g = this.figureGeoms.get(key);
     if (!g) {
@@ -1007,7 +1067,7 @@ export class View3D {
     const sideOn = model.quadruped || /serpent|wyrm|crab|lurker/.test(e.mobKind ?? "");
     const heading = sideOn ? side * (Math.PI / 2 - 0.35) : e.me ? 0 : side * (0.15 + ((h >> 3) % 5) * 0.08);
     root.rotation.y = heading;
-    const f: Figure = { root, pose, head, legL, legR, armL, armR, body, label, labelY, bar, last: new THREE.Vector2(e.x, e.y), walk: 0, speed: 0, heading, key: fullKey, action: e.action ?? "", actAt: -10, quadruped: !!model.quadruped };
+    const f: Figure = { root, pose, head, legL, legR, armL, armR, body, label, labelY, bar, last: new THREE.Vector2(e.x, e.y), walk: 0, speed: 0, heading, key: fullKey, action: e.kind === "player" ? "" : (e.action ?? ""), actAt: -10, seq: -1, quadruped: !!model.quadruped };
     this.figures.set(e.id, f);
     // Arrive with a little pop.
     root.scale.setScalar(0.01);
@@ -1150,11 +1210,21 @@ export class View3D {
   /** Arms, legs and body for what someone is doing: walking, swinging, guarding, rolling, lying, sitting. */
   private animate(f: Figure, e: SnapEntity, dt: number) {
     const action = e.action ?? "";
-    if (action !== f.action) {
+    const seq = e.actionSeq ?? f.seq;
+    if (action !== f.action || seq !== f.seq) {
       f.action = action;
+      f.seq = seq;
       f.actAt = this.clock;
+      if (e.kind === "player") this.moveFx(f, e);
     }
+    f.frozen = e.actionAge;
+    if (e.actionAge !== undefined) f.actAt = this.clock - e.actionAge;
     const age = this.clock - f.actAt;
+    // The guard shield shows while guarding.
+    if (f.shield) {
+      f.shield.visible = action === "guard";
+      if (f.shield.visible) f.shield.lookAt(this.camera.position);
+    }
     const walking = f.speed > 8;
     f.walk += dt * (walking ? Math.min(14, f.speed / 6) : 0);
     const swing = walking ? Math.sin(f.walk) * 0.7 : f.legL.rotation.x * 0.8;
@@ -1182,7 +1252,10 @@ export class View3D {
       }
       return;
     }
-    if (action.startsWith("attack") || action.startsWith("special")) {
+    const style = e.kind === "player" ? moveStyle(e.weapon, action) : null;
+    if (style) {
+      this.strike(f, style, age);
+    } else if (action.startsWith("attack") || action.startsWith("special")) {
       // A swing: the weapon arm goes up and comes down across.
       const k = Math.min(1, age / 0.32);
       f.armR.rotation.x = -2.6 * Math.sin(k * Math.PI) - (k < 0.5 ? 0.4 : 0);
@@ -1193,9 +1266,17 @@ export class View3D {
       f.armR.rotation.x = -1.2;
       f.armL.rotation.z = -0.35;
     } else if (action === "dodge") {
+      // A tucked forward roll, turning about the hips (so the body never sinks into the ground).
       const k = Math.min(1, age / 0.4);
-      f.pose.rotation.x = k * Math.PI * 2;
-      f.pose.position.y = Math.sin(k * Math.PI) * 0.25;
+      const t = k * Math.PI * 2;
+      const h = 0.5;
+      f.pose.rotation.x = t;
+      f.pose.position.set(0, h - h * Math.cos(t) + Math.sin(k * Math.PI) * 0.12, -h * Math.sin(t) + k * 0.3);
+      const tuck = Math.sin(k * Math.PI);
+      f.legL.rotation.x = -1.4 * tuck;
+      f.legR.rotation.x = -1.4 * tuck;
+      f.armL.rotation.x = -1.1 * tuck;
+      f.armR.rotation.x = -1.1 * tuck;
     } else if (action === "jump") {
       // Up and down again, knees tucked at the top, arms thrown up.
       const k = Math.min(1, age / (JUMP.durationMs / 1000));
@@ -1438,7 +1519,419 @@ export class View3D {
   }
 
   // ------------------------------------------------------------------ effects
+  /** How each kind of move moves the body (each weapon swings its own way). */
+  private strike(f: Figure, style: MoveStyle, age: number) {
+    const dur = STYLE_TIME[style.anim];
+    const k = Math.min(1, age / dur);
+    const e = (t: number) => t * t * (3 - 2 * t);
+    const arc = Math.sin(k * Math.PI);
+    const p = f.pose;
+    switch (style.anim) {
+      case "slash":
+      case "backslash": {
+        const dir = style.anim === "slash" ? 1 : -1;
+        f.armR.rotation.x = -1.45;
+        f.armR.rotation.z = dir * (-1.25 + 2.2 * e(k));
+        p.rotation.y = dir * (0.55 - 1.1 * e(k));
+        p.position.z = arc * 0.12;
+        f.legL.rotation.x = -0.35 * arc;
+        break;
+      }
+      case "lunge": {
+        const back = k < 0.3;
+        f.armR.rotation.x = back ? 0.5 * (k / 0.3) : -1.6;
+        p.position.z = back ? -0.06 : Math.sin(((k - 0.3) / 0.7) * Math.PI) * 0.34;
+        f.legL.rotation.x = back ? 0 : -0.7 * Math.sin(((k - 0.3) / 0.7) * Math.PI);
+        f.legR.rotation.x = back ? 0 : 0.4 * Math.sin(((k - 0.3) / 0.7) * Math.PI);
+        break;
+      }
+      case "jab":
+        f.armR.rotation.x = -1.6 * arc;
+        p.position.z = arc * 0.08;
+        p.rotation.y = -0.2 * arc;
+        break;
+      case "cross":
+        f.armL.rotation.x = -1.6 * arc;
+        p.position.z = arc * 0.1;
+        p.rotation.y = 0.3 * arc;
+        break;
+      case "hook": {
+        const wind = k < 0.4;
+        f.armR.rotation.x = -1.3;
+        f.armR.rotation.z = wind ? -1.3 * (k / 0.4) : -1.3 + 2.6 * e((k - 0.4) / 0.6);
+        p.rotation.y = wind ? 0.6 * (k / 0.4) : 0.6 - 1.3 * e((k - 0.4) / 0.6);
+        break;
+      }
+      case "spin":
+      case "spinlow":
+        p.rotation.y = e(k) * Math.PI * 2;
+        f.armR.rotation.z = -1.4 * arc;
+        f.armL.rotation.z = 1.4 * arc;
+        f.armR.rotation.x = -0.4;
+        if (style.anim === "spinlow") {
+          p.position.y = -0.25 * arc;
+          f.legR.rotation.x = -1.3 * arc;
+        }
+        break;
+      case "bash":
+        f.armL.rotation.x = -1.5 * Math.min(1, k * 3);
+        f.armL.rotation.z = -0.4;
+        p.position.z = arc * 0.38;
+        p.rotation.x = 0.12 * arc;
+        break;
+      case "overhead": {
+        const up = k < 0.5;
+        f.armR.rotation.x = up ? -3.0 * e(k / 0.5) : -3.0 + 2.6 * e((k - 0.5) / 0.5);
+        f.armL.rotation.x = f.armR.rotation.x * 0.8;
+        p.position.y = up ? 0.18 * (k / 0.5) : 0.18 * (1 - (k - 0.5) / 0.5);
+        p.rotation.x = up ? -0.1 : 0.3 * Math.sin(((k - 0.5) / 0.5) * Math.PI);
+        break;
+      }
+      case "draw": {
+        // Bow up, string drawn back to the cheek, loose.
+        f.armL.rotation.x = -1.55;
+        f.armR.rotation.x = -1.5;
+        f.armR.rotation.z = k < 0.8 ? 0.5 * e(k / 0.8) : 0.5 * (1 - (k - 0.8) / 0.2);
+        p.rotation.y = 0.35;
+        p.position.z = k >= 0.8 ? -0.05 : 0;
+        break;
+      }
+      case "cast":
+        f.armR.rotation.x = -1.2 - 1.0 * arc;
+        f.armL.rotation.x = -0.8 * arc;
+        p.position.y = 0.05 * arc;
+        p.position.z = k > 0.5 ? 0.1 * arc : 0;
+        break;
+      case "slam": {
+        const up = k < 0.45;
+        f.armR.rotation.x = up ? -2.9 * e(k / 0.45) : -2.9 + 2.6 * e((k - 0.45) / 0.55);
+        f.armL.rotation.x = f.armR.rotation.x;
+        p.position.y = up ? 0.12 * (k / 0.45) : -0.18 * Math.sin(((k - 0.45) / 0.55) * Math.PI);
+        break;
+      }
+      case "raise":
+        f.armR.rotation.x = -3.0 * Math.min(1, k * 3);
+        f.armL.rotation.x = -3.0 * Math.min(1, k * 3);
+        p.position.y = 0.12 * arc;
+        p.rotation.x = -0.12 * arc;
+        break;
+      case "palm":
+        f.armR.rotation.x = -1.6 * Math.min(1, k * 2.5);
+        f.armL.rotation.x = -1.6 * Math.min(1, k * 2.5);
+        p.position.z = arc * 0.3;
+        f.legL.rotation.x = -0.6 * arc;
+        break;
+    }
+  }
+
+  // ------------------------------------------------------------------ move effects
+  // (Art review 2026-12-11: effects are built from small cubes like the world, in a real
+  // fire/frost/lightning palette, drawn normally (not glowing over grass), small, and under the names.)
+  private bursts: Burst[] = [];
+  private cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+  private burstMat(colour: number, opacity: number) {
+    return new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, depthWrite: false });
+  }
+
+  private addBurst(obj: THREE.Object3D, life: number, step: (k: number, obj: THREE.Object3D) => void, owner?: string, delay = 0) {
+    obj.visible = delay <= 0;
+    obj.traverse((c) => (c.renderOrder = 9)); // under the name labels
+    this.bursts.push({ obj, born: this.clock + delay, delay, life, step, owner });
+  }
+
+  /** A cube of an effect (its own material, so it can fade). */
+  private bit(colour: number, size: number, opacity = 1) {
+    const m = new THREE.Mesh(this.cubeGeo, this.burstMat(colour, opacity));
+    m.scale.setScalar(size);
+    return m;
+  }
+
+  /** Cubes along an arc (a swing trail or a ring): bright inner row, darker outer row. */
+  private cubeArc(c: { core: number; edge: number }, radius: number, start: number, span: number, n: number, size: number) {
+    const g = new THREE.Group();
+    const bits: { m: THREE.Mesh; t: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0 : i / (n - 1);
+      const a = start + span * t;
+      // The leading three cubes are bigger and near-white: the "edge" of the swing.
+      const tip = span < Math.PI * 1.9 && i >= n - 3;
+      for (const [r, col, s] of [[radius, tip ? 0xfffbe8 : c.core, tip ? size * 1.35 : size], [radius + size, c.edge, size]] as const) {
+        const m = this.bit(col, s);
+        m.position.set(Math.sin(a) * r, 0, Math.cos(a) * r);
+        m.rotation.y = a;
+        g.add(m);
+        bits.push({ m, t });
+      }
+    }
+    g.userData.bits = bits;
+    return g;
+  }
+
+  /** Swept reveal: cubes appear along the arc with k, the oldest fading first; all gone by the end. */
+  private sweep(g: THREE.Group, k: number, reverse = false) {
+    for (const { m, t } of g.userData.bits as { m: THREE.Mesh; t: number }[]) {
+      const tt = reverse ? 1 - t : t;
+      // Sweep in over the first third, hold the whole stroke, fade over the last third.
+      const shown = k * 3 - tt;
+      const op = shown < 0 ? 0 : 0.95 * (k < 0.66 ? 1 : (1 - k) / 0.34);
+      (m.material as THREE.MeshBasicMaterial).opacity = op;
+      m.visible = op > 0.02;
+    }
+  }
+
+  /** A new move: its swing trail, ring, flash or dust (players only). */
+  private moveFx(f: Figure, e: SnapEntity) {
+    const action = e.action ?? "";
+    if (action === "guard") {
+      if (!f.shield) {
+        // A hexagonal ward in front, turned to face the camera so it always reads.
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(0.36, 6), new THREE.MeshBasicMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide }));
+        const rim = new THREE.Mesh(new THREE.RingGeometry(0.31, 0.38, 6), new THREE.MeshBasicMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+        disc.add(rim);
+        disc.position.set(0, 0.95, 0.5);
+        disc.renderOrder = 9;
+        rim.renderOrder = 9;
+        f.pose.add(disc);
+        f.shield = disc;
+      }
+      return;
+    }
+    if (action === "dodge" || action === "jump") {
+      if (this.reduced) return;
+      this.dust(f, 0, e.id);
+      if (action === "jump") this.dust(f, JUMP.durationMs / 1000, e.id);
+      return;
+    }
+    const style = moveStyle(e.weapon, action);
+    if (!style) return;
+    const c = TYPE_COLOUR[style.move.type] ?? TYPE_COLOUR.slash!;
+    const special = action.startsWith("special");
+    const a = style.anim;
+    const dur = STYLE_TIME[a];
+    const holder = new THREE.Group();
+    f.root.add(holder);
+    if (a === "slash" || a === "backslash" || a === "hook") {
+      // A 120° crescent of cubes swept round at waist height.
+      const span = (special ? 2.4 : 2.1);
+      const arc = this.cubeArc(c, special ? 0.95 : 0.8, -span / 2, span, special ? 14 : 12, 0.14);
+      arc.position.y = 0.85;
+      holder.add(arc);
+      const rev = a === "backslash";
+      this.addBurst(holder, dur + 0.25, (k) => this.sweep(arc, k, rev), e.id);
+    } else if (a === "overhead") {
+      // Executioner's Cleave: an upright crescent from above the head to the ground in front.
+      const arc = this.cubeArc(c, 0.95, Math.PI * 0.05, Math.PI * 0.85, 13, 0.14);
+      arc.rotation.z = Math.PI / 2;
+      arc.rotation.y = Math.PI / 2;
+      arc.position.set(0, 0.95, 0.15);
+      holder.add(arc);
+      this.addBurst(holder, dur + 0.25, (k) => this.sweep(arc, k), e.id);
+    } else if (a === "lunge" || a === "jab" || a === "cross" || a === "bash" || a === "palm") {
+      // A short line of cubes forward and a little burst of cubes at the tip.
+      const len = a === "jab" || a === "cross" ? 0.7 : a === "palm" ? 1.1 : 1.0;
+      const x = a === "cross" ? -0.25 : 0.25;
+      const line: THREE.Mesh[] = [];
+      for (let i = 0; i < 7; i++) {
+        const m = this.bit(i % 2 ? c.edge : c.core, 0.13);
+        m.position.set(x, 0.92, 0.3 + (len * i) / 6);
+        holder.add(m);
+        line.push(m);
+      }
+      const tip: THREE.Mesh[] = [];
+      for (let i = 0; i < (a === "palm" ? 8 : 5); i++) {
+        const m = this.bit(i % 2 ? c.edge : 0xffffff, 0.16);
+        m.userData.ang = (i / (a === "palm" ? 8 : 5)) * Math.PI * 2;
+        holder.add(m);
+        tip.push(m);
+      }
+      if (a === "palm") {
+        // Thunder Palm: a zigzag bolt of white-cored cubes out of the hands.
+        for (let i = 0; i < 8; i++) {
+          const m = this.bit(i % 2 ? c.edge : 0xffffff, 0.14);
+          m.position.set((i % 4 < 2 ? 0.12 : -0.12) + x * 0.2, 0.95 + (i % 3) * 0.06, 0.4 + i * 0.12);
+          holder.add(m);
+          line.push(m);
+        }
+      }
+      this.addBurst(holder, 0.3, (k) => {
+        line.forEach((m, i) => {
+          (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.95 - k * 1.4 - (6 - i) * 0.05);
+        });
+        for (const m of tip) {
+          const r = (a === "palm" ? 0.4 : 0.25) * e3(k);
+          m.position.set(x + Math.cos(m.userData.ang) * r, 0.92 + Math.sin(m.userData.ang) * r, 0.3 + len);
+          (m.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - k);
+        }
+      }, e.id, dur * 0.35);
+    } else if (a === "spin" || a === "spinlow" || a === "slam") {
+      // A ring of cubes rolling out over the ground (Whirlwind, Leg Sweep, Frost Nova).
+      const max = a === "slam" ? 1.6 : 1.2;
+      const ring = this.cubeArc(c, 1, 0, Math.PI * 2 * (35 / 36), 36, 0.15);
+      ring.position.y = a === "spinlow" ? 0.2 : 0.1;
+      holder.add(ring);
+      const bits = ring.userData.bits as { m: THREE.Mesh; t: number }[];
+      const home = bits.map((b) => b.m.position.clone());
+      this.addBurst(holder, 0.5, (k) => {
+        const r = 0.35 + (max - 0.35) * e3(k);
+        bits.forEach((b, i) => {
+          b.m.position.set(home[i]!.x * r, 0, home[i]!.z * r);
+          (b.m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+        });
+        ring.rotation.y = a === "slam" ? 0 : k * 1.2;
+      }, e.id, a === "slam" ? dur * 0.5 : 0.05);
+      if (a === "slam" && !this.reduced) this.shards(f, c, max, dur * 0.5);
+    } else if (a === "raise") {
+      // Meteor: a burning voxel rock falls in front, trailing cubes.
+      const rock = new THREE.Group();
+      rock.add(this.bit(0x6a3a22, 0.32), this.bit(c.edge, 0.22));
+      (rock.children[1] as THREE.Mesh).position.set(0.1, 0.12, 0.1);
+      const tail: THREE.Mesh[] = [];
+      for (let i = 0; i < 5; i++) {
+        const m = this.bit(i % 2 ? c.core : c.edge, 0.14 - i * 0.015);
+        holder.add(m);
+        tail.push(m);
+      }
+      holder.add(rock);
+      this.addBurst(holder, dur + 0.15, (k) => {
+        const fall = Math.min(1, k * 1.15);
+        const y = 3.2 - 3.0 * fall * fall;
+        const z = 1.6 + 0.4 * (1 - fall);
+        rock.position.set(0, y, z);
+        rock.rotation.set(k * 4, k * 3, 0);
+        tail.forEach((m, i) => {
+          m.position.set(0, y + 0.22 * (i + 1), z + 0.06 * (i + 1));
+          (m.material as THREE.MeshBasicMaterial).opacity = (1 - i * 0.16) * (fall >= 1 ? 0 : 1);
+        });
+        rock.visible = fall < 1;
+      }, e.id);
+    } else {
+      // Casting or drawing a bow: a small flickering cluster of cubes gathers at the hand.
+      const hand = a === "draw" ? new THREE.Vector3(-0.3, 1.0, 0.55) : new THREE.Vector3(0.3, 1.05, 0.55);
+      const core = this.bit(c.core, 0.14);
+      const orbit: THREE.Mesh[] = [];
+      for (let i = 0; i < 4; i++) orbit.push(this.bit(c.edge, 0.07));
+      core.position.copy(hand);
+      holder.add(core, ...orbit);
+      this.addBurst(holder, dur + 0.08, (k) => {
+        const grow = Math.min(1, k * 2) * (k > 0.85 ? (1 - k) / 0.15 : 1);
+        core.scale.setScalar(0.14 * (0.5 + grow));
+        (core.material as THREE.MeshBasicMaterial).opacity = 0.95 * grow;
+        orbit.forEach((m, i) => {
+          const ang = k * 9 + (i / 4) * Math.PI * 2;
+          m.position.set(hand.x + Math.cos(ang) * 0.17, hand.y + Math.sin(ang) * 0.17, hand.z);
+          (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * grow;
+        });
+      }, e.id);
+    }
+  }
+
+  /** Little brown cubes of dust kicked up at the feet (a roll, a jump, a landing). */
+  private dust(f: Figure, delay: number, owner?: string) {
+    const holder = new THREE.Group();
+    holder.position.copy(f.root.position);
+    const puffs: THREE.Mesh[] = [];
+    for (let i = 0; i < 4; i++) {
+      const m = this.bit(i % 2 ? 0xb89466 : 0x6e5238, 0.18, 0.9);
+      const ang = (i / 4) * Math.PI * 2 + 0.4;
+      m.userData.dir = new THREE.Vector2(Math.cos(ang), Math.sin(ang));
+      holder.add(m);
+      puffs.push(m);
+    }
+    this.scene.add(holder);
+    this.addBurst(holder, 0.45, (k) => {
+      for (const m of puffs) {
+        const d = m.userData.dir as THREE.Vector2;
+        m.position.set(d.x * 0.42 * e3(k), 0.06 + 0.16 * Math.sin(k * Math.PI), d.y * 0.42 * e3(k));
+        m.scale.setScalar(0.18 * (1 - k * 0.5));
+        (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (k < 0.6 ? 1 : (1 - k) / 0.4);
+      }
+    }, owner, delay);
+  }
+
+  /** Six upright ice shards at the edge of Frost Nova. */
+  private shards(f: Figure, c: { core: number; edge: number }, reach: number, delay: number) {
+    const holder = new THREE.Group();
+    holder.position.copy(f.root.position);
+    const bits: THREE.Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+      const m = this.bit(i % 2 ? c.edge : c.core, 1, 0.95);
+      m.scale.set(0.1, 0.32, 0.1);
+      const ang = (i / 6) * Math.PI * 2 + 0.25;
+      m.userData.dir = new THREE.Vector2(Math.cos(ang), Math.sin(ang));
+      m.rotation.set(0.25, ang, 0);
+      holder.add(m);
+      bits.push(m);
+    }
+    this.scene.add(holder);
+    this.addBurst(holder, 0.6, (k) => {
+      for (const m of bits) {
+        const d = m.userData.dir as THREE.Vector2;
+        const r = reach * e3(Math.min(1, k * 1.5));
+        m.position.set(d.x * r, 0.16 * Math.min(1, k * 4), d.y * r);
+        (m.material as THREE.MeshBasicMaterial).opacity = 0.95 * (k < 0.6 ? 1 : (1 - k) / 0.4);
+      }
+    }, undefined, delay);
+  }
+
+  /** Cubes flying out where a blow lands. */
+  private hitSpark(x: number, y: number, z: number, colour: number, big: boolean) {
+    if (this.reduced) return;
+    const holder = new THREE.Group();
+    holder.position.set(x, y, z);
+    const n = big ? 8 : 6;
+    const bits: THREE.Mesh[] = [];
+    for (let i = 0; i < n; i++) {
+      const m = this.bit(i % 2 ? 0xffd27a : 0xffffff, 0.16);
+      const ang = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+      m.userData.dir = new THREE.Vector3(Math.cos(ang), 0.6 + Math.random() * 0.6, Math.sin(ang));
+      holder.add(m);
+      bits.push(m);
+    }
+    this.scene.add(holder);
+    this.addBurst(holder, 0.32, (k) => {
+      for (const m of bits) {
+        const d = m.userData.dir as THREE.Vector3;
+        const r = (big ? 0.5 : 0.4) * e3(k);
+        m.position.set(d.x * r, d.y * r - k * k * 0.25, d.z * r);
+        m.scale.setScalar(0.16 * (1 - k * 0.7));
+        (m.material as THREE.MeshBasicMaterial).opacity = 1 - k;
+      }
+    });
+  }
+
+  private updateBursts() {
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const b = this.bursts[i]!;
+      const owner = b.owner ? this.figures.get(b.owner) : undefined;
+      if (b.owner && !owner) {
+        this.dropBurst(i);
+        continue;
+      }
+      // (The art gallery holds a move still: its effect holds still too.)
+      const age = owner?.frozen !== undefined ? owner.frozen - b.delay : this.clock - b.born;
+      if (age < 0) continue;
+      b.obj.visible = true;
+      const k = Math.min(1, age / b.life);
+      b.step(k, b.obj);
+      if (k >= 1 && owner?.frozen === undefined) this.dropBurst(i);
+    }
+  }
+
+  private dropBurst(i: number) {
+    const b = this.bursts[i]!;
+    b.obj.parent?.remove(b.obj);
+    b.obj.traverse((c) => {
+      if (c instanceof THREE.Mesh) {
+        if (c.geometry !== this.cubeGeo) c.geometry.dispose(); // (the cube shape is shared)
+        (c.material as THREE.Material).dispose();
+      }
+    });
+    this.bursts.splice(i, 1);
+  }
+
   private float(text: string, colour: string, x: number, y: number, z: number, big: boolean) {
+    // Damage numbers: a spark where the blow lands.
+    if (/^-?\d+!?$/.test(text.trim())) this.hitSpark(x, y - 0.8, z, new THREE.Color(colour).getHex(), big);
     const s = this.textSprite(text, colour, big ? 44 : 34);
     s.position.set(x + (Math.random() - 0.5) * 0.4, y, z);
     s.scale.multiplyScalar(big ? 0.9 : 0.75);
@@ -1741,6 +2234,7 @@ export class View3D {
     this.drawLockRing(snap.entities);
     for (const fx of snap.fx) this.float(fx.text, fx.colour, fx.x / TILE_PX, 1.9, fx.y / TILE_PX, fx.big);
     this.updateFloaters(dt);
+    this.updateBursts();
     this.drawTelegraphs(snap.telegraphs);
     this.drawShots(snap.shots);
 

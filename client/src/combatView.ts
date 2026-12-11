@@ -1315,13 +1315,14 @@ export class CombatView {
     const half = (arcDeg / 2) * (Math.PI / 180);
     const dir = step % 2 === 1 ? -1 : 1;
     const thrust = move ? move.arc <= 60 : false;
-    const colour = move?.type === "slash" || move?.type === "pierce" ? 0xeaf2ff : 0xffffff;
+    // Same palette as the 3D trails (art review 2026-12-11): cream for steel and fists, then fire, frost, lightning.
+    const colour = ({ fire: 0xffa040, frost: 0xa8e8ff, lightning: 0xfff36b } as Record<string, number>)[move?.type ?? ""] ?? 0xf3e6c8;
     const width = move && move.damage >= 14 ? 3 : 2;
     const state = { t: 0 };
     this.scene.tweens.add({
       targets: state,
       t: 1,
-      duration: thrust ? 120 : move && move.damage >= 14 ? 220 : 150,
+      duration: thrust ? 160 : move && move.damage >= 14 ? 230 : 170,
       ease: "Quad.easeOut",
       onUpdate: () => {
         g.clear();

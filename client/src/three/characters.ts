@@ -18,7 +18,12 @@ export const VS = 1 / 16;
 export type FramePixels = (frame: number) => Uint8ClampedArray | null;
 
 export type Garment = "tunic" | "robe" | "armour" | "dress" | "apron" | "coat";
-export type Extra = "apron" | "helmet" | "openHelm" | "hood" | "strawHat" | "cape" | "lute" | "spear" | "hammer" | "scarf" | "flourApron" | "collar" | "purse";
+export type Extra = "apron" | "helmet" | "openHelm" | "hood" | "strawHat" | "cape" | "lute" | "spear" | "hammer" | "scarf" | "flourApron" | "collar" | "purse" | "sword" | "bow" | "staff";
+
+/** What a player holds for their weapon (unarmed: nothing). */
+export function weaponExtras(weapon: string | undefined): Extra[] {
+  return weapon === "sword" || weapon === "bow" || weapon === "staff" ? [weapon] : [];
+}
 
 export interface CharLook {
   skin: Rgb;
@@ -311,6 +316,29 @@ export function buildPerson(look: CharLook, seed = 0): Figure3 {
     } else if (e === "hammer") {
       armR.box(5, 0, 1, 5, 5, 1, 0x6b4a2a);
       armR.box(4, -1, 0, 6, 0, 2, 0x6a6e76);
+    } else if (e === "sword") {
+      // Held point-forward at the hip: leather grip, brass guard, steel blade with a bright edge.
+      armR.box(5, 5, -1, 5, 5, 1, 0x4a2e1c);
+      armR.set(5, 5, -2, 0xc8a050); // pommel
+      armR.box(4, 5, 2, 6, 5, 2, 0xd9b45a); // cross-guard
+      for (let z = 3; z <= 13; z++) armR.set(5, 5, z, z === 13 ? 0xf4f8ff : 0xc9d0da);
+      for (let z = 3; z <= 12; z++) armR.set(5, 6, z, 0xe8eef6);
+    } else if (e === "bow") {
+      // A curved longbow gripped in the left hand. It lies along the hand's reach, so it stands
+      // upright when the arm comes up to draw: grip forward, tips curving back, string taut.
+      for (let z = -7; z <= 7; z++) {
+        const back = 2 - Math.round(Math.sin(((z + 7) / 14) * Math.PI) * 2);
+        armL.set(-6, 5 + back, z, Math.abs(z) <= 1 ? 0x3a2414 : 0x8a5a2e);
+      }
+      for (let z = -6; z <= 6; z++) armL.set(-6, 7, z, 0xefe6cf);
+    } else if (e === "staff") {
+      // A gnarled staff with a burning ember at the top.
+      // Long (taller than its bearer) and held out from the body, so the ember clears the head.
+      for (let y = -5; y <= 22; y++) armR.set(6, y, 1, y % 5 === 0 ? 0x4a3020 : 0x6b4a2a);
+      armR.box(5, 23, 0, 7, 24, 2, 0xff8a30);
+      armR.set(6, 25, 1, 0xffe08a);
+      armR.set(6, 24, 1, 0xfff4c0);
+      armR.set(5, 5, 1, 0x6b4a2a); // the hand's grip
     }
   }
 

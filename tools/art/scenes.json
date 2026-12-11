@@ -12,6 +12,8 @@
   { "id": "greyspire", "label": "Greyspire Pass in snow", "map": "highpass", "x": 36.5, "y": 63.5, "cast": "solo", "weather": "snow" },
   { "id": "ruins-night", "label": "Ashen Ruins at night", "map": "ruins", "x": 30.5, "y": 48.5, "cast": "undead", "dark": 0.85 },
   { "id": "millbrook-night", "label": "Millbrook at night: lit windows and lanterns", "map": "millbrook", "x": 48.5, "y": 38.5, "cast": "street", "dark": 0.8 },
+  { "id": "moves", "label": "Every weapon's attacks and special moves held mid-swing (rows: fists, sword, bow, fire staff), plus guard, roll, jump and downed", "map": "crossroads", "x": 70.5, "y": 71.5, "cast": "moves", "zoom": 0.85 },
+  { "id": "moves-close", "label": "Close-up of the middle rows (sword and bow moves, guard shield, roll and jump dust)", "map": "crossroads", "x": 70.5, "y": 71.5, "cast": "moves", "zoom": 0.42 },
   { "id": "people", "label": "Line-up: players (back) and villagers (front), close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "people", "zoom": 0.55 },
   { "id": "monsters-small", "label": "Line-up: small and medium monsters, close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "monsters-small", "zoom": 0.8 },
   { "id": "monsters-big", "label": "Line-up: big monsters, close up", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "monsters-big", "zoom": 0.95 }

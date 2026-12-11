@@ -2238,6 +2238,8 @@ export class WorldScene extends Phaser.Scene {
         hair: this.frameColour(hair ? hair.row * CHAR_COLS + hair.col : undefined, 0x5a3a1a),
         // Fighting moves first; otherwise sitting on a chair or lying in bed (from the server).
         action: fight.actions.get(id) || ((room.state.players?.get(id) as { action?: string } | undefined)?.action ?? ""),
+        actionSeq: (room.state.players?.get(id) as { actionSeq?: number } | undefined)?.actionSeq,
+        weapon: (room.state.players?.get(id) as { weapon?: string } | undefined)?.weapon,
         ...this.motion3d(a.view, now),
         heading: this.poseHeading(room.state.players?.get(id) as { action?: string; faceX?: number; faceY?: number } | undefined),
         say: a.said,

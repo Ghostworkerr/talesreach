@@ -9,7 +9,7 @@
  *   window.__galleryReady          true once the map around the camera has been built
  */
 import Phaser from "phaser";
-import { INDOOR_MAPS, type Appearance } from "@talesreach/shared";
+import { INDOOR_MAPS, WEAPONS, type Appearance, type WeaponId } from "@talesreach/shared";
 import { loadArt, SHEETS } from "./art";
 import { WORLD_ZOOM } from "./display";
 import { ASSET_BASE } from "./portal";
@@ -80,7 +80,8 @@ class GalleryScene extends Phaser.Scene {
 
   async create() {
     const cam = this.cameras.main;
-    const closeUp = 1; // the game's own zoom (2D has no close-up camera)
+    // The game's own zoom; the moves line-up gets a closer look (whole-number zoom keeps pixels crisp).
+    const closeUp = scene.cast === "moves" ? ((scene.zoom ?? 1) < 0.6 ? 3 : 2) / WORLD_ZOOM : 1;
     cam.setZoom(WORLD_ZOOM * closeUp);
     const T = 16;
     const centre = { x: scene.x * T, y: scene.y * T };
@@ -120,9 +121,30 @@ class GalleryScene extends Phaser.Scene {
           out.set(e.id.slice(4), { kind: e.mobKind!, name: e.name, map: scene.map, x: e.x, y: e.y, hp, maxHp: 100, action: "", actionSeq: 0, faceX: -1, faceY: 0, statuses: "", telegraph: "", teleReach: 0, teleArc: 0, teleStart: 0, teleAt: 0 });
       return out;
     };
+    if (scene.cast === "moves") for (const e of entities) if (e.weapon && fighters.has(e.id)) fighters.get(e.id)!.weapon = e.weapon;
     this.combat.sync({ players: fighters, mobs: mobs(100) });
     // A knock so the health bars show (the 3D gallery shows them too).
     this.combat.sync({ players: fighters, mobs: mobs(70) });
+    // The moves line-up: everyone repeats their move (with its swing trail) so any photo catches it.
+    if (scene.cast === "moves") {
+      const replay = () => {
+        for (const e of entities) {
+          const f = fighters.get(e.id);
+          if (!f || !e.action) continue;
+          f.actionSeq += 1;
+          const m = /^(attack|special)(\d)$/.exec(e.action);
+          const w = WEAPONS[(e.weapon ?? "unarmed") as WeaponId];
+          const move = m && w ? (m[1] === "attack" ? w.combo : w.specials)[Number(m[2]) - 1] : undefined;
+          if (move) this.room.emit("swing", { id: e.id, step: Number(m![2]) - 1, move: move.id, landed: false });
+        }
+        this.combat.sync({ players: fighters, mobs: mobs(70) });
+      };
+      // Play everyone's move once the map is ready, then hold the frame mid-move for the photo.
+      this.time.delayedCall(2750, () => {
+        replay();
+        this.time.delayedCall(110, () => this.tweens.pauseAll());
+      });
+    }
 
     // Farm plots, gathering spots, furniture and camps.
     const things = (scene.cast === "life" ? lifeThings(scene).things : scene.cast === "farms" ? farmThings().things : []) ?? [];

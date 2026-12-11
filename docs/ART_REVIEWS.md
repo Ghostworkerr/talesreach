@@ -224,3 +224,10 @@ appearance, villagers with job props; (3) real buildings — closed pitched roof
 chimney, framed door and windows, stone base; walls only fade where they actually hide you;
 (4) 3D trees/bushes/hedges/crops/stalls instead of cards; (5) mood lighting — warm sun / cool
 shadows, moonlight and lanterns at night, real snow. Also: overlapping labels, grass seams.
+
+## 2026-12-11 — Skill effects and combat animations (3D) — v1 5.0 → v2 6.3 → v3 7.3
+- v1: glowing additive trails all read lime on grass, too big, covered names; roll body vanished; guard edge-on; bow flat.
+- v2: effects rebuilt from small two-tone cubes in a real palette (physical cream/brown, fire, frost, lightning), drawn under names; tucked roll about the hips; hex ward faces the camera; Meteor is a falling voxel rock; Frost Nova has ice shards.
+- v3: solid 12–14-cube crescents with bright tip cubes that hold before fading; darker edges; closed rings; longer staffs; bigger sparks and dust. No 3D line under 7.
+- Applied after v3: 36-cube rings, continuous thrust streaks, Thunder Palm zigzag bolt, dark-edged dust.
+- Open: 2D effects are event-driven and the 2D gallery can't freeze them yet (2D weapons read now; 2D trails recoloured to the same palette). Power Shot bow still lies flat mid-draw.
