@@ -50,6 +50,14 @@ export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: Cu
       scene.classList.remove("on");
       scene.classList.add("off");
       setTimeout(() => scene.remove(), 450);
+      // Play-test: a tap meant for "Skip" or the story text that lands just after the scene ends
+      // must not open whatever sits underneath (the Skip button is over the top row of buttons).
+      const swallow = (e: Event) => {
+        e.stopPropagation();
+        e.preventDefault();
+      };
+      document.addEventListener("click", swallow, true);
+      setTimeout(() => document.removeEventListener("click", swallow, true), 700);
       resolve();
     };
 

@@ -539,6 +539,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state = new WorldState();
     this.survival = new Survival({
       ate: (sid) => this.saga.deed(sid, "eat"),
+      learning: (sid) => this.saga.current(sid)?.chapter === "Prologue",
       homeward: (client, item) => this.home.homeward(client, item),
       state: this.state,
       maps: this.maps,
@@ -689,6 +690,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       extraTitles: (sid) => this.reps.titles(sid),
       wanted: (sid) => this.law.wanted(sid),
       shielded: (sid) => this.law.shielded(sid),
+      learning: (sid) => this.saga.current(sid)?.chapter === "Prologue",
       duelling: (a, b) => this.realm.duelling(a, b),
       downedBy: async (sid, killer, danger) => {
         await this.realm.downed(sid, killer).catch(() => undefined);

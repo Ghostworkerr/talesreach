@@ -729,6 +729,7 @@ export class WorldScene extends Phaser.Scene {
       // (New players learn the controls from the Prologue; the old card is for those past it.)
       const joinedAt = Date.now();
       room.onMessage("saga", (m: { chapter: string }) => {
+        this.inPrologue = m.chapter === "Prologue";
         if (uiRoot && m.chapter !== "Prologue") showHowToPlay(uiRoot);
       });
       this.bossNewsAfter = joinedAt + 14_000;
@@ -759,6 +760,7 @@ export class WorldScene extends Phaser.Scene {
           revive: () => this.combat?.revive(),
           respawn: () => this.combat?.respawn(),
         });
+        this.bossToast = (text) => combatUi.toast(text);
         this.combatUi = combatUi;
         new SkillsPanel(uiRoot, room);
         const bag = new InventoryPanel(uiRoot, room, {
@@ -2055,6 +2057,9 @@ export class WorldScene extends Phaser.Scene {
    */
   /** Big news waits until the arrival scene is over (so it doesn't cover the story). */
   private bossNewsAfter = 0;
+  /** Still learning the controls: far-away world news is a quiet line, not a big banner. */
+  private inPrologue = false;
+  private bossToast?: (text: string) => void;
   private worldBossNews(m: WorldBossNews) {
     const wait = Math.max(this.bossNewsAfter - Date.now(), this.questSceneOn ? 4000 : 0);
     if (wait > 0) {
@@ -2063,6 +2068,10 @@ export class WorldScene extends Phaser.Scene {
     }
     const root = document.getElementById("ui");
     const here = m.map === this.world?.name;
+    if (this.inPrologue && !here) {
+      this.bossToast?.(m.event === "awake" ? `🐉 Far away, ${m.name} wakes. (A fight for later!)` : `🏆 Far away, ${m.name} has fallen.`);
+      return;
+    }
     if (root) {
       const b = document.createElement("div");
       b.className = `romance-banner boss-banner ${m.event}`;

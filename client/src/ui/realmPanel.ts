@@ -1,4 +1,5 @@
 import type { Room } from "@colyseus/sdk";
+import { whenClear } from "./whenClear";
 import {
   GRANT_MAX, GRANT_NOTE_MAX, PEACE_COST, RAIDER_BOUNTY, WAR_CHEST, WAR_HERO_KILLS, WAR_PLUNDER, WAR_REPARATIONS, treasuryReason,
   CHALLENGE_FEE, CLAIM_FAME, CLAIM_FEE, DECLINE_FAME, KNIGHT_MAX, OFFICE_ICONS, POLICIES, PROCLAMATION_MAX, REBEL_FEE, REBEL_MIN, STAND_FEE, STYLES, setPolicies,
@@ -390,6 +391,10 @@ export class RealmPanel {
   }
 
   private banner(title: string, text: string) {
+    whenClear(() => this.showBanner(title, text));
+  }
+
+  private showBanner(title: string, text: string) {
     const b = document.createElement("div");
     b.className = "romance-banner realm";
     const h = document.createElement("h2");

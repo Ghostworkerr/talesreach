@@ -1,4 +1,5 @@
 import type { Room } from "@colyseus/sdk";
+import { whenClear } from "./whenClear";
 import { ITEMS, type CalendarView } from "@talesreach/shared";
 import { audio } from "../audio";
 import { t } from "../i18n";
@@ -179,6 +180,10 @@ export class CalendarPanel {
   }
 
   private banner(title: string, text: string, cls: string) {
+    whenClear(() => this.showBanner(title, text, cls));
+  }
+
+  private showBanner(title: string, text: string, cls: string) {
     const b = document.createElement("div");
     b.className = `romance-banner event-banner ${cls}`;
     const h = document.createElement("h2");

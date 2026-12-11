@@ -163,3 +163,47 @@ describe("the main story through the server", () => {
     a.room.leave();
   });
 });
+
+// Play-test (young players): while learning the controls, nothing out there should end the game for you.
+describe("beginner's protection during the Prologue", () => {
+  it("monsters leave a beginner alone until the lessons are over; then they don't", async () => {
+    const a = await player();
+    expect(a.saga().chapter).toBe("Prologue");
+    const wolves = () => [...a.wr.state.mobs.values()].filter((m) => m.kind === "grey_wolf" && m.map === "crossroads" && m.hp > 0);
+    const wolf = wolves()[0]!;
+    expect(wolf).toBeDefined();
+    const near = () => Object.assign(a.me(), { map: "crossroads", x: wolf.x + 30, y: wolf.y });
+    near();
+    await wait(2500);
+    expect(a.me().hp).toBe(100);
+    expect(a.inbox.some((m) => m.type === "aggro")).toBe(false);
+    // Lessons over (skipped): the same wolf now comes for you.
+    a.room.send("sagaSkip", {});
+    await wait(200);
+    expect(a.saga().chapter).not.toBe("Prologue");
+    near();
+    await wait(2500);
+    expect(a.inbox.some((m) => m.type === "aggro") || a.me().hp < 100).toBe(true);
+    a.room.leave();
+  });
+
+  it("hunger and thirst never drop below half while learning (but don't refill either)", async () => {
+    const a = await player();
+    const sid = a.room.sessionId;
+    a.wr.survival.setNeeds(sid, { hunger: 55, thirst: 55, warmth: 100 });
+    let now = Date.now() + 10_000;
+    for (let i = 0; i < 300; i++) a.wr.survival.update((now += 5000));
+    expect(a.wr.survival.needsOf(sid)).toMatchObject({ hunger: 50, thirst: 50 });
+    // Already below the floor: it doesn't jump back up.
+    a.wr.survival.setNeeds(sid, { hunger: 20, thirst: 20, warmth: 100 });
+    a.wr.survival.update((now += 5000));
+    expect(a.wr.survival.needsOf(sid)!.thirst).toBeLessThanOrEqual(20);
+    // Past the lessons, needs run down as normal.
+    a.room.send("sagaSkip", {});
+    await wait(200);
+    a.wr.survival.setNeeds(sid, { hunger: 55, thirst: 55, warmth: 100 });
+    for (let i = 0; i < 300; i++) a.wr.survival.update((now += 5000));
+    expect(a.wr.survival.needsOf(sid)!.thirst).toBeLessThan(50);
+    a.room.leave();
+  });
+});

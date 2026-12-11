@@ -256,6 +256,8 @@ export interface CombatHooks {
   titleChanged?(sessionId: string, title: string): void;
   /** Titles earned some other way (reputation, task 3.3). */
   extraTitles?(sessionId: string): string[];
+  /** Still in the beginner's lessons: monsters leave them alone unless they strike first (play-test). */
+  learning?(sessionId: string): boolean;
   /** Is this player Wanted (anyone may attack them outside safe ground), or shielded as new? (task 3.4) */
   wanted?(sessionId: string): number;
   shielded?(sessionId: string): boolean;
@@ -1658,7 +1660,7 @@ export class Combat {
     let bestD = range;
     for (const sid of this.players.keys()) {
       const p = this.player(sid);
-      if (!p || !this.fightable(sid, p, m)) continue;
+      if (!p || !this.fightable(sid, p, m) || this.room.learning?.(sid)) continue;
       const d = Math.hypot(p.x - m.state.x, p.y - m.state.y);
       if (d <= bestD) {
         bestD = d;

@@ -32,6 +32,8 @@ export const DRINK_RANGE = 30;
 export const EAT_MS = 1200;
 export const DRINK_MS = 1500;
 export const PITCH_MS = 2500;
+/** While learning the controls, needs never drop below this (but a need already lower doesn't jump up). */
+export const LEARNING_FLOOR = 50;
 /** A drink from a well or pond quenches this much thirst. */
 export const DRINK_AMOUNT = 50;
 /** Camps can't be pitched this close to another camp. */
@@ -50,6 +52,8 @@ const WETNESS: Partial<Record<WeatherKind, number>> = { rain: 0.7, storm: 1, sno
 export interface SurvivalHooks {
   /** Someone ate (the main story's lessons count it). */
   ate?(sessionId: string): void;
+  /** Still in the beginner's lessons: hunger and thirst never fall below half (play-test: young players). */
+  learning?(sessionId: string): boolean;
   /** The Homeward charm (task 3.6c). */
   homeward?(client: Client, item: ItemView): void;
   state: WorldState;
@@ -141,7 +145,9 @@ export class Survival {
     for (const [sid, n] of this.needs) {
       const p = this.h.state.players.get(sid);
       if (!p) continue;
-      this.needs.set(sid, tickNeeds(n, this.climate(sid, p, now), dt));
+      const next = tickNeeds(n, this.climate(sid, p, now), dt);
+      if (this.h.learning?.(sid)) for (const k of ["hunger", "thirst", "warmth"] as const) next[k] = Math.max(next[k], Math.min(n[k], LEARNING_FLOOR));
+      this.needs.set(sid, next);
       this.apply(sid, now);
     }
   }

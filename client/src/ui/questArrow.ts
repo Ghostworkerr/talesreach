@@ -26,7 +26,9 @@ export class QuestArrow {
   set(target: QuestTarget | null) {
     const fresh = !!target && (!this.target || this.target.quest !== target.quest || this.target.label !== target.label);
     this.target = target;
-    (this.over.querySelector(".what") as HTMLElement).textContent = target ? (target.door ? `🚪 ${target.label}` : target.label) : "";
+    // (The marker over the spot keeps it short: the "how to" in brackets is already in the quest list.)
+    const label = target ? target.label.replace(/\s*\([^)]*\)/g, "") : "";
+    (this.over.querySelector(".what") as HTMLElement).textContent = target ? (target.door ? `🚪 ${label}` : label) : "";
     if (fresh) this.edge.animate([{ opacity: 0, scale: "0.4" }, { opacity: 1, scale: "1" }], { duration: 300, easing: "ease-out" });
   }
 
@@ -60,9 +62,14 @@ export class QuestArrow {
       }
     }
     const pad = 44;
-    const onScreen = sx > rect.left + 10 && sx < rect.right - 10 && sy > rect.top + 10 && sy < rect.bottom - 10;
-    this.over.hidden = !onScreen;
-    this.edge.hidden = onScreen;
+    // Play-test: a spot under the row of buttons along the top counts as off screen (its marker and
+    // label would hide behind them), so the arrow shows instead, just below the buttons.
+    const topBand = rect.top < 1 ? 100 : 10;
+    // Standing right at the spot (the Talk / Use button takes over): the marker would only cover them.
+    const arrived = !t.door && Math.hypot(t.x - me.x, t.y - me.y) < 56;
+    const onScreen = sx > rect.left + 10 && sx < rect.right - 10 && sy > rect.top + topBand && sy < rect.bottom - 10;
+    this.over.hidden = !onScreen || arrived;
+    this.edge.hidden = onScreen || arrived;
     if (onScreen) {
       this.over.style.transform = `translate(${sx}px, ${sy - (project ? 18 : 14 * camera.zoom)}px)`;
       return;
@@ -74,7 +81,9 @@ export class QuestArrow {
     const dy = sy - cy;
     // (Keep clear of the row of buttons along the top: the arrow stops just under it.)
     const top = rect.top < 1 ? 70 : pad;
-    const scale = Math.min((rect.width / 2 - pad) / Math.max(1e-6, Math.abs(dx)), (rect.height / 2 - (dy < 0 ? top : pad)) / Math.max(1e-6, Math.abs(dy)));
+    // (…and clear of the Talk / Use button along the bottom.)
+    const bottom = rect.top < 1 ? 100 : pad;
+    const scale = Math.min((rect.width / 2 - pad) / Math.max(1e-6, Math.abs(dx)), (rect.height / 2 - (dy < 0 ? top : bottom)) / Math.max(1e-6, Math.abs(dy)));
     const ax = cx + dx * scale;
     const ay = cy + dy * scale;
     const angle = Math.atan2(dy, dx);

@@ -1,4 +1,5 @@
 import type { Room } from "@colyseus/sdk";
+import { whenClear } from "./whenClear";
 import {
   BOND_ICONS, BOND_NAMES, MARRY_FRIEND_DAYS, PLAYER_WEDDING_FEE, type BondKind, type FriendsView,
   COURT_HEARTS, ITEMS, MAX_HEARTS, PROPOSE_HEARTS, WEDDING_FEE, isBagPlace, isVillager,
@@ -345,6 +346,10 @@ export class HeartsPanel {
 
   // ------------------------------------------------------------------ pop-ups
   private banner(title: string, text: string, cls: string) {
+    whenClear(() => this.showBanner(title, text, cls));
+  }
+
+  private showBanner(title: string, text: string, cls: string) {
     const b = document.createElement("div");
     b.className = `romance-banner ${cls}`;
     b.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p>`;

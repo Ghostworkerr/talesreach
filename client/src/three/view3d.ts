@@ -1056,6 +1056,7 @@ export class View3D {
     const label = this.textSprite(e.name, e.me ? "#9fe3ff" : e.kind === "npc" ? "#ffe3a3" : e.kind === "mob" ? "#ff9a8a" : "#f3e6c8", 30, e.me ? 64 : 72);
     const labelY = top + 0.2 + label.scale.y / 2;
     label.position.y = labelY;
+    label.userData.text = e.name;
     root.add(label);
     let bar: Figure["bar"] = null;
     if (e.kind === "mob") {
@@ -1090,6 +1091,8 @@ export class View3D {
   /** Names never pile on top of each other: crowded ones step up a line, or hide if still crowded (you and monsters first). */
   private declutterLabels(me: SnapEntity | null) {
     const placed: [number, number, number, number][] = [];
+    /** Names already shown (a row of three "Training dummy"s needs the name only once). */
+    const named: { text: string; r: [number, number, number, number] }[] = [];
     const v = new THREE.Vector3();
     const list = [...this.figures.entries()].map(([id, f]) => {
       const pri = me && id === me.id ? -1e9 : f.bar ? -1e6 : 0;
@@ -1163,7 +1166,14 @@ export class View3D {
         // A sideways nudge must not push the name off the screen (straight up is always allowed).
         const offScreen = side !== 0 && (r[0] < 2 || r[2] > w - 2);
         if (!last && (offScreen || placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1]))) continue;
+        if (last) {
+          // Out of room: a monster whose twin's name is already shown close by needs no second one.
+          const text = f.label.userData.text as string | undefined;
+          const span = r[2] - r[0];
+          if (named.some((n) => n.text === text && Math.abs((n.r[0] + n.r[2]) / 2 - cx) < span * 2.5 && Math.abs((n.r[1] + n.r[3]) / 2 - cy) < span)) break;
+        }
         placed.push(r);
+        named.push({ text: (f.label.userData.text as string) ?? "", r });
         if (f.bar && f.label.parent) {
           // The bar sits just above the name, laid out along the screen (whichever way the figure faces).
           const parent = f.label.parent;

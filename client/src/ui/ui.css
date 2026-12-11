@@ -1180,4 +1180,4 @@ canvas.view3d[hidden] { display: none; }
 .joy-base { background: rgba(255, 255, 255, 0.12); border: 2px solid rgba(255, 255, 255, 0.38); box-sizing: border-box; }
 .joy-knob { background: rgba(255, 255, 255, 0.38); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
 /* While a story scene plays, the quest helpers step aside (play-test: the marker sat on the scene). */
-body:has(.cutscene) :is(.quest-tracker, .quest-arrow, .quest-marker, .action-btn, .joy) { visibility: hidden; }
+body:has(.cutscene) :is(.quest-tracker, .quest-arrow, .quest-marker, .action-btn, .joy, .chat-btn, .emote-btn, .combat-pad) { visibility: hidden; }

@@ -543,3 +543,18 @@ but characters are lost. Setting up the Neon database (below) fixes that.
 - The homepage trailer now has music ("A New Town" by cynicmusic, CC0), faded in and out, with a "🔊 Sound on" button (browsers start videos muted). `tools/art/trailer-join.mjs` adds the music whenever the trailer is rebuilt.
 - 2026-12-11: 3D weapons held in hand (sword, bow, staff), a body animation for every attack and skill, and voxel-cube skill effects (swing crescents, rings, ice shards, meteor, bolts, dust, hit sparks); art review 5.0 → 7.3.
 - 2026-12-11: 2D skill effects redone in chunky pixels (same colours as 3D), crisp spins and rolls; birds, hens and fireflies now in 3D too (they flee as you walk up); phone layout: slimmer top button row, narrower quest tracker, guide arrow kept under the buttons and hidden behind open panels.
+
+## Second play-test pass: beginners (2026-12-11)
+Played the opening again on a small landscape phone (740×360), as a young first-timer, and fixed
+every spot where someone might give up:
+- **Beginner's protection:** while you're in the Prologue, monsters don't come after you (unless you
+  hit them first), and hunger/thirst/warmth never fall below half. The Old Barrow ghouls at night
+  sat 15 steps from the inn door. (Server rules + tests in `saga.test.ts`.)
+- **Big news waits:** event, realm and romance banners (e.g. "The Rat Plague!") no longer cover a
+  story scene; they show once it ends. World-boss news is a small line while you're still learning.
+- **Quest arrow:** a target hidden behind the top row of buttons now shows the arrow under them;
+  the arrow stays above the Talk button at the bottom; the marker drops the "(how to…)" part of
+  its label and hides once you're standing at the spot.
+- **Skip button:** a tap that lands just as a scene ends no longer opens the panel underneath.
+- **Story scenes:** chat, emote and fight buttons hide while a scene plays (they covered the text).
+- **Crowded names:** a row of identical monsters ("Training dummy" ×3) shows the name once.
