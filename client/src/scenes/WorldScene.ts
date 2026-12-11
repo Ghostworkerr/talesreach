@@ -722,7 +722,12 @@ export class WorldScene extends Phaser.Scene {
       if (!room) throw new Error("could not sign in");
       this.room = room;
       say("Welcome to the Crossroads Inn!", 5000);
-      if (uiRoot) showHowToPlay(uiRoot);
+      // (New players learn the controls from the Prologue; the old card is for those past it.)
+      const joinedAt = Date.now();
+      room.onMessage("saga", (m: { chapter: string }) => {
+        if (uiRoot && m.chapter !== "Prologue") showHowToPlay(uiRoot);
+      });
+      this.bossNewsAfter = joinedAt + 14_000;
       room.onMessage("pong", () => undefined);
       room.onMessage("travel", (m: { map: string; x: number; y: number; ack: number }) => void this.travel(m));
       if (uiRoot) {
@@ -2040,7 +2045,14 @@ export class WorldScene extends Phaser.Scene {
    * Task 5.1: a world boss woke or fell. Everyone sees the banner and hears a distant roar; those
    * in the same place feel the ground shake (waking) or see the sky light up (its fall).
    */
+  /** Big news waits until the arrival scene is over (so it doesn't cover the story). */
+  private bossNewsAfter = 0;
   private worldBossNews(m: WorldBossNews) {
+    const wait = Math.max(this.bossNewsAfter - Date.now(), this.questSceneOn ? 4000 : 0);
+    if (wait > 0) {
+      this.time.delayedCall(wait, () => this.worldBossNews(m));
+      return;
+    }
     const root = document.getElementById("ui");
     const here = m.map === this.world?.name;
     if (root) {
