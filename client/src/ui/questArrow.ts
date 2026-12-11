@@ -55,7 +55,9 @@ export class QuestArrow {
     const cy = rect.top + rect.height / 2;
     const dx = sx - cx;
     const dy = sy - cy;
-    const scale = Math.min((rect.width / 2 - pad) / Math.max(1e-6, Math.abs(dx)), (rect.height / 2 - pad) / Math.max(1e-6, Math.abs(dy)));
+    // (Keep clear of the row of buttons along the top: the arrow stops just under it.)
+    const top = rect.top < 1 ? 70 : pad;
+    const scale = Math.min((rect.width / 2 - pad) / Math.max(1e-6, Math.abs(dx)), (rect.height / 2 - (dy < 0 ? top : pad)) / Math.max(1e-6, Math.abs(dy)));
     const ax = cx + dx * scale;
     const ay = cy + dy * scale;
     const angle = Math.atan2(dy, dx);

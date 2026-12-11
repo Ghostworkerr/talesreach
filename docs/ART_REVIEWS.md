@@ -231,3 +231,9 @@ shadows, moonlight and lanterns at night, real snow. Also: overlapping labels, g
 - v3: solid 12–14-cube crescents with bright tip cubes that hold before fading; darker edges; closed rings; longer staffs; bigger sparks and dust. No 3D line under 7.
 - Applied after v3: 36-cube rings, continuous thrust streaks, Thunder Palm zigzag bolt, dark-edged dust.
 - Open: 2D effects are event-driven and the 2D gallery can't freeze them yet (2D weapons read now; 2D trails recoloured to the same palette). Power Shot bow still lies flat mid-draw.
+
+## 2026-12-11 — Skill effects and animations, 2D view — v1 4.0 → v3 6.8, then fixed
+- The 2D gallery couldn't show moves (its stand-in room had no player state, and lunges made figures drift); fixed, so 2D effects can be reviewed now.
+- 2D trails, rings and charge-up motes are now chunky pixel squares in the same palette as 3D (core, darker rim, white tip), held long enough to read.
+- After the v3 notes: spins step through facing frames (front, side, back, side) and rolls turn in whole quarter-turns, so no sprite is ever drawn at an in-between angle; Thrust is a tapered pixel wedge with a white tip burst. (The "||" marks were name-label leader lines, not stray art.)
+- The bow is held upright on both Shot and Power Shot in 3D (new "moves-bow" close-up scene).

@@ -10,6 +10,7 @@ import { voxMesh } from "./voxelKit";
 import { buildTownscape, findTownscape, type PolyMesh, type Townscape } from "./buildings";
 import { buildProps, type PropKind } from "./props";
 import { buildThing, thingKey, type SnapThing } from "./things";
+import type { AmbientCritter3d } from "../ambient";
 export type { SnapThing };
 
 /** Props big enough to hide a person (they trigger the see-through silhouette). */
@@ -87,6 +88,8 @@ export interface Snapshot {
   things?: SnapThing[];
   /** Fishing lines: who is fishing and where their bobber floats (world pixels). */
   lines?: { id: string; x: number; y: number }[];
+  /** Birds, hens and fireflies (only for looks; from the client's own ambient life). */
+  critters?: AmbientCritter3d[];
 }
 
 const TILE_PX = 16;
@@ -1624,6 +1627,118 @@ export class View3D {
     }
   }
 
+  // ------------------------------------------------------------------ birds, hens, fireflies
+  // Tiny voxel models of the 2D view's ambient life (owner request: "the world is somewhat
+  // empty"). The 2D code decides where each one is and when it flees; this only draws them.
+  private critterPool: Record<AmbientCritter3d["kind"], THREE.Group[]> = { bird: [], chicken: [], firefly: [] };
+  private critterMats = new Map<number, THREE.MeshLambertMaterial>();
+
+  private critterMat(colour: number) {
+    let m = this.critterMats.get(colour);
+    if (!m) {
+      m = new THREE.MeshLambertMaterial({ color: colour }); // (raw, like the voxel models' vertex colours)
+      this.critterMats.set(colour, m);
+    }
+    return m;
+  }
+
+  /** A box of the model: w×h×d in voxels of 1/32 tile, centred at (x, y, z) voxels. */
+  private vox(g: THREE.Object3D, colour: number, x: number, y: number, z: number, w: number, h: number, d: number) {
+    const m = new THREE.Mesh(this.cubeGeo, this.critterMat(colour));
+    const V = 1 / 32;
+    m.scale.set(w * V, h * V, d * V);
+    m.position.set(x * V, y * V, z * V);
+    m.castShadow = this.shadows;
+    g.add(m);
+    return m;
+  }
+
+  private makeCritter(kind: AmbientCritter3d["kind"]) {
+    const g = new THREE.Group();
+    if (kind === "bird") {
+      // A sparrow: brown body, pale breast, dark cap, yellow beak, and two wings that flap.
+      // (Lighter than the 2D sprite: small dark things in 3D read as holes on the grass.)
+      this.vox(g, 0x9a7048, 0, 3, 0, 4, 3, 6);
+      this.vox(g, 0xe2cca8, 0, 2.5, 1.5, 3, 2, 3);
+      this.vox(g, 0x9a7048, 0, 5.5, 2.5, 3, 3, 3);
+      this.vox(g, 0x5a3a24, 0, 7, 2.5, 3, 1, 3);
+      this.vox(g, 0xe8b440, 0, 5.5, 4.5, 1, 1, 2);
+      this.vox(g, 0x4a3220, 0, 4, -4, 2, 1, 3);
+      this.vox(g, 0x2e241c, -0.8, 0.5, 0, 0.6, 1.5, 0.6);
+      this.vox(g, 0x2e241c, 0.8, 0.5, 0, 0.6, 1.5, 0.6);
+      const wingL = new THREE.Group();
+      const wingR = new THREE.Group();
+      this.vox(wingL, 0x7a5434, -2, 0, 0, 4, 1, 4);
+      this.vox(wingR, 0x7a5434, 2, 0, 0, 4, 1, 4);
+      wingL.position.set(-2 / 32, 4.5 / 32, 0);
+      wingR.position.set(2 / 32, 4.5 / 32, 0);
+      g.add(wingL, wingR);
+      g.userData.wings = [wingL, wingR];
+    } else if (kind === "chicken") {
+      // A hen: white body and tail, red comb and wattle, yellow beak and legs.
+      const body = new THREE.Group();
+      this.vox(body, 0xf4efe4, 0, 6, 0, 6, 5, 8);
+      this.vox(body, 0xe8e0d0, 0, 8, -4.5, 4, 4, 2);
+      this.vox(body, 0xcfc6b4, -3.2, 6, -0.5, 0.6, 3, 5);
+      this.vox(body, 0xcfc6b4, 3.2, 6, -0.5, 0.6, 3, 5);
+      const head = new THREE.Group();
+      this.vox(head, 0xf4efe4, 0, 0, 0, 3, 4, 3);
+      this.vox(head, 0xd8402e, 0, 2.5, 0, 1, 1.5, 3);
+      this.vox(head, 0xd8402e, 0, -1.5, 1.8, 1, 1.5, 0.8);
+      this.vox(head, 0xe8b440, 0, 0, 2.2, 1, 1, 1.5);
+      this.vox(head, 0x2e241c, -1.6, 0.6, 0.6, 0.3, 0.8, 0.8);
+      this.vox(head, 0x2e241c, 1.6, 0.6, 0.6, 0.3, 0.8, 0.8);
+      head.position.set(0, 10 / 32, 4 / 32);
+      body.add(head);
+      this.vox(g, 0xe8b440, -1.5, 1.5, 0, 0.8, 3, 0.8);
+      this.vox(g, 0xe8b440, 1.5, 1.5, 0, 0.8, 3, 0.8);
+      g.add(body);
+      g.userData.head = head;
+    } else {
+      // A firefly: a little glowing cube (unlit, so it shows in the dark).
+      const m = new THREE.Mesh(this.cubeGeo, new THREE.MeshBasicMaterial({ color: 0xf4ffb0, transparent: true, depthWrite: false }));
+      m.scale.setScalar(0.06);
+      const halo = new THREE.Mesh(this.cubeGeo, new THREE.MeshBasicMaterial({ color: 0xd8ff6a, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.scale.setScalar(0.16);
+      g.add(m, halo);
+      g.userData.glow = [m, halo];
+    }
+    // A touch bigger than life, so they read at the game's camera distance on a phone.
+    g.scale.setScalar(kind === "bird" ? 1.8 : kind === "chicken" ? 1.35 : 1);
+    this.scene.add(g);
+    return g;
+  }
+
+  private drawCritters(list: AmbientCritter3d[]) {
+    const used: Record<AmbientCritter3d["kind"], number> = { bird: 0, chicken: 0, firefly: 0 };
+    for (const c of list) {
+      const pool = this.critterPool[c.kind];
+      const g = pool[used[c.kind]] ?? (pool[used[c.kind]] = this.makeCritter(c.kind));
+      used[c.kind]++;
+      g.visible = c.alpha > 0.02;
+      g.position.set(c.x / TILE_PX, c.air / TILE_PX, c.y / TILE_PX);
+      if (c.kind === "bird") {
+        const [l, r] = g.userData.wings as THREE.Group[];
+        const flap = c.pose === 1 ? 0.9 : c.pose === 2 ? -0.5 : 0;
+        l!.rotation.z = flap;
+        r!.rotation.z = -flap;
+        // Facing: sideways while sitting (as in 2D), heading off when flying.
+        g.rotation.y = c.flip ? -Math.PI / 2 : Math.PI / 2;
+        g.rotation.x = c.pose === 3 ? 0.35 : c.air > 0 ? -0.25 : 0;
+      } else if (c.kind === "chicken") {
+        g.rotation.y = c.flip ? -Math.PI / 2 : Math.PI / 2;
+        (g.userData.head as THREE.Group).rotation.x = c.pose === 1 ? 0.9 : 0;
+        (g.userData.head as THREE.Group).position.y = (c.pose === 1 ? 7 : 10) / 32;
+      } else {
+        const [dot, halo] = g.userData.glow as THREE.Mesh[];
+        (dot!.material as THREE.MeshBasicMaterial).opacity = c.alpha;
+        (halo!.material as THREE.MeshBasicMaterial).opacity = 0.3 * c.alpha;
+      }
+    }
+    for (const kind of Object.keys(this.critterPool) as AmbientCritter3d["kind"][])
+      this.critterPool[kind].forEach((g, i) => (g.visible = g.visible && i < used[kind]));
+  }
+
   // ------------------------------------------------------------------ move effects
   // (Art review 2026-12-11: effects are built from small cubes like the world, in a real
   // fire/frost/lightning palette, drawn normally (not glowing over grass), small, and under the names.)
@@ -2235,6 +2350,7 @@ export class View3D {
     for (const fx of snap.fx) this.float(fx.text, fx.colour, fx.x / TILE_PX, 1.9, fx.y / TILE_PX, fx.big);
     this.updateFloaters(dt);
     this.updateBursts();
+    this.drawCritters(snap.critters ?? []);
     this.drawTelegraphs(snap.telegraphs);
     this.drawShots(snap.shots);
 

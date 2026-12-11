@@ -589,7 +589,7 @@
 .quest-banner .spark { position: absolute; left: 50%; top: 50%; font-style: normal; color: #ffd84a; pointer-events: none; }
 .quest-tracker { z-index: 2; }
 /* Any open panel (settings, bags, map…) gets the screen: the tracker steps aside until it closes. */
-body:has([role="dialog"]:not([hidden]):not([aria-label="Settings"]:not(.open))) .quest-tracker { visibility: hidden; }
+body:has([role="dialog"]:not([hidden]):not([aria-label="Settings"]:not(.open))) :is(.quest-tracker, .quest-arrow, .quest-marker) { visibility: hidden; }
 /* The main story pinned on top (owner request: like the main quest in other online RPGs). */
 .quest-tracker .tq.main { background: linear-gradient(rgba(58, 40, 14, 0.82), rgba(33, 24, 12, 0.78)); border: 1px solid rgba(255, 210, 110, 0.55); }
 .quest-tracker .tq.main small { display: flex; justify-content: space-between; align-items: center; color: #f3c862; font: 700 10px system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; }
@@ -1143,3 +1143,28 @@ form.retire .heir { display: inline-flex; gap: 4px; align-items: center; margin-
 /* ---- 3D beta view (3D upgrade step 2) ---- */
 canvas.view3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
 canvas.view3d[hidden] { display: none; }
+
+/* Phones held sideways (short screens): a slimmer top bar so the world gets the room
+   (owner request: "optimize the UI to look well and fit on mobile"). The buttons stay 40px,
+   still easy to tap, and pack 44px apart instead of 56px. */
+@media (max-height: 440px) {
+  .btn.square.icon-btn { width: 40px; height: 40px; font-size: 18px; border-width: 10px; }
+  .icon-btn { top: calc(6px + var(--safe-top)); right: calc(6px + var(--safe-right)); }
+  .skills-btn { right: calc(50px + var(--safe-right)); }
+  .bag-btn { right: calc(94px + var(--safe-right)); }
+  .quest-btn { right: calc(138px + var(--safe-right)); }
+  .guild-btn { right: calc(182px + var(--safe-right)); }
+  .house-btn { right: calc(226px + var(--safe-right)); }
+  .map-btn { right: calc(270px + var(--safe-right)); }
+  .hearts-btn { right: calc(314px + var(--safe-right)); }
+  .realm-btn { right: calc(358px + var(--safe-right)); }
+  .calendar-btn { right: calc(402px + var(--safe-right)); }
+  /* (The emote button lives down by the chat button, not in the bar.) */
+  .emote-btn { top: auto; right: calc(6px + var(--safe-right)); bottom: calc(56px + var(--safe-bottom)); }
+  /* The quest tracker: narrower and tucked under the bar; side quests beyond the first are hidden. */
+  .quest-tracker { top: calc(50px + var(--safe-top)); right: calc(6px + var(--safe-right)); max-width: 176px; max-height: calc(100vh - 230px); overflow-y: auto; gap: 3px; }
+  .quest-tracker .tq .hint { font-size: 10px; }
+  .quest-tracker .tq:not(.main):nth-of-type(n+2) { display: none; }
+  /* Panels opened from the bar start just under it. */
+  #settings { top: calc(50px + var(--safe-top)); max-height: calc(100vh - 60px - var(--safe-top) - var(--safe-bottom)); }
+}

@@ -2257,7 +2257,7 @@ export class WorldScene extends Phaser.Scene {
       entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, mobKind: m.kind, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0, hp: m.hp, bar: m.bar, size: m.height, action: m.action, locked: locked === `mob:${m.id}` });
     }
     const fx = [...fight.fx, ...this.fx3dExtra.splice(0), ...takeFloats3d()];
-    return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx, things: this.things3d(), lines: this.gather?.fishingLines() ?? [] };
+    return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx, things: this.things3d(), lines: this.gather?.fishingLines() ?? [], critters: this.critters3d() };
   }
 
   /** Sitting or lying (server pose): the way the server turned you to face, for the 3D figure. */
@@ -2279,6 +2279,13 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Things on the ground the 3D view must show: gathering spots, farm plots, placed furniture, dishes, camps. */
+  /** Birds, hens and fireflies near you, for the 3D view. */
+  private critters3d() {
+    const me = this.room ? this.avatars.get(this.room.sessionId)?.view.feet : undefined;
+    const indoors = INDOOR_MAPS.includes(this.world?.name ?? "");
+    return this.ambient?.snapshot3d(this.time.now, me ? { x: me.x, y: me.y } : null, indoors ? 0 : (this.light3d?.darkness ?? 0)) ?? [];
+  }
+
   private things3d(): SnapThing[] {
     const s = this.room?.state as
       | {

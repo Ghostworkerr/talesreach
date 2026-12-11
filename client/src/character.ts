@@ -246,13 +246,52 @@ export class CharacterView {
     this.scene.tweens.add({ targets: this.shadow, scaleX: 0.7, scaleY: 0.7, duration: ms / 2, ease: "Quad.easeOut", yoyo: true });
   }
 
-  /** A forward roll (dodge): one full turn of the body. */
+  /** A forward roll (dodge): one full turn of the body, in quarter-turn steps (a sprite turned
+   *  by a whole right angle keeps its pixels crisp; anything in between smears them). */
   roll(dx: number, ms: number) {
     this.face(dx, ms);
     const dir = dx < 0 ? -1 : 1;
     this.scene.tweens.killTweensOf(this.flipper);
     this.flipper.setAngle(0);
-    this.scene.tweens.add({ targets: this.flipper, angle: 360 * dir, duration: ms, ease: "Sine.easeInOut", onComplete: () => this.flipper.setAngle(0) });
+    const turn = { t: 0 };
+    this.scene.tweens.add({
+      targets: turn,
+      t: 1,
+      duration: ms,
+      onUpdate: () => this.flipper.setAngle(Math.min(3, Math.floor(turn.t * 4)) * 90 * dir),
+      onComplete: () => this.flipper.setAngle(0),
+    });
+  }
+
+  /** Spin on the spot (whirlwind, leg sweep): face down, side, away, other side — whole frames,
+   *  no rotation, so the art stays crisp. */
+  private spinFrames(ms: number) {
+    const turn = { t: 0 };
+    const startFlip = this.flipper.scaleX;
+    const back = !!this.backTexture;
+    const show = (away: boolean) => {
+      if (!back || away === this.showingBack) return;
+      this.showingBack = away;
+      const t = away ? this.backTexture! : this.frontTexture;
+      for (const name of DRAW_ORDER) {
+        const [cx, cy, cw, ch] = PIECES[name];
+        this.pieces[name].setTexture(t.key, t.frame).setCrop(cx, cy, cw, ch);
+      }
+    };
+    this.scene.tweens.add({
+      targets: turn,
+      t: 1,
+      duration: ms,
+      onUpdate: () => {
+        const step = Math.floor(turn.t * 8) % 4; // two quick turns
+        show(step === 2);
+        this.flipper.setScale(step === 3 ? -startFlip : startFlip, 1);
+      },
+      onComplete: () => {
+        show(false);
+        this.flipper.setScale(startFlip, 1);
+      },
+    });
   }
 
   /** Sit down (on a chair, by a fire) or stand up: knees bend, the body settles a little lower. */
@@ -370,7 +409,7 @@ export class CharacterView {
         tw.add({ targets: w, x: 11, duration: ms * 0.5, yoyo: true, hold: 60, ease: "Quad.easeOut", onComplete: () => w.setAngle(0) });
         break;
       case "spin":
-        tw.add({ targets: this.flipper, angle: 360 * this.flipper.scaleX, duration: ms, ease: "Sine.easeInOut", onComplete: () => this.flipper.setAngle(0) });
+        this.spinFrames(Math.max(ms, 320));
         w.setAngle(90);
         tw.add({ targets: w, angle: 90, duration: ms, onComplete: () => w.setAngle(0) });
         break;

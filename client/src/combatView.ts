@@ -175,6 +175,15 @@ const DEPTH_TELE = 2.4;
  */
 /** What the sign over each door says (by where the door leads). */
 
+/** Effect colours by damage type, shared with the 3D view: steel and fists are cream with a
+ *  brown rim, then fire, frost and lightning. */
+function fxPalette(type: string | undefined): { core: number; edge: number } {
+  if (type === "fire") return { core: 0xffd27a, edge: 0xe0561e };
+  if (type === "frost") return { core: 0xbfefff, edge: 0x3f8ec8 };
+  if (type === "lightning") return { core: 0xfff36b, edge: 0x8a5a00 };
+  return { core: 0xf3e6c8, edge: 0x5a4128 };
+}
+
 export class CombatView {
   private readonly mobs = new Map<string, MobAvatar>();
   private readonly fx = new Map<string, PlayerFx>();
@@ -740,21 +749,58 @@ export class CombatView {
 
   /** A slow move gathers power at the hand (bow drawn, fire gathering). */
   private charge(view: CharacterView, move: Move) {
-    const colour = move.type === "fire" ? 0xffa63c : move.type === "frost" ? 0x9fd8ff : 0xfff3c4;
-    const glow = this.scene.add.circle(view.feet.x, view.feet.y - 8, 1, colour, 0.8).setDepth(DEPTH_FX - 2).setBlendMode(Phaser.BlendModes.ADD);
-    this.scene.tweens.add({ targets: glow, radius: 5, alpha: 0.2, duration: move.windupMs, ease: "Sine.easeIn", onComplete: () => glow.destroy() });
+    // Pixel motes circling the hands while a slow move winds up.
+    const pal = fxPalette(move.type);
+    const g = this.scene.add.graphics().setDepth(DEPTH_FX - 2);
+    const state = { t: 0 };
+    this.scene.tweens.add({
+      targets: state,
+      t: 1,
+      duration: move.windupMs,
+      onUpdate: () => {
+        g.clear();
+        const cx = view.feet.x;
+        const cy = view.feet.y - 9;
+        const r = 7 - 4 * state.t;
+        for (let i = 0; i < 4; i++) {
+          const a = state.t * 9 + (i / 4) * Math.PI * 2;
+          const mx = Math.round(cx + Math.cos(a) * r);
+          const my = Math.round(cy + Math.sin(a) * r * 0.7);
+          g.fillStyle(pal.edge, 1).fillRect(mx - 2, my - 2, 4, 4);
+          g.fillStyle(i === 0 ? 0xffffff : pal.core, 1).fillRect(mx - 1, my - 1, 2, 2);
+        }
+        const c = Math.round(1 + 2 * state.t);
+        g.fillStyle(pal.core, 0.9).fillRect(Math.round(cx) - c, Math.round(cy) - c, c * 2, c * 2);
+      },
+      onComplete: () => g.destroy(),
+    });
   }
 
-  /** A ring all around you (whirlwind, leg sweep, frost nova). */
+  /** A ring all around you (whirlwind, leg sweep, frost nova): pixel squares rolling outward. */
   private novaRing(x: number, y: number, move: Move) {
-    const colour = move.type === "frost" ? 0x9fd8ff : 0xffffff;
-    const ring = this.scene.add.circle(x, y - 2, 4).setStrokeStyle(2, colour, 0.9).setDepth(DEPTH_TELE + 0.1);
-    this.scene.tweens.add({ targets: ring, radius: move.reach, alpha: 0, duration: 300, ease: "Quad.easeOut", onComplete: () => ring.destroy() });
+    const pal = fxPalette(move.type);
+    const g = this.scene.add.graphics().setDepth(DEPTH_TELE + 0.1);
+    const state = { t: 0 };
+    const n = 28;
+    const draw = () => {
+      g.clear();
+      const r = 4 + (move.reach - 4) * (1 - (1 - state.t) * (1 - state.t));
+      const alpha = state.t < 0.6 ? 1 : (1 - state.t) / 0.4;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + state.t * 0.8;
+        const cx = Math.round(x + Math.cos(a) * r);
+        const cy = Math.round(y - 2 + Math.sin(a) * r * 0.7);
+        g.fillStyle(pal.edge, alpha).fillRect(cx - 2, cy - 2, 4, 4);
+        g.fillStyle(i % 7 === 0 ? 0xffffff : pal.core, alpha).fillRect(cx - 1, cy - 1, 2, 2);
+      }
+    };
+    draw();
+    this.scene.tweens.add({ targets: state, t: 1, duration: 420, onUpdate: draw, onComplete: () => g.destroy() });
     if (move.type === "frost") {
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        const shard = this.scene.add.rectangle(x, y - 2, 1.5, 3, 0xdff2ff).setDepth(DEPTH_FX - 1).setRotation(a);
-        this.scene.tweens.add({ targets: shard, x: x + Math.cos(a) * move.reach, y: y - 2 + Math.sin(a) * move.reach * 0.7, alpha: 0, duration: 380, onComplete: () => shard.destroy() });
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.2;
+        const shard = this.scene.add.rectangle(x, y - 2, 2, 5, i % 2 ? pal.core : 0xffffff).setStrokeStyle(1, pal.edge).setDepth(DEPTH_FX - 1);
+        this.scene.tweens.add({ targets: shard, x: Math.round(x + Math.cos(a) * move.reach), y: Math.round(y - 4 + Math.sin(a) * move.reach * 0.7), alpha: 0, duration: 520, ease: "Quad.easeOut", onComplete: () => shard.destroy() });
       }
       audio.play("parry", { volume: 0.35, detune: 1200 });
     } else this.dustRing(x, y);
@@ -1307,37 +1353,71 @@ export class CombatView {
   }
 
   // ------------------------------------------------------------------ effects (all small, all tweened)
+  /** A move resolved (the moment it hits): its swing trail, drawn as chunky pixel squares
+   *  (bright core, darker rim, white leading tip) in the damage type's colours — the same
+   *  palette as the 3D view (art review 2026-12-11). */
   private swingArc(x: number, y: number, face: Vec2, move: Move | null, step: number) {
     const g = this.scene.add.graphics().setDepth(DEPTH_FX - 2);
     const angle = Math.atan2(face.y, face.x);
     const reach = move ? Math.max(12, move.reach - 6) : 16;
-    const arcDeg = move ? Math.min(170, move.arc) : 90;
+    const arcDeg = move ? Math.min(170, Math.max(100, move.arc)) : 110;
     const half = (arcDeg / 2) * (Math.PI / 180);
     const dir = step % 2 === 1 ? -1 : 1;
     const thrust = move ? move.arc <= 60 : false;
-    // Same palette as the 3D trails (art review 2026-12-11): cream for steel and fists, then fire, frost, lightning.
-    const colour = ({ fire: 0xffa040, frost: 0xa8e8ff, lightning: 0xfff36b } as Record<string, number>)[move?.type ?? ""] ?? 0xf3e6c8;
-    const width = move && move.damage >= 14 ? 3 : 2;
+    const pal = fxPalette(move?.type);
+    const big = !!move && move.damage >= 14;
+    const px = big ? 3 : 2;
     const state = { t: 0 };
+    const draw = () => {
+      g.clear();
+      const sweep = Math.min(1, state.t * 2.2); // sweep in quickly, then hold
+      const alpha = state.t < 0.7 ? 1 : (1 - state.t) / 0.3;
+      if (thrust) {
+        // A tapered wedge from the hand: 3 px thick there, 1 px at the point, with a white tip.
+        const len = Math.min(26, reach) * sweep;
+        const steps = Math.max(2, Math.round(len));
+        const nx = -face.y;
+        const ny = face.x;
+        for (let i = 0; i <= steps; i++) {
+          const d = 4 + i;
+          const w = Math.max(1, Math.round(3 - (2 * i) / steps));
+          const cx = x + face.x * d;
+          const cy = y + face.y * d;
+          for (let j = -w; j <= w; j++) {
+            const edge = Math.abs(j) === w;
+            g.fillStyle(edge ? pal.edge : pal.core, alpha).fillRect(Math.round(cx + nx * j * 0.5), Math.round(cy + ny * j * 0.5), 1, 1);
+          }
+        }
+        const tx = Math.round(x + face.x * (5 + steps));
+        const ty = Math.round(y + face.y * (5 + steps));
+        if (sweep >= 1)
+          for (const [ox, oy] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]] as const) g.fillStyle(0xffffff, alpha).fillRect(tx + ox, ty + oy, ox || oy ? 1 : 2, ox || oy ? 1 : 2);
+        return;
+      }
+      const a0 = angle - half * dir;
+      const n = Math.round(10 + reach / 3);
+      const shown = Math.max(1, Math.round(n * sweep));
+      const r = reach * (0.8 + 0.2 * sweep);
+      for (let i = 0; i < shown; i++) {
+        const a = a0 + 2 * half * dir * (i / (n - 1));
+        const tip = i >= shown - 2;
+        // (The ground is seen at a slant, so the arc is a little flatter than a circle.)
+        const ox = Math.round(x + Math.cos(a) * r);
+        const oy = Math.round(y + Math.sin(a) * r * 0.8);
+        const ex = Math.round(x + Math.cos(a) * (r + px));
+        const ey = Math.round(y + Math.sin(a) * (r + px) * 0.8);
+        g.fillStyle(pal.edge, alpha).fillRect(ex - px / 2, ey - px / 2, px, px);
+        const sz = px + (tip ? 1 : 0);
+        g.fillStyle(tip ? 0xffffff : pal.core, alpha).fillRect(ox - sz / 2, oy - sz / 2, sz, sz);
+      }
+    };
+    draw();
     this.scene.tweens.add({
       targets: state,
       t: 1,
-      duration: thrust ? 160 : move && move.damage >= 14 ? 230 : 170,
-      ease: "Quad.easeOut",
-      onUpdate: () => {
-        g.clear();
-        g.lineStyle(width, colour, 0.85 * (1 - state.t * 0.6));
-        if (thrust) {
-          g.lineBetween(x + face.x * 4, y + face.y * 4, x + face.x * reach * state.t, y + face.y * reach * state.t);
-          return;
-        }
-        const a0 = angle - half * dir;
-        const a1 = a0 + 2 * half * dir * state.t;
-        g.beginPath();
-        g.arc(x, y, reach * (0.7 + 0.3 * state.t), Math.min(a0, a1), Math.max(a0, a1), false);
-        g.strokePath();
-      },
-      onComplete: () => this.scene.tweens.add({ targets: g, alpha: 0, duration: 90, onComplete: () => g.destroy() }),
+      duration: thrust ? 260 : big ? 380 : 320,
+      onUpdate: draw,
+      onComplete: () => g.destroy(),
     });
   }
 

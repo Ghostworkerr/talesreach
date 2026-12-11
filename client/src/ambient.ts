@@ -20,6 +20,22 @@ interface Critter {
   fleeing: number;
   frame: number;
   hidden: boolean;
+  /** Height in the air (pixels) while flying off, for the 3D view. */
+  air: number;
+  /** Little dip (pecking) right now, for the 3D view. */
+  dip: number;
+}
+
+/** What the 3D view draws: the same critters, in world pixels. */
+export interface AmbientCritter3d {
+  kind: "bird" | "chicken" | "firefly";
+  x: number;
+  y: number;
+  air: number;
+  flip: boolean;
+  /** Birds: wings up/down while flying; hens: pecking. */
+  pose: number;
+  alpha: number;
 }
 
 interface Firefly {
@@ -103,7 +119,7 @@ export class Ambient {
     const add = (kind: Critter["kind"], at: { x: number; y: number }) => {
       const img = this.scene.add.image(at.x, at.y, kind === "bird" ? "amb_bird0" : "amb_hen0").setOrigin(0.5, 1);
       img.setDepth(at.y);
-      this.critters.push({ kind, img, home: { ...at }, x: at.x, y: at.y, next: now + this.rand() * 3000, fleeing: 0, frame: 0, hidden: false });
+      this.critters.push({ kind, img, home: { ...at }, x: at.x, y: at.y, next: now + this.rand() * 3000, fleeing: 0, frame: 0, hidden: false, air: 0, dip: 0 });
     };
     const many = quality === "high" ? 1 : 0.6;
     // Sparrows: little flocks around trees, bushes and gathering spots.
@@ -140,7 +156,9 @@ export class Ambient {
   update(now: number, me: { x: number; y: number } | null, darkness: number) {
     const view = this.scene.cameras.main.worldView;
     const pad = 64;
-    const inView = (x: number, y: number) => x > view.x - pad && x < view.right + pad && y > view.y - pad && y < view.bottom + pad;
+    // (Near you counts too: in the 3D view the 2D camera may be elsewhere.)
+    const inView = (x: number, y: number) =>
+      (x > view.x - pad && x < view.right + pad && y > view.y - pad && y < view.bottom + pad) || (!!me && Math.hypot(x - me.x, y - me.y) < 360);
     for (const c of this.critters) {
       const visible = inView(c.x, c.y);
       c.img.setVisible(visible && !c.hidden);
@@ -164,6 +182,43 @@ export class Ambient {
     }
   }
 
+  /** The critters near you, for the 3D view (which draws them as tiny voxel models). */
+  snapshot3d(now: number, me: { x: number; y: number } | null, darkness: number): AmbientCritter3d[] {
+    const out: AmbientCritter3d[] = [];
+    const near = (x: number, y: number) => !me || Math.hypot(x - me.x, y - me.y) < 420;
+    for (const c of this.critters) {
+      if (c.hidden || !near(c.x, c.y)) continue;
+      const flying = c.fleeing > now;
+      const k = flying ? 1 - (c.fleeing - now) / 1400 : 0;
+      const dir = c.home.x % 2 ? 1 : -1;
+      out.push({
+        kind: c.kind,
+        x: c.kind === "bird" && flying ? c.x + dir * k * 110 : c.x,
+        y: c.y,
+        air: c.kind === "bird" && flying ? c.air : 0,
+        flip: c.img.flipX,
+        pose: c.kind === "bird" ? (flying ? 1 + (Math.floor(now / 90) % 2) : now < c.dip ? 3 : 0) : c.img.texture.key === "amb_hen1" ? 1 : 0,
+        alpha: flying ? 1 - Math.max(0, k - 0.75) * 4 : 1,
+      });
+    }
+    const night = Math.max(0, Math.min(1, (darkness - 0.45) / 0.3));
+    if (night > 0)
+      for (const f of this.flies) {
+        if (!near(f.home.x, f.home.y)) continue;
+        const t = (now / 1000) * f.speed + f.phase;
+        out.push({
+          kind: "firefly",
+          x: f.home.x + Math.sin(t) * 14 + Math.sin(t * 2.3) * 5,
+          y: f.home.y,
+          air: 10 + Math.cos(t * 0.8) * 7,
+          flip: false,
+          pose: 0,
+          alpha: night * (0.35 + 0.65 * Math.max(0, Math.sin(t * 3.1))),
+        });
+      }
+    return out;
+  }
+
   private bird(c: Critter, now: number, me: { x: number; y: number } | null) {
     if (c.fleeing) {
       if (now < c.fleeing) {
@@ -172,6 +227,7 @@ export class Ambient {
         const dir = c.home.x % 2 ? 1 : -1;
         c.img.setTexture(Math.floor(now / 90) % 2 ? "amb_bird1" : "amb_bird2");
         c.img.setPosition(Math.round(c.x + dir * k * 110), Math.round(c.y - k * 140 - Math.sin(k * 6) * 3));
+        c.air = k * 140 + Math.sin(k * 6) * 3;
         c.img.setDepth(200_000 - 2).setAlpha(1 - Math.max(0, k - 0.75) * 4);
         return;
       }
@@ -186,6 +242,7 @@ export class Ambient {
       c.hidden = false;
       c.x = c.home.x;
       c.y = c.home.y;
+      c.air = 0;
       c.img.setTexture("amb_bird0").setAlpha(1).setPosition(c.x, c.y).setDepth(c.y);
       return;
     }
@@ -202,6 +259,7 @@ export class Ambient {
       this.scene.time.delayedCall(90, () => c.img.setPosition(c.x, c.y));
     } else {
       c.img.setPosition(c.x, c.y + 1);
+      c.dip = now + 140;
       this.scene.time.delayedCall(140, () => c.img.setPosition(c.x, c.y));
     }
     c.next = now + 500 + Math.random() * 1800;

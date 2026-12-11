@@ -42,7 +42,7 @@ const walking = params.has("walk");
 /** A stand-in for the game server: views register for messages; the gallery sends a few. */
 class FakeRoom {
   sessionId = "p0";
-  state = {};
+  state: { players?: Map<string, unknown> } = {};
   private readonly handlers = new Map<string, ((m: unknown) => void)[]>();
   onMessage(type: string, cb: (m: unknown) => void) {
     this.handlers.set(type, [...(this.handlers.get(type) ?? []), cb]);
@@ -62,6 +62,7 @@ class GalleryScene extends Phaser.Scene {
   private weather!: WeatherView;
   private readonly room = new FakeRoom();
   private readonly views = new Map<string, CharacterView>();
+  private readonly homes = new Map<CharacterView, { x: number; y: number }>();
   private readonly labels: { view: CharacterView; label: Phaser.GameObjects.Text; dy: number }[] = [];
   private readonly bubbles: { box: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text }[] = [];
   private combat!: CombatView;
@@ -81,7 +82,7 @@ class GalleryScene extends Phaser.Scene {
   async create() {
     const cam = this.cameras.main;
     // The game's own zoom; the moves line-up gets a closer look (whole-number zoom keeps pixels crisp).
-    const closeUp = scene.cast === "moves" ? ((scene.zoom ?? 1) < 0.6 ? 3 : 2) / WORLD_ZOOM : 1;
+    const closeUp = scene.cast.startsWith("moves") ? ((scene.zoom ?? 1) < 0.6 ? 3 : 2) / WORLD_ZOOM : 1;
     cam.setZoom(WORLD_ZOOM * closeUp);
     const T = 16;
     const centre = { x: scene.x * T, y: scene.y * T };
@@ -91,6 +92,7 @@ class GalleryScene extends Phaser.Scene {
     this.lighting = new Lighting(this, this.world.lights, DEPTH.lighting);
     this.weather = new WeatherView(this, DEPTH.weather, DEPTH.flash);
 
+    (window as unknown as { __gallery2d: unknown }).__gallery2d = this; // (for poking at in devtools)
     const mapName = () => scene.map;
     const avatar = (id: string) => this.views.get(id);
     const entities = cast(scene);
@@ -121,12 +123,21 @@ class GalleryScene extends Phaser.Scene {
           out.set(e.id.slice(4), { kind: e.mobKind!, name: e.name, map: scene.map, x: e.x, y: e.y, hp, maxHp: 100, action: "", actionSeq: 0, faceX: -1, faceY: 0, statuses: "", telegraph: "", teleReach: 0, teleArc: 0, teleStart: 0, teleAt: 0 });
       return out;
     };
-    if (scene.cast === "moves") for (const e of entities) if (e.weapon && fighters.has(e.id)) fighters.get(e.id)!.weapon = e.weapon;
+    if (scene.cast.startsWith("moves")) for (const e of entities) if (e.weapon && fighters.has(e.id)) fighters.get(e.id)!.weapon = e.weapon;
+    // The combat view looks players up in the room's state (to know where they face).
+    this.room.state = { players: fighters };
+    for (const e of entities) {
+      const f = fighters.get(e.id);
+      if (f && scene.cast.startsWith("moves")) {
+        f.faceX = 100;
+        f.faceY = 0;
+      }
+    }
     this.combat.sync({ players: fighters, mobs: mobs(100) });
     // A knock so the health bars show (the 3D gallery shows them too).
     this.combat.sync({ players: fighters, mobs: mobs(70) });
     // The moves line-up: everyone repeats their move (with its swing trail) so any photo catches it.
-    if (scene.cast === "moves") {
+    if (scene.cast.startsWith("moves")) {
       const replay = () => {
         for (const e of entities) {
           const f = fighters.get(e.id);
@@ -176,7 +187,7 @@ class GalleryScene extends Phaser.Scene {
     if (scene.cast === "life") for (const l of lifeThings(scene).lines ?? []) this.room.emit("fishing", { id: l.id, x: l.x, y: l.y });
 
     // Ready once the chunks are drawn and the little animations have settled.
-    setTimeout(() => ((window as unknown as { __galleryReady: boolean }).__galleryReady = true), 2500);
+    setTimeout(() => ((window as unknown as { __galleryReady: boolean }).__galleryReady = true), scene.cast.startsWith("moves") ? 3100 : 2500);
     document.title = `2D gallery — ${scene.label}`;
   }
 
@@ -201,6 +212,7 @@ class GalleryScene extends Phaser.Scene {
     view.update(e.x, e.y, 0);
     if (e.face) view.face(e.face, 1e9);
     this.views.set(e.id, view);
+    this.homes.set(view, { x: e.x, y: e.y });
     const label = this.add.text(e.x, e.y - dy, text, style).setOrigin(0.5, 1).setDepth(DEPTH.labels).setResolution(WORLD_ZOOM * 2);
     this.labels.push({ view, label, dy });
   }
@@ -237,7 +249,8 @@ class GalleryScene extends Phaser.Scene {
       if (hidden) this.me.root.setDepth(DEPTH.above + 1);
       this.me.root.setAlpha(hidden ? 0.6 : 1);
     }
-    for (const v of this.views.values()) if (v !== this.me) v.update(v.feet.x, v.feet.y, dt);
+    // (Each stands at its own spot: its feet also carry a lunge's step, which would add up.)
+    for (const v of this.views.values()) if (v !== this.me) v.update(this.homes.get(v)?.x ?? v.feet.x, this.homes.get(v)?.y ?? v.feet.y, dt);
     for (const l of this.labels) l.label.setPosition(l.view.feet.x, l.view.feet.y - l.dy);
     // As in the game: monsters (and their names) move first, then all names are tidied.
     this.combat?.update(dt);
