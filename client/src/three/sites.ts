@@ -34,6 +34,11 @@ export const DOOR_SIGNS: Record<string, string> = {
   inn: "Crossroads Inn",
   ward: "🏠 Hearthside Ward",
   guildhall: "⚑ Guild Halls",
+  bakery: "🍞 Bakery",
+  mill: "Water Mill",
+  gull_tavern: "🐟 The Salty Gull",
+  scribe_house: "✒ Scribe",
+  rook_house: "🌿 Herbalist",
 };
 
 const T = 16;

@@ -29,6 +29,8 @@ interface RoomHooks {
   renown?(sessionId: string): { infamy: number; wanted: number };
   /** Friendship and romance (task 3.7a): a chat counts, a greeting, extra choices. */
   talked?(sessionId: string, npc: string): void;
+  /** A rumour this person tells you (unlocking a hidden quest), said instead of small talk. */
+  rumour?(sessionId: string, npc: string): string | null;
   hello?(sessionId: string, npc: string): string;
   romanceOptions?(sessionId: string, npc: string): DialogOption[];
 }
@@ -138,6 +140,11 @@ export class Npcs {
     const hello = this.room.hello?.(client.sessionId, id);
     if (hello) dialog.text = `${hello} ${dialog.text}`;
     this.room.talked?.(client.sessionId, id);
+    // Once you've been introduced, someone with a rumour shares it (a hidden quest's first clue).
+    if (talks > 0 || memory?.met) {
+      const rumour = this.room.rumour?.(client.sessionId, id);
+      if (rumour) dialog.text = rumour;
+    }
     const quests = [...(this.room.questOptions?.(client.sessionId, id) ?? []), ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
     if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
     // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.

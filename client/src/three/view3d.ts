@@ -715,6 +715,16 @@ export class View3D {
     return { x: hit.x * TILE_PX, y: hit.z * TILE_PX };
   }
 
+  /**
+   * Where a world point (2D pixels, `at` tiles above the floor) shows on the 3D canvas, in page
+   * pixels; `behind` when it's behind the camera. (The quest arrow uses this in the 3D view.)
+   */
+  worldToScreen(x: number, y: number, at = 0.6): { x: number; y: number; behind: boolean } {
+    const v = new THREE.Vector3(x / TILE_PX, at, y / TILE_PX).project(this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height, behind: v.z > 1 };
+  }
+
   // ------------------------------------------------------------------ the world
   /** Both Kenney sheets in one texture (rpg on top, indoor below), crisp pixels. */
   private loadAtlas(): Promise<void> {

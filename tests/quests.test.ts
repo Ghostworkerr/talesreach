@@ -16,7 +16,7 @@ import { PlayerState, WorldState } from "../server/src/rooms/WorldState.js";
 
 // Task 2.10: hand-written quests, the job board, bounties and NPC memory.
 const read = (name: string) => parseTiledMap(JSON.parse(readFileSync(new URL(`../assets/maps/${name}.tmj`, import.meta.url), "utf8")));
-const maps: Record<string, GameMap> = { inn: read("inn"), crossroads: read("crossroads") };
+const maps: Record<string, GameMap> = { inn: read("inn"), crossroads: read("crossroads"), ruins: read("ruins") };
 const board = maps.crossroads!.points.find((p) => p.type === "quest_board")!;
 const grove = maps.crossroads!.points.find((p) => p.name === "grove_heart")!;
 const flush = () => new Promise((r) => setTimeout(r, 15));
@@ -55,7 +55,7 @@ async function setup(engine: "memory" | "pglite" = "memory") {
 
 describe("quest rules", () => {
   it("the hand-written quests use real people, places, items and monsters", () => {
-    expect(QUESTS.length).toBe(5);
+    expect(QUESTS.length).toBeGreaterThanOrEqual(5);
     const npcs = new Set(NPC_DEFS.map((d) => d.id));
     for (const q of QUESTS) {
       expect(npcs.has(q.giver), q.id).toBe(true);
@@ -64,7 +64,7 @@ describe("quest rules", () => {
       for (const o of q.objectives) {
         if (o.type === "kill") expect(MONSTERS[o.monster], o.monster).toBeTruthy();
         if (o.type === "bring") expect(ITEMS[o.def], o.def).toBeTruthy();
-        if (o.type === "visit") expect(maps.crossroads!.points.some((p) => p.name === o.place)).toBe(true);
+        if (o.type === "visit") expect(Object.values(maps).some((m) => m!.points.some((p) => p.name === o.place))).toBe(true);
       }
       for (const it of q.reward.items ?? []) expect(ITEMS[it.def], it.def).toBeTruthy();
     }

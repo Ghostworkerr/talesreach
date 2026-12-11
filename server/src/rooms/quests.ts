@@ -7,7 +7,9 @@ import {
   QUESTS,
   VISIT_RANGE,
   objectiveText,
+  worldTime,
   type BoardEntry,
+  type QuestDef,
   type ClientMessage,
   type GameMap,
   type Objective,
@@ -23,6 +25,13 @@ import type { WorldState } from "./WorldState.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { BOARD_REFRESH_MS, BOUNTIES, BOUNTY_BY_ID, writeJobs, type AreaInfo, type BoardQuest } from "../world/questBoard.js";
 import { recall, remember, forget, type MemoryEntry, type MemoryEvent, type Recall } from "../world/memory.js";
+import { CLUE_SPOTS, RUMOURS } from "../world/secrets.js";
+
+/** After dark, as the townsfolk count it (they say their night lines then too). */
+export function isNight(now: number) {
+  const h = worldTime(now).hour;
+  return h >= 21 || h < 5;
+}
 
 /** A quest someone has taken, with the progress so far (saved in their journal). */
 export interface ActiveQuest {
@@ -48,6 +57,8 @@ export interface Journal {
   memory: MemoryEntry[];
   /** Where you are in the main story (shared/saga.ts). */
   saga?: { step: number; progress: number[] };
+  /** Clues to hidden quests you've found (rumours heard, things spotted). */
+  clues?: string[];
 }
 
 export const emptyJournal = (): Journal => ({ active: [], done: [], wait: {}, memory: [] });
@@ -85,6 +96,7 @@ export const JournalSchema = z.object({
     .array(z.object({ npc: z.string().max(24), event: z.enum(["met", "helped", "traded"]), note: z.string().max(80), weight: z.number().int().min(1).max(5), at: z.number() }))
     .max(60),
   saga: z.object({ step: z.number().int().min(0).max(500), progress: z.array(z.number().int().min(0).max(99)).max(6) }).optional(),
+  clues: z.array(z.string().max(32)).max(100).optional(),
 });
 
 export function parseJournal(raw: string | undefined | null): Journal {
@@ -201,10 +213,47 @@ export class Quests {
     return out;
   }
 
-  private offers(j: Journal, npc?: string) {
+  private offers(j: Journal, npc?: string, now = Date.now()) {
     return QUESTS.filter(
-      (q) => (!npc || q.giver === npc) && !j.done.includes(q.id) && !j.active.some((a) => a.id === q.id) && (!q.requires || j.done.includes(q.requires)),
+      (q) =>
+        (!npc || q.giver === npc) &&
+        !j.done.includes(q.id) &&
+        !j.active.some((a) => a.id === q.id) &&
+        (!q.requires || j.done.includes(q.requires)) &&
+        this.unlocked(j, q, now),
     );
+  }
+
+  /** A hidden quest is only offered once you hold its clue, and (some) only after dark. */
+  private unlocked(j: Journal, q: QuestDef, now: number) {
+    if (!q.secret) return true;
+    if (q.secret.clue && !(j.clues ?? []).includes(q.secret.clue)) return false;
+    if (q.secret.night && !isNight(now)) return false;
+    return true;
+  }
+
+  /** You learned a clue (a rumour, a find): remember it; the quest it unlocks may now be offered. */
+  private learn(sid: string, j: Journal, clue: string) {
+    if ((j.clues ?? []).includes(clue)) return false;
+    j.clues = [...(j.clues ?? []), clue].slice(-100);
+    this.dirty.add(sid);
+    this.sendLog(sid);
+    return true;
+  }
+
+  /** Talking to someone who knows a rumour you haven't heard: what they say instead (or null). */
+  rumour(sid: string, npc: string): string | null {
+    const j = this.journals.get(sid);
+    const r = RUMOURS[npc];
+    if (!j || !r) return null;
+    if (r.night && !isNight(Date.now())) return null;
+    // Only worth telling if it leads somewhere new for you.
+    const quest = QUESTS.find((q) => q.secret?.clue === r.clue);
+    if ((j.clues ?? []).includes(r.clue) || (quest && j.done.includes(quest.id))) return null;
+    this.learn(sid, j, r.clue);
+    // Play-test (older players): finding a secret should feel like finding one.
+    this.h.client(sid)?.send("notice", { text: "🤫 A rumour! Somebody out there may have a hidden quest for you." });
+    return r.text;
   }
 
   // ---------- the board ----------
@@ -263,6 +312,7 @@ export class Quests {
     if (story) {
       if (j.done.includes(story.id)) return this.h.reject(client, "already done");
       if (story.requires && !j.done.includes(story.requires)) return this.h.reject(client, "not yet");
+      if (!this.unlocked(j, story, now)) return this.h.reject(client, "not yet");
       if (!this.h.nearNpc(client, story.giver)) return this.h.reject(client, "too far");
       q = { id: story.id, kind: "story", title: story.title, giver: story.giver, text: story.intro, objectives: story.objectives, progress: story.objectives.map(() => 0), reward: story.reward, takenAt: now };
     } else {
@@ -373,11 +423,19 @@ export class Quests {
     }
   }
 
-  /** Once a second: places reached. */
+  /** Once a second: places reached, and clues found lying about. */
   update() {
     for (const [sid, j] of this.journals) {
       const p = this.h.state.players.get(sid);
       if (!p) continue;
+      for (const pt of this.h.maps[p.map]?.points ?? []) {
+        if (pt.type !== "clue" || Math.hypot(pt.x - p.x, pt.y - p.y) > VISIT_RANGE) continue;
+        const found = CLUE_SPOTS[pt.name];
+        if (found && !(j.clues ?? []).includes(found.clue)) {
+          this.learn(sid, j, found.clue);
+          this.h.client(sid)?.send("notice", { text: `🔎 ${found.text}` });
+        }
+      }
       let changed = false;
       for (const q of j.active) {
         q.objectives.forEach((o, i) => {
@@ -420,7 +478,8 @@ export class Quests {
       active,
       done: j.done.length,
       // NPCs with something for you: "!" (a new quest) and "?" (kills/visits done — hand in).
-      offers: [...new Set(this.offers(j).map((q) => q.giver))],
+      // Hidden quests never get a "!": you find them by listening and exploring.
+      offers: [...new Set(this.offers(j).filter((q) => !q.secret).map((q) => q.giver))],
       ready: j.active.filter((q) => this.tracked(q)).map((q) => q.giver),
     });
   }

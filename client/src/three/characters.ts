@@ -184,6 +184,24 @@ export const NPC_LOOKS: Record<string, CharLook> = {
   fisher: L({ skin: 0xe0a884, hair: 0x2a2220, hairStyle: 3, beard: 1, top: 0x3e6a7a, trim: 0x2a4a56, sleeves: 0x3e6a7a, legs: 0x5a4a3a, boots: 0x2e241c, extras: ["scarf"] }),
   shepherd: L({ face: "soft", skin: 0x8a5a3c, hair: 0x231a16, hairStyle: 6, top: 0xd8cbb0, trim: 0x8a7a5a, sleeves: 0xd8cbb0, legs: 0x6b5a40, boots: 0x4a3426, extras: ["cape"] }),
   miller: L({ face: "soft", skin: 0xe8b48c, hair: 0x8a5a30, hairStyle: 2, garment: "dress", top: 0xb59a6a, trim: 0x7a6040, sleeves: 0xefe3c8, legs: 0xb59a6a, boots: 0x5a4030, extras: ["strawHat", "flourApron"] }),
+  // More folk in more places (owner request: "a multitude of … people to talk to").
+  baker: L({ face: "soft", skin: 0xf0c49c, hair: 0xd9a04a, hairStyle: 7, garment: "dress", top: 0xc8843a, trim: 0x8a5420, sleeves: 0xefe3c8, legs: 0xc8843a, boots: 0x4a3426, extras: ["flourApron"], scale: 1.04 }),
+  herbalist: L({ face: "soft", skin: 0xd9a27a, hair: 0xb8b0a8, hairStyle: 6, garment: "robe", top: 0x4e6a3a, trim: 0x2e4422, sleeves: 0x4e6a3a, legs: 0x4e6a3a, boots: 0x3e2c1e, extras: ["hood", "scarf"], scale: 0.94 }),
+  scribe: L({ skin: 0xe8b48c, hair: 0x3b2a20, hairStyle: 3, beard: 1, garment: "robe", top: 0x3a4a7a, trim: 0xc8a050, sleeves: 0x3a4a7a, legs: 0x3a4a7a, boots: 0x2e241c, extras: ["collar"] }),
+  woodcarver: L({ skin: 0xc98d68, hair: 0x6b4423, hairStyle: 1, beard: 4, top: 0x8a6a3a, trim: 0x5a4020, sleeves: 0xefe3c8, legs: 0x4a3a2e, boots: 0x3e2c1e, extras: ["apron", "hammer"] }),
+  farmwife: L({ face: "soft", skin: 0xe0a884, hair: 0x9a6a3a, hairStyle: 8, garment: "dress", top: 0x9a4a4a, trim: 0x6a2e2e, sleeves: 0xefe3c8, legs: 0x9a4a4a, boots: 0x4a3426, extras: ["flourApron", "scarf"] }),
+  tinker: L({ skin: 0xd9a27a, hair: 0x5a3a24, hairStyle: 2, beard: 7, hat: 3, hatMain: 0x6a3a5a, hatTrim: 0xd9b45a, garment: "coat", top: 0x7a4a6a, trim: 0xd9b45a, sleeves: 0x5a3a4a, legs: 0x4a4038, boots: 0x3e2c1e, extras: ["purse", "hammer"] }),
+  goosegirl: L({ face: "soft", skin: 0xf0c49c, hair: 0xe9c46a, hairStyle: 6, garment: "dress", top: 0x6a9ac8, trim: 0x3e6a9a, sleeves: 0xefe3c8, legs: 0x6a9ac8, boots: 0x5a4030, extras: ["strawHat"], scale: 0.8 }),
+  millhand: L({ skin: 0xe8b48c, hair: 0xc8642c, hairStyle: 4, top: 0xd8cbb0, trim: 0x9a8a6a, sleeves: 0xd8cbb0, legs: 0x6b5a40, boots: 0x4a3426, extras: ["flourApron"], scale: 0.92 }),
+  hob: L({ skin: 0xd9a27a, hair: 0xeeeae2, hairStyle: 2, beard: 8, top: 0x8a7a5a, trim: 0x5a4a30, sleeves: 0x8a7a5a, legs: 0x5a4a3a, boots: 0x3e2c1e, extras: ["cape"], scale: 0.94 }),
+  beekeeper: L({ face: "soft", skin: 0x8a5a3c, hair: 0x231a16, hairStyle: 7, hat: 4, hatMain: 0xe8dcc0, hatTrim: 0x5a4a30, garment: "dress", top: 0xe0b440, trim: 0x7a5a1a, sleeves: 0xefe3c8, legs: 0xe0b440, boots: 0x4a3426, extras: ["strawHat"] }),
+  storyteller: L({ face: "soft", skin: 0xe8b48c, hair: 0xd8d2c4, hairStyle: 6, garment: "robe", top: 0x6a3a6a, trim: 0xd9b45a, sleeves: 0x6a3a6a, legs: 0x6a3a6a, boots: 0x3e2c1e, extras: ["scarf"], scale: 0.92 }),
+  barkeep: L({ face: "soft", skin: 0xe0a884, hair: 0x7a3a1e, hairStyle: 8, garment: "dress", top: 0x2f6a7a, trim: 0x1f4a56, sleeves: 0xefe3c8, legs: 0x2f6a7a, boots: 0x3e2c1e, extras: ["apron"] }),
+  sailor: L({ skin: 0xc98d68, hair: 0xeeeae2, hairStyle: 1, beard: 8, hat: 2, hatMain: 0x2a3a5a, hatTrim: 0xd9b45a, garment: "coat", top: 0x2a3a5a, trim: 0xd9b45a, sleeves: 0x2a3a5a, legs: 0x3a3a48, boots: 0x231f22, extras: ["scarf"] }),
+  netmender: L({ face: "soft", skin: 0xd9a27a, hair: 0x5a3a24, hairStyle: 7, top: 0x5a7a6a, trim: 0x3a5a4a, sleeves: 0xefe3c8, legs: 0x5a4a3a, boots: 0x3e2c1e, extras: ["scarf", "apron"] }),
+  fisher_tor: L({ skin: 0x8a5a3c, hair: 0x231a16, hairStyle: 1, beard: 2, top: 0x3e5a8a, trim: 0x2a3e66, sleeves: 0x3e5a8a, legs: 0x5a4a3a, boots: 0x2e241c, extras: ["strawHat"] }),
+  kid_sela: L({ face: "soft", skin: 0xc98d68, hair: 0x2a2220, hairStyle: 6, garment: "dress", top: 0xe07a6a, trim: 0xa04a3a, sleeves: 0xe07a6a, legs: 0xe07a6a, boots: 0x5a4030, scale: 0.7 }),
+  hermit: L({ skin: 0xd9a27a, hair: 0x9a9088, hairStyle: 2, beard: 8, garment: "robe", top: 0x6a5a4a, trim: 0x4a3a2e, sleeves: 0x6a5a4a, legs: 0x5a4a3a, boots: 0x3e2c1e, extras: ["hood", "cape"] }),
 };
 
 /** A villager without a hand-made look (family, romance partners…): read their 2D sprite, varied by id. */

@@ -6,6 +6,7 @@ import { matchMaker } from "@colyseus/core";
 import {
   DEFAULT_APPEARANCE, ITEMS, MAP_TITLES, MONSTER_NAMES, RECIPES, SNOWY_MAPS, WAYSTONES, WORLD_MAPS, WORLD_ROOM,
   feetBlocked, parseClientMessage, parseTiledMap, rollWeather, type GameMap,
+  INDOOR_MAPS,
 } from "@talesreach/shared";
 import { Combat, WORLD_BOSS_SHARE } from "../server/src/rooms/combat.js";
 import { PlayerState, WorldState } from "../server/src/rooms/WorldState.js";
@@ -27,11 +28,11 @@ describe("the new regions", () => {
   it("Millbrook leads north to Greyspire Pass and east to Saltcove; the Ashen Ruins lie beyond the pass", () => {
     expect(doorsOf("millbrook")).toEqual(expect.arrayContaining(["highpass", "saltcove"]));
     expect(doorsOf("highpass")).toEqual(expect.arrayContaining(["millbrook", "ruins"]));
-    expect(doorsOf("saltcove")).toEqual(["millbrook"]);
+    expect(doorsOf("saltcove").filter((to) => !INDOOR_MAPS.includes(to))).toEqual(["millbrook"]);
     expect(doorsOf("ruins")).toEqual(["highpass"]);
     for (const n of ["highpass", "saltcove", "ruins"] as const) {
       expect(MAP_TITLES[n]).toBeTruthy();
-      expect(maps[n]!.zones.every((z) => z.type !== "zone" || z.props.danger === "dangerous"), n).toBe(true);
+      expect(maps[n]!.zones.every((z) => z.type !== "zone" || z.props.danger === "dangerous" || z.name === "hamlet"), n).toBe(true);
     }
     expect(SNOWY_MAPS).toEqual(["highpass"]);
     // Waystones in the mountains and on the coast (not in the dragon's ruins).
@@ -233,7 +234,7 @@ describe("Ashmaw the Elder Wyrm (world boss)", () => {
 });
 
 // ------------------------------------------------------------------ through a real server
-const PORT = 2631;
+const PORT = 2642;
 let server: Server;
 let liveStore: AccountStore;
 beforeAll(async () => {

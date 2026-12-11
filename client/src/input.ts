@@ -23,10 +23,20 @@ export class MoveInput {
   private pointerId: number | null = null;
   private origin = new Phaser.Math.Vector2();
   private stick: Vec2 = { x: 0, y: 0 };
-  private base: Phaser.GameObjects.Arc;
-  private knob: Phaser.GameObjects.Arc;
+  private base: Dot;
+  private knob: Dot;
   private presses = new Map<number, { x: number; y: number; t: number }>();
   private tapListeners = new Set<(screenX: number, screenY: number) => void>();
+  private readonly touchy: boolean;
+
+  /** The joystick at rest: faint, bottom-left (touch screens only). */
+  private rest() {
+    if (!this.touchy || this.pointerId !== null) return;
+    const x = JOYSTICK_RADIUS + 34 * DPR;
+    const y = this.scene.scale.height - JOYSTICK_RADIUS - 34 * DPR;
+    this.base.setPosition(x, y).setVisible(true).setAlpha(0.55);
+    this.knob.setPosition(x, y).setVisible(true).setAlpha(0.55);
+  }
 
   constructor(private readonly scene: Phaser.Scene) {
     const kb = scene.input.keyboard;
@@ -38,9 +48,15 @@ export class MoveInput {
         ) as MoveInput["keys"])
       : null;
 
-    this.base = scene.add.circle(0, 0, JOYSTICK_RADIUS, 0xffffff, 0.12).setStrokeStyle(2 * DPR, 0xffffff, 0.35);
-    this.knob = scene.add.circle(0, 0, KNOB_RADIUS, 0xffffff, 0.35);
-    for (const o of [this.base, this.knob]) o.setScrollFactor(0).setDepth(1000).setVisible(false);
+    // Drawn as page elements over the game (not on the 2D canvas), so the joystick shows in the
+    // 3D view too, where the 2D canvas is hidden.
+    this.base = new Dot("joy-base", JOYSTICK_RADIUS);
+    this.knob = new Dot("joy-knob", KNOB_RADIUS);
+    // Play-test (a young player on a phone): show a faint joystick resting bottom-left, so it's
+    // clear where your thumb goes. It moves to your thumb when you touch the left half.
+    this.touchy = typeof window !== "undefined" && (navigator.maxTouchPoints > 0 || window.matchMedia?.("(pointer: coarse)").matches === true);
+    this.rest();
+    scene.scale.on("resize", () => this.rest());
 
     scene.input.addPointer(2);
     scene.input.on("pointerdown", this.onDown, this);
@@ -84,8 +100,8 @@ export class MoveInput {
     if (!p.wasTouch || this.pointerId !== null || p.x > this.scene.scale.width / 2) return;
     this.pointerId = p.id;
     this.origin.set(p.x, p.y);
-    this.base.setPosition(p.x, p.y).setVisible(true);
-    this.knob.setPosition(p.x, p.y).setVisible(true);
+    this.base.setPosition(p.x, p.y).setVisible(true).setAlpha(1);
+    this.knob.setPosition(p.x, p.y).setVisible(true).setAlpha(1);
     this.stick = { x: 0, y: 0 };
   }
 
@@ -118,6 +134,35 @@ export class MoveInput {
     this.stick = { x: 0, y: 0 };
     this.base.setVisible(false);
     this.knob.setVisible(false);
+    this.rest();
+  }
+}
+
+/** A round on-screen marker placed in game pixels (the canvas fills the window at DPR). */
+class Dot {
+  private readonly el: HTMLDivElement | null;
+  constructor(cls: string, radius: number) {
+    if (typeof document === "undefined") {
+      this.el = null;
+      return;
+    }
+    this.el = document.createElement("div");
+    this.el.className = `joy ${cls}`;
+    const d = (radius * 2) / DPR;
+    Object.assign(this.el.style, { width: `${d}px`, height: `${d}px`, display: "none" });
+    (document.getElementById("game") ?? document.body).append(this.el);
+  }
+  setPosition(x: number, y: number) {
+    if (this.el) this.el.style.transform = `translate(${x / DPR}px, ${y / DPR}px) translate(-50%, -50%)`;
+    return this;
+  }
+  setVisible(on: boolean) {
+    if (this.el) this.el.style.display = on ? "block" : "none";
+    return this;
+  }
+  setAlpha(a: number) {
+    if (this.el) this.el.style.opacity = String(a);
+    return this;
   }
 }
 

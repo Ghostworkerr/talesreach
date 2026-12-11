@@ -121,6 +121,21 @@ describe("the main story through the server", () => {
     a.room.leave();
   });
 
+  it("taking a weapon from the rack counts for the lesson (play-test bug)", async () => {
+    const a = await player();
+    a.wr.saga.deed(a.room.sessionId, "move");
+    a.wr.saga.deed(a.room.sessionId, "talk:innkeeper");
+    await wait(300);
+    expect(a.saga().id).toBe("steel_and_straw");
+    const rack = maps.crossroads!.points.find((p) => p.type === "weapon_rack")!;
+    Object.assign(a.me(), { map: "crossroads", x: rack.x, y: rack.y + 10 });
+    a.room.send("equip", { weapon: "sword" });
+    await wait(400);
+    expect(a.rejected()).toEqual([]);
+    expect(a.saga().objectives[0]).toMatchObject({ have: 1, need: 1 });
+    a.room.leave();
+  });
+
   it("the arrow follows the main story when no side quest is picked", async () => {
     const a = await player();
     await wait(1300);

@@ -219,6 +219,15 @@ enterableBuilding("smithy", 66, 51, 6, 3, 2, [4], "smithy_entry");
 enterableBuilding("chapel", 78, 50, 7, 3, 3, [1, 5], "chapel_entry");
 enterableBuilding("watchhouse", 44, 77, 6, 2, 2, [4], "watchhouse_entry");
 enterableBuilding("store", 78, 79, 6, 2, 2, [4], "store_entry");
+// Homes you can walk into (owner request: "a multitude of places to enter"): the cottages'
+// painted doors are real now, each opening on someone's home or workshop.
+for (const [name, x, y] of [["nell_house", 45, 67], ["rook_house", 79, 66], ["bakery", 51, 78], ["scribe_house", 74, 78], ["tam_house", 97, 66]]) {
+  const door = { x: x + 1, y: y + 4 };
+  m.clear(door.x, door.y);
+  for (let yy = door.y + 1; yy <= door.y + 3; yy++) for (const layer of ["decor", "furniture", "above"]) m.put(layer, door.x, yy, 0);
+  for (let yy = door.y + 1; yy <= door.y + 3; yy++) m.clear(door.x, yy);
+  enterable.push({ name, door, spot: `${name}_entry` });
+}
 
 // ---- objects ----
 for (const b of enterable) {

@@ -26,7 +26,7 @@ export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: Cu
       <div class="bar top"></div><div class="bar bottom"></div>
       <p class="narration" aria-live="polite"></p>
       <div class="dialogue panel" hidden><span class="speaker"></span><p class="line"></p></div>
-      <p class="hint">Tap to continue</p>
+      <p class="hint">Tap to continue ▸</p>
       <button class="btn skip" type="button">Skip ▸▸</button>`;
     root.append(scene);
     requestAnimationFrame(() => scene.classList.add("on"));
@@ -64,13 +64,22 @@ export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: Cu
           clearInterval(timer);
           typing = null;
           hint.classList.add("show");
+          readOn(text);
         }
       }, TYPE_MS_PER_CHAR);
       typing = { el, full: text, timer };
     };
 
+    // Play-test (a young player who doesn't know to tap): once a line is on screen, it moves on by
+    // itself after time enough to read it. Tapping still goes on at once.
+    const readOn = (text: string) => {
+      clearTimeout(waitTimer);
+      waitTimer = window.setTimeout(next, Math.max(2600, 900 + text.length * 55));
+    };
+
     const next = () => {
       if (done) return;
+      clearTimeout(waitTimer);
       index++;
       const step = steps[index];
       if (!step) return finish();
@@ -99,8 +108,10 @@ export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: Cu
       if (typing) {
         clearInterval(typing.timer);
         typing.el.textContent = typing.full;
+        const full = typing.full;
         typing = null;
         hint.classList.add("show");
+        readOn(full);
         return;
       }
       const step = steps[index];

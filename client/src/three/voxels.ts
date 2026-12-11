@@ -16,6 +16,7 @@ import { GROUND_DETAIL, INDOOR_MODELS, PROP_TILES, graveLit, PROP_TOPS, type Pla
 /** Maps the 3D view can show (every map now: step 3 converted the regions one by one). */
 export const BETA_MAPS = [
   "inn", "smithy", "store", "chapel", "watchhouse", "millbrook_inn", "house", "guildhall",
+  "bakery", "rook_house", "scribe_house", "nell_house", "tam_house", "mill", "lise_house", "agnes_house", "gull_tavern", "gilly_house",
   "crossroads", "millbrook", "ward", "highpass", "saltcove", "ruins",
 ];
 /** Walls and buildings stand this many blocks high. */

@@ -254,6 +254,177 @@ const TOWNSFOLK: Record<string, { hello: string; lines: string[]; night: string 
     ],
     night: "The flock's penned. I'm just… listening. The hills are noisy tonight.",
   },
+  // ---- More folk, more places (owner request: "a multitude of … people to talk to"). ----
+  baker: {
+    hello: "Hilde's the name, and that smell is rye. Mind the flour, it gets everywhere.",
+    lines: [
+      "I'm down to my last sack of flour. The mill's slow since something got tangled in the wheel.",
+      "Bread's best warm. Buy a loaf at the inn and tell Marta it's mine — she'll pretend otherwise.",
+      "Pip eats more of my crusts than the geese do. Growing boy, or a bottomless one.",
+      "Old Mother Rook buys honey cakes and never says what for. Odd woman. Kind, though.",
+    ],
+    night: "Ovens go in at four. If you want something warm, come back at sunrise.",
+  },
+  herbalist: {
+    hello: "Rook. Some call me Mother Rook. Sit if you like — not on the nettles.",
+    lines: [
+      "Herbs for the body, mushrooms for the mind, and patience for everything else.",
+      "Some plants only open under the moon. I'm too old to go looking for them by day, let alone night.",
+      "The chapel's healing is real. So is mine. Hers is quicker; mine tastes worse.",
+      "Eat before you fight. A hungry fighter is a short-lived one.",
+    ],
+    night: "Ah. You came after dark. Good — the night is when I need a pair of young legs.",
+  },
+  scribe: {
+    hello: "Quill. Scribe, copyist, keeper of whatever the Vale forgets. Please don't touch the ink.",
+    lines: [
+      "Every old stone in the Vale has a story. Most of them are about someone who didn't listen.",
+      "The Ashen Ruins were a library once, they say. Imagine — a whole hall of books, burned.",
+      "I pay well for old writing. Torn, singed, it doesn't matter. Words are words.",
+      "The Herald prints the news. I keep what the news forgets.",
+    ],
+    night: "Can't sleep. I read by candle until the candle gives up before I do.",
+  },
+  woodcarver: {
+    hello: "Bryn. Nell's my mother — you'll have met her at the well, she meets everyone.",
+    lines: [
+      "I carve toys for the children and chairs for their parents. Both get broken eventually.",
+      "Good timber's hard to come by since the goblins took to the forest edge.",
+      "Mother still goes to the graveyard to talk to Father. I worry when she goes at night.",
+      "Pip wants a wooden sword. I told him he can have one when he can hit the straw man ten times.",
+    ],
+    night: "Shavings everywhere. Mother will scold me tomorrow. Worth it — look at this owl.",
+  },
+  farmwife: {
+    hello: "Bess. Tam's wife, which mostly means I do the thinking. Come in, come in.",
+    lines: [
+      "Something's been at the hens. Big paw prints by the coop. Wolves, Tam says, and he's not wrong often.",
+      "Edda minds the geese. That girl talks to them more than to people. Can't say I blame her.",
+      "Eggs, milk, turnips — this farm feeds half the Crossroads and nobody ever says thank you.",
+      "If you see Tam, tell him supper's at dusk and his boots stay outside.",
+    ],
+    night: "Tam's snoring like a bear. You'd think he'd ploughed the whole Vale.",
+  },
+  tinker: {
+    hello: "Corwin, tinker, mender of pots and teller of tall tales! Mostly tall tales.",
+    lines: [
+      "I've walked every road in the Vale. The quiet ones are where the good stories are.",
+      "Need a pot mended? No? A tale, then — the Salty Gull in Saltcove has a captain with a drowned bell.",
+      "Iron ore's dear this season. Bring me some and I'll make it worth your while.",
+      "The hermit up by the tarn on Greyspire knows songs older than the chapel. Don't go empty-handed.",
+    ],
+    night: "Can't sleep under a roof. Too used to the stars.",
+  },
+  goosegirl: {
+    hello: "Shh — you'll scare Duchess. She's the big one. She bites.",
+    lines: [
+      "The geese honk at night when something's in the fields. They honked a lot last night.",
+      "Bess gives me an egg a day for minding the flock. I want to save up for a real bow.",
+      "Mother Rook gave me a sweet that tasted like grass. I liked it anyway.",
+      "The ducks in the pond near the inn are not my business. I am a GOOSE girl.",
+    ],
+    night: "I'm counting them. Thirty-one. There should be thirty-two. Oh — there you are, Pudding.",
+  },
+  millhand: {
+    hello: "Jory, mill-hand. If you hear a grinding noise, that's normal. If it stops, that's bad.",
+    lines: [
+      "The wheel's been jamming. Something big lives in the bog downstream and it likes our wheel.",
+      "Flour for the whole Vale comes through here. No mill, no bread. No bread, angry bakers.",
+      "Hedda the miller is fair, but she counts every sack twice.",
+      "Old Hob next door says the hermit up the pass used to be a knight. Hob says a lot of things.",
+    ],
+    night: "Mill's quiet. I like it quiet. You can hear the river thinking.",
+  },
+  hob: {
+    hello: "Hob. Shepherd sixty years till my knees gave up. Lise has the flock now.",
+    lines: [
+      "Up the pass, by the tarn, there's a fellow called Ulric. Used to wear the Watch's colours, long ago.",
+      "Lise worries about the wolves. I worry about Lise. That's how it goes.",
+      "Never trust a sheep that's quiet. Never trust a man that's always loud.",
+      "There's a song about the Hollow Stag. I'd sing it, but my voice went with my knees.",
+    ],
+    night: "Can't sleep. I listen to the flock in the dark — habit, after sixty years.",
+  },
+  beekeeper: {
+    hello: "Agnes. Mind the bees — they're calm if you are.",
+    lines: [
+      "The hives are weak this year. Bees need flowers, and the herbs on the hills are thin.",
+      "Honey for the baker, wax for the chapel's candles. Bees do half the Vale's work.",
+      "Wynn swears the fish bite better with honey on the hook. Wynn is wrong, but bless him.",
+      "Smoke calms bees. Something about the smoke over the High Pass makes them angry instead.",
+    ],
+    night: "The hives hum even at night. It's like they're whispering.",
+  },
+  storyteller: {
+    hello: "Sit, sit. Old Mags tells one tale a night for anyone who listens, and two for anyone who buys her a drink.",
+    lines: [
+      "Once, the Vale had a king who could talk to wyrms. Then one day the wyrms stopped answering…",
+      "There's a bell under the sea off Saltcove. When it rings, a ship goes down. Or so the sailors say.",
+      "The Hollow Stag walks the old grove. Those who see it and stay quiet are blessed. Those who chase it…",
+      "The Ashen Ruins weren't always ash. They were the Library of Embers, and the eye on the wall was its seal.",
+    ],
+    night: "Late tales are the best ones. Pull up a stool.",
+  },
+  barkeep: {
+    hello: "Welcome to the Salty Gull! Maren's my name. Fish stew's hot, ale's cold, and the floor's mostly dry.",
+    lines: [
+      "Crabs all over the strand this season. Great for stew, terrible for bare feet.",
+      "Captain Fenwick's been sitting in that corner for nine years. Ask him about the bell, if you've a night to spare.",
+      "Smugglers in the cove buy our rope and pay in coins nobody recognises.",
+      "Gilly mends every net in Saltcove. If something cut them, she'll know what.",
+    ],
+    night: "Last orders were an hour ago. Still — what'll it be?",
+  },
+  sailor: {
+    hello: "Fenwick. Captain, once. The sea took my ship and left me the chair.",
+    lines: [
+      "Forty years at sea and the strangest thing I ever saw was in the Vale, not on the water.",
+      "There's a wreck on the strand, south of here. Not my ship. Mine's deeper.",
+      "Gulls always know where the fish are. Follow the gulls, lad. Or lass.",
+      "If you ever hear a bell out at sea on a calm day — go home. Don't ask why. Just go home.",
+    ],
+    night: "The tide's turning. I can feel it in my bad leg.",
+  },
+  netmender: {
+    hello: "Gilly. Nets, ropes, sails — if it's knotted, I've knotted it.",
+    lines: [
+      "Somebody cut three of our nets last week. Clean cuts. Smugglers' knives, not crab claws.",
+      "Tor's the best fisher in the hamlet and the worst at keeping his nets in one piece.",
+      "Sela brings me shells with holes in, for net weights. Clever girl.",
+      "Want to learn a knot? The bowline. Rabbit out of the hole, round the tree, back down the hole.",
+    ],
+    night: "Mending by firelight. My eyes aren't what they were, but my fingers remember.",
+  },
+  fisher_tor: {
+    hello: "Tor. Fisher. You're new — the sand gets in everything, you'll get used to it.",
+    lines: [
+      "Crabs as big as shields on the south strand. Watch their claws.",
+      "There's a sea serpent past the rocks. I've seen it twice. Nobody believes me either time.",
+      "Saltcove fish sell for double in the Crossroads. Long walk, though.",
+      "The Gull does a stew that'll fix anything except a broken net.",
+    ],
+    night: "Night fishing. Lantern on the water brings the big ones in.",
+  },
+  kid_sela: {
+    hello: "Hi! I'm Sela. I collect shells. This one's my best. Don't touch it.",
+    lines: [
+      "Something shiny's stuck in the old wreck on the beach. I can't reach it. You're taller!",
+      "Captain Fenwick tells me stories about the bell. Mum says not to listen. I listen.",
+      "Crabs walk sideways because they're shy. That's what I think.",
+      "When I grow up I'm going to sail to the end of the sea and see what's there.",
+    ],
+    night: "I'm not out late! The stars are just very interesting tonight.",
+  },
+  hermit: {
+    hello: "Few climb this far. Sit by the fire, stranger. I'm Ulric. Once I was something else.",
+    lines: [
+      "The harpies took my old shield and my old name. I kept the fire.",
+      "Up here you can hear the whole Vale breathe. It's been breathing badly of late.",
+      "The ash on the north wind isn't from any fire I know.",
+      "Rest by a campfire and your strength comes back quicker. Old soldier's trick.",
+    ],
+    night: "Stars, fire, quiet. That's all a man needs, in the end.",
+  },
 };
 
 /** One of the townsfolk: a greeting first, then gossip that changes day to day. */

@@ -336,6 +336,24 @@ Then carry on with 2.2 … 2.12 in `docs/TASKS.md`, one at a time.
   `client/src/dishView.ts` (code-drawn pixel food, steam, crumbs), `client/src/ui/mealPanel.ts`
   (🍽️ Order button while seated). Tests: `tests/service.test.ts` (port 2618).
 
+## More people, places and hidden quests; play-test fixes (2026-12-11)
+- **Places:** 10 new rooms you can walk into — Hilde's bakery, Mother Rook's, Quill the scribe's,
+  Bryn's and Bess's cottages (Crossroads); the water mill, the shepherd's hut, Agnes's cottage
+  (Millbrook); a new Saltcove hamlet with the Salty Gull tavern and Gilly's shack; a hermit's camp
+  on Greyspire Pass. `tests/places.test.ts`: every door leads somewhere real and you can walk back out.
+- **People:** 17 new townsfolk (36 in all), each with a daily routine, chat, a night line and a 3D look.
+- **Quests:** 13 new (18 in all). 5 are **hidden** (`QuestDef.secret`): no "!" over the giver; unlocked
+  by a rumour (Nell at night, Old Mags, Old Hob, Corwin), a clue you find (the wreck on Saltcove
+  beach), or calling after dark (Mother Rook). Which clue unlocks what lives only on the server
+  (`server/src/world/secrets.ts`). `tests/secrets.test.ts` plays **every** quest start to finish.
+- **Play-test fixes (new player on a small phone):** story text moves on by itself; the Talk/Use
+  button was hidden behind the quest tracker (now bottom-middle, on top); the joystick never showed
+  in 3D (now a page overlay, resting faintly bottom-left); the 3D quest arrow followed the hidden 2D
+  camera and pointed the wrong way; taking a weapon from the rack never ticked the lesson; a story
+  scene's speech stacked on an open chat; fight buttons a little smaller on short screens.
+- **Portrait:** decided landscape-only on phones — held upright shows "Turn your phone sideways".
+- Test ports: each server test file needs its own port (two pairs clashed and timed out at random).
+
 ## Map, waystones and quest arrow (owner request)
 - **Map** (`client/src/ui/minimap.ts`): a 🗺️ button in the top row (or M) opens the whole map you're
   on, live, with a legend: you (gold arrow, pulsing ring), players, party, townsfolk with !/? marks,

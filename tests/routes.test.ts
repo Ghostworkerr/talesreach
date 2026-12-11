@@ -98,7 +98,7 @@ describe("quests lead somewhere you can go", () => {
           expect(ok, `walk to a ${o.monster} hunting ground`).toBe(true);
         } else {
           // Things to bring: somewhere to gather or make them must exist.
-          const source: Record<string, string> = { mushroom: "node_mushroom", herbs: "node_herb", iron_ingot: "node_ore", iron_ore: "node_ore" };
+          const source: Record<string, string> = { mushroom: "node_mushroom", herbs: "node_herb", iron_ingot: "node_ore", iron_ore: "node_ore", logs: "node_log", wheat: "farm_plot" };
           const kind = source[o.def];
           expect(kind, `a source for ${o.def}`).toBeDefined();
           const near = names.find((n) => maps[n]!.points.some((p) => p.type === kind && reachable(n, p)));

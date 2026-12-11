@@ -99,8 +99,17 @@ m.clear(inn.x, inn.y);
 m.put("decor", inn.x - 1, inn.y, rpg(T.torch));
 m.put("decor", inn.x + 1, inn.y, rpg(T.torch));
 // The water mill by the river (the wheel turns in the game's drawing).
-building(61, 28, 9, 5, { door: 5, windows: [2, 7] });
+const mill = building(61, 28, 9, 5, { door: 5, windows: [2, 7] });
 for (const [x, y] of [[49, 26], [55, 26], [30, 46], [61, 50], [32, 53]]) cottage(x, y);
+// Doors you can go through (owner request: more places to enter): the mill and two cottages.
+const homes = [["mill", mill.x, mill.y], ["lise_house", 31, 50], ["agnes_house", 62, 54]];
+for (const [, x, y] of homes) {
+  m.clear(x, y);
+  for (let yy = y + 1; yy <= y + 3; yy++) {
+    for (const layer of ["decor", "furniture", "above"]) m.put(layer, x, yy, 0);
+    m.clear(x, yy);
+  }
+}
 // Market stall (with Millbrook's own Trading Post) and crates on the square.
 for (const [x, y, red] of [[46, 44, true], [49, 44, false]]) {
   m.put("above", x, y, rpg(red ? T.awningRed : T.awningGreen));
@@ -165,6 +174,10 @@ m.put("furniture", 25, 36, rpg(T.signpost), true);
 m.zone("east_road_exit", "door", W - 2, ROAD_Y[0], 2, 2, { to: "saltcove", spot: "west_road" });
 m.point("east_gate", "arrival", W - 6, ROAD_Y[0]);
 m.zone("inn_door", "door", inn.x, inn.y, 1, 1, { to: "millbrook_inn", spot: "millbrook_inn_entry" });
+for (const [name, x, y] of homes) {
+  m.zone(`${name}_door`, "door", x, y, 1, 1, { to: name, spot: `${name}_entry` });
+  m.point(`${name}_front`, "arrival", x, y + 2);
+}
 m.point("inn_front", "arrival", inn.x, inn.y + 2);
 // Back west along the road to the Crossroads.
 m.zone("west_road_exit", "door", 0, ROAD_Y[0], 2, 2, { to: "crossroads", spot: "east_road" });

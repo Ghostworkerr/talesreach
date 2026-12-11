@@ -248,6 +248,212 @@ export const NPC_DEFS: NpcDef[] = [
       { from: 6, to: 19, activity: "working", spots: ["north_trail", "ward_lane", "miller_fields", "north_trail"], pause: [20, 50] },
       { from: 19, to: 6, activity: "resting", spots: ["inn_front"], pause: [60, 120] },
     ],
+  },  // More people in more places (owner request: "a multitude of places to enter and people to talk to").
+  // The Crossroads: the people behind the cottage doors, and two more on the streets.
+  {
+    id: "baker",
+    name: "Hilde",
+    title: "Baker",
+    frame: 1,
+    map: "bakery",
+    start: "baker",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["baker", "baker_table", "baker_hearth", "baker"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["baker_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "herbalist",
+    name: "Mother Rook",
+    title: "Herbalist",
+    frame: 54,
+    map: "rook_house",
+    start: "herbalist",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["herbalist", "herbalist_table", "herbalist_hearth", "herbalist"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["herbalist_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "scribe",
+    name: "Quill",
+    title: "Scribe",
+    frame: 109,
+    map: "scribe_house",
+    start: "scribe",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["scribe", "scribe_table", "scribe_hearth", "scribe"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["scribe_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "woodcarver",
+    name: "Bryn",
+    title: "Woodcarver",
+    frame: 162,
+    map: "nell_house",
+    start: "woodcarver",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["woodcarver", "woodcarver_table", "woodcarver_hearth", "woodcarver"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["woodcarver_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "farmwife",
+    name: "Bess",
+    title: "Farmer's wife",
+    frame: 540,
+    map: "tam_house",
+    start: "farmwife",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["farmwife", "farmwife_table", "farmwife_hearth", "farmwife"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["farmwife_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "tinker",
+    name: "Corwin",
+    title: "Travelling tinker",
+    frame: 271,
+    map: "crossroads",
+    start: "east_road",
+    routines: [
+      { from: 6, to: 20, activity: "wandering", spots: ["east_road", "well_square", "store_front", "bakery_front", "smithy_front", "well_square"], pause: [12, 35] },
+      { from: 20, to: 6, activity: "resting", spots: ["inn_front"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "goosegirl",
+    name: "Edda",
+    title: "Goose-girl",
+    frame: 487,
+    map: "crossroads",
+    start: "farm_gate",
+    routines: [
+      { from: 6, to: 20, activity: "wandering", spots: ["farm_gate", "tam_house_front", "east_road", "well_square", "rook_house_front"], pause: [10, 25] },
+      { from: 20, to: 6, activity: "resting", spots: ["tam_house_front"], pause: [60, 120] },
+    ],
+  },
+  // Millbrook: inside the mill, the shepherd's hut, the beekeeper's cottage, and a storyteller at the inn.
+  {
+    id: "millhand",
+    name: "Jory",
+    title: "Mill-hand",
+    frame: 433,
+    map: "mill",
+    start: "millhand",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["millhand", "millhand_table", "millhand_hearth", "millhand"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["millhand_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "hob",
+    name: "Old Hob",
+    title: "Retired shepherd",
+    frame: 379,
+    map: "lise_house",
+    start: "hob",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["hob", "hob_table", "hob_hearth", "hob"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["hob_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "beekeeper",
+    name: "Agnes",
+    title: "Beekeeper",
+    frame: 325,
+    map: "agnes_house",
+    start: "beekeeper",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["beekeeper", "beekeeper_table", "beekeeper_hearth", "beekeeper"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["beekeeper_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "storyteller",
+    name: "Old Mags",
+    title: "Storyteller",
+    frame: 595,
+    map: "millbrook_inn",
+    start: "host_hearth",
+    routines: [
+      { from: 10, to: 2, activity: "performing", spots: ["host_hearth", "host_tables"], pause: [60, 120] },
+      { from: 2, to: 10, activity: "resting", spots: ["host_hearth"], pause: [60, 120] },
+    ],
+  },
+  // Saltcove hamlet: the Salty Gull, the net-mender's shack, and folk on the strand.
+  {
+    id: "barkeep",
+    name: "Maren",
+    title: "Keeper of the Salty Gull",
+    frame: 270,
+    map: "gull_tavern",
+    start: "barkeep",
+    routines: [
+      { from: 8, to: 2, activity: "serving", spots: ["barkeep", "barkeep_bar", "barkeep_tables", "barkeep"], pause: [10, 25] },
+      { from: 2, to: 8, activity: "resting", spots: ["barkeep"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "sailor",
+    name: "Captain Fenwick",
+    title: "Old sailor",
+    frame: 378,
+    map: "gull_tavern",
+    start: "sailor",
+    routines: [
+      { from: 0, to: 24, activity: "resting", spots: ["sailor", "sailor_hearth", "sailor_bar", "sailor"], pause: [40, 90] },
+    ],
+  },
+  {
+    id: "netmender",
+    name: "Gilly",
+    title: "Net-mender",
+    frame: 217,
+    map: "gilly_house",
+    start: "netmender",
+    routines: [
+      { from: 6, to: 21, activity: "working", spots: ["netmender", "netmender_table", "netmender_hearth", "netmender"], pause: [15, 40] },
+      { from: 21, to: 6, activity: "resting", spots: ["netmender_rest"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "fisher_tor",
+    name: "Tor",
+    title: "Fisher",
+    frame: 216,
+    map: "saltcove",
+    start: "hamlet_square",
+    routines: [
+      { from: 6, to: 20, activity: "wandering", spots: ["hamlet_square", "net_racks", "strand_walk", "net_racks", "hamlet_east"], pause: [20, 50] },
+      { from: 20, to: 6, activity: "resting", spots: ["gull_front"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "kid_sela",
+    name: "Sela",
+    title: "Shell-seeker",
+    frame: 108,
+    map: "saltcove",
+    start: "hamlet_west",
+    routines: [
+      { from: 6, to: 20, activity: "wandering", spots: ["hamlet_west", "hamlet_square", "strand_walk", "net_racks", "hamlet_east"], pause: [4, 12] },
+      { from: 20, to: 6, activity: "resting", spots: ["gilly_house_front"], pause: [60, 120] },
+    ],
+  },
+  // Greyspire Pass: a hermit by the tarn.
+  {
+    id: "hermit",
+    name: "Ulric",
+    title: "Hermit of the tarn",
+    frame: 163,
+    map: "highpass",
+    start: "hermit_camp",
+    routines: [
+      { from: 0, to: 24, activity: "resting", spots: ["hermit_camp", "hermit_fire"], pause: [60, 150] },
+    ],
   },
 ];
 

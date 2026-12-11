@@ -242,3 +242,109 @@ room({
     }
   },
 });
+
+// =====================================================================================
+// Homes and workshops behind more doors (owner request: "other games have a multitude of places
+// to enter and people to talk to"). Small rooms, each lived in by someone with a story.
+// =====================================================================================
+
+/** A cosy home: hearth, bed, table, a rug, and whatever the owner's trade needs. */
+function home({ name, display, to, spot, owner, extra, bed = true }) {
+  room({
+    name, display, W: 18, H: 13, x0: 2, x1: 15, y0: 1, yb: 8, door: 8,
+    to, spot, mood: "tavern", ambience: "fire", surface: "wood",
+    furnish(r) {
+      r.put("furniture", 4, 4, rpg(T.hearthLit), true);
+      r.m.point("fireplace", "light", 4, 4);
+      r.m.point(`campfire_${name}`, "campfire", 4, 5);
+      r.onWall(8, 3, T.windowBottom);
+      if (bed) {
+        r.put("furniture", 13, 4, rpg(T.bedHead), true);
+        r.put("furniture", 13, 5, rpg(T.bedFoot), true);
+      }
+      r.put("furniture", 14, 7, rpg(T.dresser), true);
+      r.table(6, 6, 2);
+      r.rug(9, 5, 11, 6);
+      r.put("decor", 6, 6, rpg(T.candle));
+      extra?.(r);
+      for (const [n, x, y] of [[owner, 10, 5], [`${owner}_hearth`, 5, 5], [`${owner}_table`, 8, 7], [`${owner}_rest`, 12, 6]]) r.m.point(n, "npc_spot", x, y);
+    },
+  });
+}
+
+// ---- The Crossroads ----
+home({
+  name: "bakery", display: "Hilde's Bakery", to: "crossroads", spot: "bakery_front", owner: "baker", bed: false,
+  extra(r) {
+    r.put("furniture", 5, 4, rpg(T.oven), true);
+    r.counter(11, 13, 4);
+    for (const [x, y, id] of [[3, 7, T.crateFood], [3, 6, T.crateFood2], [14, 4, T.barrel]]) r.put("furniture", x, y, rpg(id), true);
+  },
+});
+home({
+  name: "rook_house", display: "Mother Rook's Cottage", to: "crossroads", spot: "rook_house_front", owner: "herbalist",
+  extra(r) {
+    for (const x of [9, 10, 11]) r.put("furniture", x, 3 + 1, rpg(x % 2 ? T.shelf : T.shelfBottom), true);
+    r.put("furniture", 3, 7, rpg(T.barrel2), true);
+    r.put("decor", 7, 6, rpg(T.candle));
+  },
+});
+home({
+  name: "scribe_house", display: "Quill's Study", to: "crossroads", spot: "scribe_house_front", owner: "scribe",
+  extra(r) {
+    for (const x of [9, 10, 11, 12]) r.put("furniture", x, 4, rpg(x % 2 ? T.shelf : T.shelfBottom), true);
+    r.put("decor", 7, 6, rpg(T.candle));
+  },
+});
+home({ name: "nell_house", display: "Nell's Cottage", to: "crossroads", spot: "nell_house_front", owner: "woodcarver",
+  extra(r) {
+    for (const [x, y, id] of [[3, 7, T.barrel], [14, 6, T.crateFood2]]) r.put("furniture", x, y, rpg(id), true);
+  },
+});
+home({ name: "tam_house", display: "Tam & Bess's Farmhouse", to: "crossroads", spot: "tam_house_front", owner: "farmwife",
+  extra(r) {
+    for (const [x, y, id] of [[3, 7, T.crateFood], [3, 6, T.crateFood3], [14, 6, T.barrel], [12, 4, T.bedHead], [12, 5, T.bedFoot]]) r.put("furniture", x, y, rpg(id), true);
+  },
+});
+
+// ---- Millbrook ----
+room({
+  name: "mill", display: "The Water Mill", W: 20, H: 14, x0: 2, x1: 17, y0: 1, yb: 9, door: 9, floor: T.woodFloor,
+  to: "millbrook", spot: "mill_front", mood: "day", ambience: "fire", surface: "wood",
+  furnish(r) {
+    // Millstones and sacks of flour; the great wheel turns outside.
+    r.table(7, 5, 3, false);
+    for (const [x, y, id] of [[3, 4, T.crateFood], [4, 4, T.crateFood2], [3, 5, T.crateFood3], [15, 4, T.barrel], [15, 5, T.barrel2], [15, 7, T.crateOrange]]) r.put("furniture", x, y, rpg(id), true);
+    r.onWall(12, 3, T.windowBottom);
+    r.onWall(6, 3, T.torch);
+    for (const [n, x, y] of [["millhand", 10, 4], ["millhand_table", 8, 7], ["millhand_hearth", 5, 6], ["millhand_rest", 13, 7]]) r.m.point(n, "npc_spot", x, y);
+  },
+});
+home({ name: "lise_house", display: "The Shepherd's Hut", to: "millbrook", spot: "lise_house_front", owner: "hob" });
+home({ name: "agnes_house", display: "Agnes's Cottage", to: "millbrook", spot: "agnes_house_front", owner: "beekeeper",
+  extra(r) {
+    for (const [x, y, id] of [[3, 7, T.barrel], [3, 6, T.barrel2], [14, 6, T.crateFood]]) r.put("furniture", x, y, rpg(id), true);
+  },
+});
+
+// ---- Saltcove ----
+room({
+  name: "gull_tavern", display: "The Salty Gull", W: 22, H: 15, x0: 3, x1: 18, y0: 1, yb: 10, door: 10,
+  to: "saltcove", spot: "gull_front", mood: "tavern", ambience: "fire", surface: "wood",
+  furnish(r) {
+    r.put("furniture", 6, 4, rpg(T.hearthLit), true);
+    r.m.point("fireplace", "light", 6, 4);
+    r.m.point("campfire_gull", "campfire", 6, 5);
+    r.counter(12, 16, 5);
+    for (const [x, g] of [[13, T.barrel], [14, T.keg], [17, T.barrel2]]) r.put("furniture", x, 4, rpg(g), true);
+    r.table(5, 8, 3);
+    r.table(11, 8, 3);
+    r.onWall(10, 3, T.torch);
+    for (const [n, x, y] of [["barkeep", 15, 4], ["barkeep_bar", 16, 4], ["barkeep_tables", 9, 9], ["sailor", 7, 7], ["sailor_hearth", 7, 5], ["sailor_bar", 11, 6]]) r.m.point(n, "npc_spot", x, y);
+  },
+});
+home({ name: "gilly_house", display: "The Net-Mender's Shack", to: "saltcove", spot: "gilly_house_front", owner: "netmender",
+  extra(r) {
+    for (const [x, y, id] of [[3, 7, T.barrel], [14, 6, T.crateFood2], [3, 6, T.crateFood]]) r.put("furniture", x, y, rpg(id), true);
+  },
+});

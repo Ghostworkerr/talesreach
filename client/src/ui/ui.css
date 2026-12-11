@@ -182,7 +182,7 @@
 .cutscene .dialogue { position: absolute; left: 50%; bottom: calc(12vh + 10px); transform: translateX(-50%); width: min(620px, calc(100% - 24px)); }
 .cutscene .speaker { display: inline-block; margin-bottom: 4px; font: 700 15px/1 Georgia, serif; color: var(--wood); }
 .cutscene .line { margin: 0; font-size: 16px; line-height: 1.45; }
-.cutscene .hint { position: absolute; right: 16px; bottom: calc(12vh - 30px); margin: 0; font-size: 12px; color: #c9b894; opacity: 0; transition: opacity 300ms; }
+.cutscene .hint { position: absolute; right: 16px; bottom: calc(12vh - 30px); margin: 0; font-size: 15px; font-weight: 600; color: #f0dca8; opacity: 0; transition: opacity 300ms; }
 .cutscene .hint.show { opacity: 0.9; animation: blink 1.4s ease-in-out infinite; }
 .cutscene .skip { position: absolute; top: calc(10px + var(--safe-top)); right: calc(10px + var(--safe-right)); min-height: 40px; font-size: 14px; padding: 0 12px; }
 @keyframes blink { 50% { opacity: 0.35; } }
@@ -271,6 +271,8 @@
 .action-btn {
   position: absolute; right: calc(10px + var(--safe-right)); bottom: calc(176px + var(--safe-bottom));
   min-height: 52px; font-size: 15px; padding: 0 16px; max-width: 46vw;
+  /* Play-test: the Talk / Use button must never hide behind the quest tracker. */
+  z-index: 4;
 }
 .dialog {
   position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(12px + var(--safe-bottom));
@@ -589,7 +591,7 @@
 .quest-banner .spark { position: absolute; left: 50%; top: 50%; font-style: normal; color: #ffd84a; pointer-events: none; }
 .quest-tracker { z-index: 2; }
 /* Any open panel (settings, bags, map…) gets the screen: the tracker steps aside until it closes. */
-body:has([role="dialog"]:not([hidden]):not([aria-label="Settings"]:not(.open))) :is(.quest-tracker, .quest-arrow, .quest-marker) { visibility: hidden; }
+body:has([role="dialog"]:not([hidden]):not([aria-label="Settings"]:not(.open))) :is(.quest-tracker, .quest-arrow, .quest-marker, .action-btn) { visibility: hidden; }
 /* The main story pinned on top (owner request: like the main quest in other online RPGs). */
 .quest-tracker .tq.main { background: linear-gradient(rgba(58, 40, 14, 0.82), rgba(33, 24, 12, 0.78)); border: 1px solid rgba(255, 210, 110, 0.55); }
 .quest-tracker .tq.main small { display: flex; justify-content: space-between; align-items: center; color: #f3c862; font: 700 10px system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; }
@@ -1165,6 +1167,17 @@ canvas.view3d[hidden] { display: none; }
   .quest-tracker { top: calc(50px + var(--safe-top)); right: calc(6px + var(--safe-right)); max-width: 176px; max-height: calc(100vh - 230px); overflow-y: auto; gap: 3px; }
   .quest-tracker .tq .hint { font-size: 10px; }
   .quest-tracker .tq:not(.main):nth-of-type(n+2) { display: none; }
+  /* Play-test: on a short phone the fight buttons hid the training yard; a little smaller. */
+  .combat-pad { transform: scale(0.84); transform-origin: bottom right; }
+  /* Talk / Use: bottom-middle, between the joystick and the fight buttons, where a thumb can reach. */
+  .action-btn { left: 0; right: 0; margin: 0 auto; width: max-content; bottom: calc(12px + var(--safe-bottom)); max-width: 40vw; }
   /* Panels opened from the bar start just under it. */
   #settings { top: calc(50px + var(--safe-top)); max-height: calc(100vh - 60px - var(--safe-top) - var(--safe-bottom)); }
 }
+
+/* The thumb joystick (phones): page elements so it shows over the 2D and the 3D view alike. */
+.joy { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; z-index: 1; }
+.joy-base { background: rgba(255, 255, 255, 0.12); border: 2px solid rgba(255, 255, 255, 0.38); box-sizing: border-box; }
+.joy-knob { background: rgba(255, 255, 255, 0.38); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+/* While a story scene plays, the quest helpers step aside (play-test: the marker sat on the scene). */
+body:has(.cutscene) :is(.quest-tracker, .quest-arrow, .quest-marker, .action-btn, .joy) { visibility: hidden; }

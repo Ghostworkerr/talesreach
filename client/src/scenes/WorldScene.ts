@@ -1165,6 +1165,8 @@ export class WorldScene extends Phaser.Scene {
     }
     if (!steps.some((s) => "narrate" in s || "say" in s)) return;
     this.questSceneOn = true;
+    // Play-test: the scene's speech stacked on top of the chat you were in. One voice at a time.
+    this.hud?.closeDialog();
     const cam = this.cameras.main;
     cam.stopFollow();
     const pan = (x: number, y: number, ms: number) => {
@@ -1335,7 +1337,8 @@ export class WorldScene extends Phaser.Scene {
     this.farm?.update(deltaMs);
     this.dishes?.update(deltaMs);
     this.minimap?.update(deltaMs);
-    this.questArrow?.update(this.cameras.main, this.game.canvas, this.predictor?.position);
+    const v3 = this.view3d?.visible ? this.view3d : null;
+    this.questArrow?.update(this.cameras.main, this.game.canvas, this.predictor?.position, v3 ? (x, y) => v3.worldToScreen(x, y) : undefined);
     this.homeUi?.update();
     this.mealPanel?.update();
     this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));

@@ -653,6 +653,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         this.saga.deed(sid, `talk:${npc}`);
       },
       hello: (sid, npc) => this.romance.hello(sid, npc),
+      rumour: (sid, npc) => this.quests.rumour(sid, npc),
       romanceOptions: (sid, npc) => [
         ...this.romance.options(sid, npc),
         ...(npc === OFFICIANT ? [{ id: "orphanage:open", label: "🧸 Visit the orphanage" }, { id: "legacy:open", label: "🕯️ The family register" }] : []),
@@ -1189,6 +1190,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (this.tickCount % (TICK_RATE * 5) === 0) void this.events.tick().catch(() => undefined);
     const now = Date.now();
     this.npcs?.update(1 / TICK_RATE);
+    // The story counts what you just did (play-test bug: taking a weapon from the rack never
+    // counted, because the brief "equip" action had ended in the fight update before it was seen).
+    this.saga.watch();
     this.combat?.update(now, 1 / TICK_RATE);
     this.saga.watch();
     this.survival.update(now);

@@ -29,7 +29,49 @@ const T = {
   wallTop: [1106, 1107, 1108], wallLow: [1163, 1164, 1165], wallBlock: 1109,
   pillarBase: 1161, pillarShaft: 1104, pillarCap: 1160,
   tentL: 673, tentR: 674, campfire: 470, barrel: 23, crate: 357, crate2: 358, planks: 119, signpost: 19,
+  // Houses (same tiles as the Crossroads; see build-region.mjs).
+  roofTL: 1221, roofT: 1222, roofTR: 1223, roofL: 1278, roofM: 1279, roofR: 1280, eaveL: 1335, eave: 1336, eaveR: 1337,
+  gableTL: 1217, gableT: 1222, gableTR: 1218, gableML: 1274, gableM: 1279, gableMR: 1275, gableBL: 1331, gableB: 1276, gableBR: 1332,
+  wallUpL: 872, wallUp: 873, wallUpR: 874, wallLoL: 869, wallLo: 868, wallLoR: 871,
+  door: 32, windowTop: 158, windowBottom: 215, torch: 416,
 };
+
+/** A house with a flat roof and a front wall; returns its door tile (walkable). */
+function house(m, x0, y0, w, roofRows, door, windows = []) {
+  for (let r = 0; r < roofRows; r++) {
+    const top = r === 0, eave = r === roofRows - 1;
+    for (let x = x0; x < x0 + w; x++) {
+      const left = x === x0, right = x === x0 + w - 1;
+      const id = top ? (left ? T.roofTL : right ? T.roofTR : T.roofT) : eave ? (left ? T.eaveL : right ? T.eaveR : T.eave) : left ? T.roofL : right ? T.roofR : T.roofM;
+      m.put("walls", x, y0 + r, rpg(id), true);
+    }
+  }
+  const wy = y0 + roofRows;
+  for (let x = x0; x < x0 + w; x++) {
+    const left = x === x0, right = x === x0 + w - 1;
+    m.put("walls", x, wy, rpg(left ? T.wallUpL : right ? T.wallUpR : T.wallUp), true);
+    m.put("walls", x, wy + 1, rpg(left ? T.wallLoL : right ? T.wallLoR : T.wallLo), true);
+  }
+  for (const wx of windows) {
+    m.put("decor", x0 + wx, wy, rpg(T.windowTop));
+    m.put("decor", x0 + wx, wy + 1, rpg(T.windowBottom));
+  }
+  m.put("decor", x0 + door, wy + 1, rpg(T.door));
+  m.clear(x0 + door, wy + 1);
+  return { x: x0 + door, y: wy + 1 };
+}
+/** A small gable-roofed cottage (3 wide); returns its door tile. */
+function cottageAt(m, x0, y0) {
+  const g = [[T.gableTL, T.gableT, T.gableTR], [T.gableML, T.gableM, T.gableMR], [T.gableBL, T.gableB, T.gableBR]];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m.put("walls", x0 + c, y0 + r, rpg(g[r][c]), true);
+  for (let c = 0; c < 3; c++) {
+    m.put("walls", x0 + c, y0 + 3, rpg(c === 0 ? T.wallUpL : c === 2 ? T.wallUpR : T.wallUp), true);
+    m.put("walls", x0 + c, y0 + 4, rpg(c === 0 ? T.wallLoL : c === 2 ? T.wallLoR : T.wallLo), true);
+  }
+  m.put("decor", x0 + 1, y0 + 4, rpg(T.door));
+  m.clear(x0 + 1, y0 + 4);
+  return { x: x0 + 1, y: y0 + 4 };
+}
 
 /** Helpers bound to one map. */
 function kit(m, seed) {
@@ -166,6 +208,18 @@ function kit(m, seed) {
   placeNodes("log", 5, (x, y) => y > 40 && zoneOf(x, y) !== "snow", free, true);
   placeNodes("mushroom", 4, (x, y) => zoneOf(x, y) === "grass", free, false);
   prop("cairn", "landmark", trailX(30) + 4, 30, true);
+  // Old Ulric the hermit's camp, beside the tarn (a hidden quest begins here).
+  {
+    const hx = 21, hy = 52;
+    for (let y = hy - 1; y <= hy + 3; y++) for (let x = hx - 2; x <= hx + 4; x++) clearSpot(x, y);
+    m.put("furniture", hx, hy, rpg(T.tentL), true);
+    m.put("furniture", hx + 1, hy, rpg(T.tentR), true);
+    m.put("decor", hx + 3, hy + 2, rpg(T.campfire));
+    m.solid(hx + 3, hy + 2);
+    m.point("hermit_camp", "npc_spot", hx + 1, hy + 2);
+    m.point("hermit_fire", "npc_spot", hx + 2, hy + 3);
+    m.point("campfire_hermit", "campfire", hx + 3, hy + 2);
+  }
 
   m.zone("foothills", "zone", 0, 66, W, H - 66, { mood: "forest", ambience: "wind", surface: "grass", name: "Greyspire Foothills", danger: "dangerous" });
   m.zone("peaks", "zone", 0, 0, W, 24, { mood: "forest", ambience: "wind", surface: "grass", name: "The Frostpeaks", danger: "dangerous" });
@@ -238,18 +292,43 @@ function kit(m, seed) {
   // The cove opens onto the beach on its south side.
   for (let x = COVE.x0 + 4; x <= COVE.x0 + 9; x++) for (let y = COVE.y1 + 1; y <= COVE.y1 + 3; y++) clearSpot(x, y);
 
+  // Saltcove hamlet (owner request: more places to enter, more people): a fishing village where the
+  // road meets the sand — the Salty Gull tavern, the net-mender's shack and a fisher's cottage.
+  const HAMLET = { x0: 34, y0: 17, x1: 58, y1: 29 };
+  const inHamlet = (x, y) => x >= HAMLET.x0 && x <= HAMLET.x1 && y >= HAMLET.y0 && y <= HAMLET.y1;
+  for (let y = HAMLET.y0; y <= HAMLET.y1; y++) for (let x = HAMLET.x0; x <= HAMLET.x1; x++) {
+    for (const layer of ["walls", "decor", "furniture", "above"]) m.put(layer, x, y, 0);
+    m.clear(x, y);
+  }
+  const gull = house(m, 42, 19, 9, 4, 4, [1, 7]);
+  m.put("decor", gull.x - 1, gull.y, rpg(T.torch));
+  m.put("decor", gull.x + 1, gull.y, rpg(T.torch));
+  const shack = cottageAt(m, 36, 21);
+  cottageAt(m, 54, 21);
+  // A lane of trodden earth down to the road, drying racks and barrels of salt fish.
+  paintTerrain(m, (x, y) => (x === gull.x && y > gull.y && y < ROAD_Y[0]) || (y === 27 && x >= 37 && x <= 55), DIRT);
+  for (const [x, y] of [[39, 27 - 2], [52, 25], [53, 25], [40, 25]]) m.put("furniture", x, y, rpg(pick([T.barrel, T.crate, T.crate2])), true);
+  m.zone("gull_door", "door", gull.x, gull.y, 1, 1, { to: "gull_tavern", spot: "gull_tavern_entry" });
+  m.point("gull_front", "arrival", gull.x, gull.y + 2);
+  m.zone("gilly_door", "door", shack.x, shack.y, 1, 1, { to: "gilly_house", spot: "gilly_house_entry" });
+  m.point("gilly_house_front", "arrival", shack.x, shack.y + 2);
+  for (const [n, x, y] of [["hamlet_square", 46, 27], ["hamlet_east", 55, 27], ["hamlet_west", 38, 27], ["net_racks", 60, 33], ["strand_walk", 64, 40]]) m.point(n, "npc_spot", x, y);
+  // The wreck on the strand: something glints in it (a hidden quest's clue).
+  m.point("wreck", "clue", 67, 51);
+
   m.zone("millbrook_road", "door", 0, ROAD_Y[0], 2, 2, { to: "millbrook", spot: "east_gate" });
   m.point("west_road", "arrival", 4, ROAD_Y[0]);
   clearSpot(6, ROAD_Y[0] - 2);
   m.put("furniture", 6, ROAD_Y[0] - 2, rpg(T.signpost), true);
   waterPoints(pond);
-  const free = (x, y) => !onRoad(x, y) && !pond(x, y) && !isSea(x, y);
+  const free = (x, y) => !onRoad(x, y) && !pond(x, y) && !isSea(x, y) && !inHamlet(x, y);
   placeNodes("herb", 6, (x) => x < 50, free, false);
   placeNodes("berry", 6, (x) => x < 50, free, true);
   placeNodes("log", 5, (x) => x < 48, free, true);
   placeNodes("ore", 3, (x, y) => x >= COVE.x0 - 3 && x <= COVE.x1 + 2 && y <= COVE.y1 + 2 && !inCove(x, y), free, true);
   placeNodes("mushroom", 3, (x) => x < 40, free, false);
 
+  m.zone("hamlet", "zone", HAMLET.x0, HAMLET.y0, HAMLET.x1 - HAMLET.x0 + 1, HAMLET.y1 - HAMLET.y0 + 4, { mood: "day", ambience: "wind", surface: "grass", name: "Saltcove Hamlet", danger: "safe" });
   m.zone("cove", "zone", COVE.x0, COVE.y0, COVE.x1 - COVE.x0 + 1, COVE.y1 - COVE.y0 + 1, { mood: "night", ambience: "wind", surface: "grass", name: "Smugglers' Cove", danger: "dangerous" });
   m.zone("strand", "zone", 60, 0, W - 60, H, { mood: "day", ambience: "wind", surface: "grass", name: "Saltcove Strand", danger: "dangerous" });
   m.zone("heath", "zone", 0, 0, W, H, { mood: "day", ambience: "wind", surface: "grass", name: "Saltcove Heath", danger: "dangerous" });

@@ -20,8 +20,8 @@ import type { TreasuryView, WarView } from "./commerce.js";
 
 export const KINGDOM_NAME = "the Vale";
 export const TERRITORIES = {
-  crossroads: { name: "the Crossroads", maps: ["crossroads", "inn", "smithy", "store", "chapel", "watchhouse", "ward", "house", "guildhall"] },
-  millbrook: { name: "Millbrook", maps: ["millbrook", "millbrook_inn"] },
+  crossroads: { name: "the Crossroads", maps: ["crossroads", "inn", "smithy", "store", "chapel", "watchhouse", "ward", "house", "guildhall", "bakery", "rook_house", "scribe_house", "nell_house", "tam_house"] },
+  millbrook: { name: "Millbrook", maps: ["millbrook", "millbrook_inn", "mill", "lise_house", "agnes_house"] },
 } as const;
 export type TerritoryId = keyof typeof TERRITORIES;
 export function territoryOf(map: string): TerritoryId | null {

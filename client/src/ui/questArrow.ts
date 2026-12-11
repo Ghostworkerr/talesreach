@@ -31,7 +31,13 @@ export class QuestArrow {
   }
 
   /** Every frame: place the arrow from the camera and where I stand. */
-  update(camera: Phaser.Cameras.Scene2D.Camera, canvas: HTMLCanvasElement, me: { x: number; y: number } | undefined) {
+  update(
+    camera: Phaser.Cameras.Scene2D.Camera,
+    canvas: HTMLCanvasElement,
+    me: { x: number; y: number } | undefined,
+    /** In the 3D view: where a world point shows on screen (the 2D camera isn't what you see). */
+    project?: (x: number, y: number) => { x: number; y: number; behind: boolean },
+  ) {
     const t = this.target;
     if (!t || !me) {
       this.edge.hidden = true;
@@ -40,14 +46,25 @@ export class QuestArrow {
     }
     const rect = canvas.getBoundingClientRect();
     const k = (camera.zoom * rect.width) / canvas.width * (canvas.width / camera.width);
-    const sx = rect.left + (t.x - camera.worldView.x) * k;
-    const sy = rect.top + (t.y - camera.worldView.y) * k;
+    let sx = rect.left + (t.x - camera.worldView.x) * k;
+    let sy = rect.top + (t.y - camera.worldView.y) * k;
+    // Play-test bug: in 3D the arrow followed the hidden 2D camera and could point the wrong way.
+    if (project) {
+      const p = project(t.x, t.y);
+      sx = p.x;
+      sy = p.y;
+      if (p.behind) {
+        // Behind the camera: mirror through the centre so the arrow still points the right way.
+        sx = rect.left + rect.width - (sx - rect.left);
+        sy = rect.top + rect.height + Math.abs(sy - rect.top);
+      }
+    }
     const pad = 44;
     const onScreen = sx > rect.left + 10 && sx < rect.right - 10 && sy > rect.top + 10 && sy < rect.bottom - 10;
     this.over.hidden = !onScreen;
     this.edge.hidden = onScreen;
     if (onScreen) {
-      this.over.style.transform = `translate(${sx}px, ${sy - 14 * camera.zoom}px)`;
+      this.over.style.transform = `translate(${sx}px, ${sy - (project ? 18 : 14 * camera.zoom)}px)`;
       return;
     }
     // Off screen: clamp to a rectangle just inside the edges, along the line from the centre.
