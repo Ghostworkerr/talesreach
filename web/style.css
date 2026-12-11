@@ -140,7 +140,9 @@ th { font-family: Georgia, serif; }
 .houses li b { font-family: Georgia, serif; }
 
 /* Homepage trailer: a 16:9 video in the hero, never taller than the screen. */
-.trailer { margin: 0; }
+.trailer { margin: 0; position: relative; }
+.trailer .sound-on { position: absolute; top: 10px; right: 10px; z-index: 1; font: 600 14px system-ui, sans-serif; padding: 8px 14px; min-height: 40px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.4); background: rgba(27,22,17,0.72); color: #fff1cf; cursor: pointer; }
+.trailer .sound-on[hidden] { display: none; }
 .trailer video { width: 100%; height: auto; aspect-ratio: 16 / 9; background: #1b1611; image-rendering: auto; }
 .trailer figcaption, .gallery figcaption { font-size: 14px; color: var(--ink-soft); margin-top: 6px; }
 .gallery .shot { image-rendering: auto; }

@@ -35,3 +35,19 @@ try {
 } catch {
   // never block the page
 }
+
+// The trailer starts muted (browsers insist); one tap turns its music on.
+(() => {
+  const btn = document.getElementById("trailer-sound");
+  const video = document.querySelector(".trailer video");
+  if (!btn || !video) return;
+  btn.addEventListener("click", () => {
+    video.muted = false;
+    video.currentTime = 0;
+    void video.play();
+    btn.hidden = true;
+  });
+  video.addEventListener("volumechange", () => {
+    btn.hidden = !video.muted;
+  });
+})();

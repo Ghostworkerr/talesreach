@@ -16,7 +16,7 @@ the in-game Credits screen.
 |---|---|---|---|---|
 | The Old Tower Inn (chiptune) | RandomMind | https://opengameart.org/content/chiptune-medieval-the-old-tower-inn | CC0 1.0 | `audio/music/tavern-old-tower-inn.mp3` |
 | Crowded Pub | Bobjt | https://opengameart.org/content/crowded-pub | CC0 1.0 | `audio/music/tavern-crowded-pub.mp3` |
-| A New Town | cynicmusic | https://opengameart.org/content/a-new-town-rpg-theme | CC0 1.0 | `audio/music/day-a-new-town.mp3` |
+| A New Town | cynicmusic | https://opengameart.org/content/a-new-town-rpg-theme | CC0 1.0 | `audio/music/day-a-new-town.mp3` (also the homepage trailer music, `web/video/trailer.mp4`) |
 | Lament for a Warrior's Soul | RandomMind | https://opengameart.org/content/fantasy-lament-for-a-warriors-soul | CC0 1.0 | `audio/music/night-lament.mp3` |
 | Dark Forest Theme | cynicmusic | https://opengameart.org/content/dark-forest-theme | CC0 1.0 | `audio/music/forest-dark-forest.mp3` |
 | Battle Theme A | cynicmusic | https://opengameart.org/content/battle-theme-a | CC0 1.0 | `audio/music/combat-battle-theme-a.mp3` |
