@@ -57,6 +57,7 @@ import { declutterLabels } from "../labels";
 import { ApiError } from "../account";
 import { SocialUI } from "../ui/social";
 import { DPR } from "../display";
+import { Ambient } from "../ambient";
 import { Lighting } from "../lighting";
 import { StreamedMap } from "../worldMap";
 import { WeatherView } from "../weather";
@@ -390,6 +391,9 @@ export class WorldScene extends Phaser.Scene {
     this.drawHouseLabels();
     this.drawWaystones();
     this.drawStalls();
+    // Birds, hens and fireflies (looks only).
+    this.ambient ??= new Ambient(this);
+    this.ambient.setMap(this.map, name, !INDOOR_MAPS.includes(name), prefs.get().quality);
     this.drawGuildHall();
     this.atHome = false;
     this.drawSpouse();
@@ -1135,6 +1139,7 @@ export class WorldScene extends Phaser.Scene {
   /** The opening: a short, skippable glide from the crossroads into the inn (docs/DESIGN_NOTES.md). */
   /** True while a quest cutscene is on screen (so two never stack). */
   private questSceneOn = false;
+  private ambient?: Ambient;
 
   /**
    * A quest's cutscene, in whichever view you're using: the 2D camera and the 3D camera both
@@ -2790,6 +2795,7 @@ export class WorldScene extends Phaser.Scene {
     this.light3d = { darkness: time.darkness, gloom, weather: this.weatherView?.kind ?? "clear", wet: !!this.weatherView?.wet };
     this.lighting?.update(deltaMs, Math.min(1, time.darkness + gloom * (1 - time.darkness)), me, this.zone?.props.mood === "tavern");
     this.updateNpcs(deltaMs);
+    this.ambient?.update(this.time.now, me, indoors ? 0 : time.darkness);
     // Night falls: outdoor music changes (the inn keeps its own tunes).
     const night = time.darkness > 0.5;
     if (night !== this.night) {

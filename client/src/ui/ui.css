@@ -588,6 +588,8 @@
 .quest-banner.done { border-color: #c79a2e; }
 .quest-banner .spark { position: absolute; left: 50%; top: 50%; font-style: normal; color: #ffd84a; pointer-events: none; }
 .quest-tracker { z-index: 2; }
+/* Any open panel (settings, bags, map…) gets the screen: the tracker steps aside until it closes. */
+body:has([role="dialog"]:not([hidden]):not([aria-label="Settings"]:not(.open))) .quest-tracker { visibility: hidden; }
 /* The main story pinned on top (owner request: like the main quest in other online RPGs). */
 .quest-tracker .tq.main { background: linear-gradient(rgba(58, 40, 14, 0.82), rgba(33, 24, 12, 0.78)); border: 1px solid rgba(255, 210, 110, 0.55); }
 .quest-tracker .tq.main small { display: flex; justify-content: space-between; align-items: center; color: #f3c862; font: 700 10px system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; }
