@@ -46,6 +46,8 @@ export interface Journal {
   /** Bounty id → when you may take it again. */
   wait: Record<string, number>;
   memory: MemoryEntry[];
+  /** Where you are in the main story (shared/saga.ts). */
+  saga?: { step: number; progress: number[] };
 }
 
 export const emptyJournal = (): Journal => ({ active: [], done: [], wait: {}, memory: [] });
@@ -61,7 +63,7 @@ const ObjectiveSchema = z.union([
   z.object({ type: z.literal("bring"), def: z.string(), count: z.number().int().min(1).max(99) }),
   z.object({ type: z.literal("visit"), place: z.string(), label: z.string() }),
 ]);
-const JournalSchema = z.object({
+export const JournalSchema = z.object({
   active: z
     .array(
       z.object({
@@ -82,6 +84,7 @@ const JournalSchema = z.object({
   memory: z
     .array(z.object({ npc: z.string().max(24), event: z.enum(["met", "helped", "traded"]), note: z.string().max(80), weight: z.number().int().min(1).max(5), at: z.number() }))
     .max(60),
+  saga: z.object({ step: z.number().int().min(0).max(500), progress: z.array(z.number().int().min(0).max(99)).max(6) }).optional(),
 });
 
 export function parseJournal(raw: string | undefined | null): Journal {
@@ -165,6 +168,11 @@ export class Quests {
       const j = this.journals.get(sid);
       if (account && j) await store.saveJournal(account.id, JSON.stringify(j)).catch(() => undefined);
     }
+  }
+
+  /** Something else changed a journal (the main story): save it soon. */
+  touch(sid: string) {
+    this.dirty.add(sid);
   }
 
   journalOf(sid: string): Journal | undefined {

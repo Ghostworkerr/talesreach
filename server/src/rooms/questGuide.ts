@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { MAP_TITLES, MONSTER_PLURALS, TILE_SIZE as TILE, nextDoor, type ClientMessage, type GameMap, type QuestMonster, type QuestTarget } from "@talesreach/shared";
+import { MAP_TITLES, MONSTER_PLURALS, TILE_SIZE as TILE, nextDoor, type ClientMessage, type GameMap, type QuestMonster, type QuestTarget, type SagaObjective } from "@talesreach/shared";
 import { SPAWNS } from "../world/monsters.js";
 import type { ActiveQuest, Journal } from "./quests.js";
 
@@ -13,6 +13,8 @@ export interface QuestGuideHooks {
   reject(client: Client, reason: string): void;
   /** How many of an item the player carries (for "bring" quests). */
   carrying(sid: string, def: string): number;
+  /** The main story step you're on (the arrow follows it when you haven't picked a quest). */
+  story?(sid: string): { id: string; objectives: SagaObjective[]; progress: number[] } | null;
 }
 
 /**
@@ -52,7 +54,8 @@ export class QuestGuide {
   track(client: Client, msg: ClientMessage<"questTrack">) {
     const sid = client.sessionId;
     if (msg.id === null) {
-      this.tracking.delete(sid);
+      // Arrow off (an empty entry: not even the main story).
+      this.tracking.set(sid, "");
     } else {
       if (!this.h.journal(sid)?.active.some((q) => q.id === msg.id)) return this.h.reject(client, "quest not active");
       this.tracking.set(sid, msg.id);
@@ -66,8 +69,33 @@ export class QuestGuide {
     this.lastSent.delete(sid);
   }
 
-  update() {
-    for (const sid of this.tracking.keys()) this.refresh(sid);
+  /** Everyone: their picked quest, or the main story. */
+  update(sids: Iterable<string> = this.tracking.keys()) {
+    for (const sid of sids) this.refresh(sid);
+  }
+
+  /** Where the main story step wants you next. */
+  private storyGoal(story: { objectives: SagaObjective[]; progress: number[] }, p: { map: string; x: number; y: number }): Goal | null {
+    for (let i = 0; i < story.objectives.length; i++) {
+      const o = story.objectives[i]!;
+      const need = o.type === "visit" ? 1 : o.count;
+      if ((story.progress[i] ?? 0) >= need) continue;
+      if (o.type === "visit") {
+        const pt = this.h.maps[o.map]?.points.find((x) => x.name === o.place);
+        if (pt) return { map: o.map, x: pt.x, y: pt.y, label: o.label };
+      } else if (o.type === "kill") {
+        const grounds = SPAWNS.filter((s) => s.kind === o.monster || s.mix?.kind === o.monster);
+        const s = grounds.find((g) => g.map === p.map) ?? grounds[0];
+        if (s) return { map: s.map, x: ((s.area.x0 + s.area.x1 + 1) / 2) * TILE, y: ((s.area.y0 + s.area.y1 + 1) / 2) * TILE, label: o.label };
+      } else if (o.deed.startsWith("talk:")) {
+        const npc = this.h.npc(o.deed.slice(5));
+        if (npc) return { map: npc.map, x: npc.x, y: npc.y, label: o.label };
+      } else if (o.at) {
+        const spot = this.nearest(o.at, p);
+        if (spot) return { ...spot, label: o.label };
+      }
+    }
+    return null;
   }
 
   /** Work out the arrow for one player and send it if it moved. */
@@ -77,10 +105,15 @@ export class QuestGuide {
     if (!p) return;
     let target: QuestTarget | null = null;
     const q = id ? this.h.journal(sid)?.active.find((a) => a.id === id) : undefined;
-    if (id && !q) this.tracking.delete(sid); // handed in or given up: the arrow goes away
+    if (id && !q) this.tracking.delete(sid); // handed in or given up: back to the main story
     if (q) {
       const goal = this.goal(q, p, sid);
       if (goal) target = this.onThisMap(q.id, goal, p.map);
+    } else if (!this.tracking.has(sid)) {
+      // Nothing picked: follow the main story.
+      const story = this.h.story?.(sid);
+      const goal = story ? this.storyGoal(story, p) : null;
+      if (story && goal) target = this.onThisMap(`saga:${story.id}`, goal, p.map);
     }
     const key = target ? `${target.quest}|${Math.round(target.x / 8)}|${Math.round(target.y / 8)}|${target.label}` : "";
     if (this.lastSent.get(sid) === key) return;

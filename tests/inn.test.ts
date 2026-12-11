@@ -98,15 +98,19 @@ describe("the inn", () => {
     expect(dialog.speaker).toMatch(/Innkeeper/);
     expect(dialog.options.map((o) => o.id)).toContain("rentRoom");
 
+    // (Walking up and talking to Marta also finished the first step of the main story: +5.)
+    await wait(300);
+    const purse = (last(p, "wallet") as unknown as Wallet).coins;
+    expect(purse).toBeGreaterThanOrEqual(STARTING_COINS);
     const before = Date.now();
     p.room.send("rentRoom", {});
     await wait(300);
     const w = last(p, "wallet") as unknown as Wallet;
-    expect(w.coins).toBe(STARTING_COINS - ROOM_PRICE);
+    expect(w.coins).toBe(purse - ROOM_PRICE);
     expect(w.roomUntil).toBeGreaterThanOrEqual(before + WORLD_DAY_MS);
 
     // Spend down to zero, then the innkeeper says no.
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < Math.ceil(purse / ROOM_PRICE); i++) {
       await walkToNpc(p, "innkeeper");
       p.room.send("rentRoom", {});
       await wait(150);

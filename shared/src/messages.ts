@@ -17,6 +17,7 @@ import { SitMessage } from "./seats.js";
 import { EatDishMessage, OrderMealMessage } from "./service.js";
 import { WaystoneTravelMessage } from "./waystones.js";
 import { QuestTrackMessage } from "./questGuide.js";
+import { SagaSkipMessage } from "./saga.js";
 import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePlaceMessage } from "./furniture.js";
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
 import { NpcGiftMessage, RomanceMessage } from "./romance.js";
@@ -177,6 +178,7 @@ export const ClientMessageSchemas = {
   eatDish: EatDishMessage,
   waystoneTravel: WaystoneTravelMessage,
   questTrack: QuestTrackMessage,
+  sagaSkip: SagaSkipMessage,
   furniturePlace: FurniturePlaceMessage,
   furniturePickup: FurniturePickupMessage,
   chestOpen: EmptyMessage,

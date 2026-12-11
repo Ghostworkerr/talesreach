@@ -1,5 +1,5 @@
 import type { Room } from "@colyseus/sdk";
-import { ITEMS, QUEST_BY_ID, SKILL_NAMES, isBagPlace, objectiveText, type BoardEntry, type ItemView, type QuestView, type Reward, type SkillId } from "@talesreach/shared";
+import { ITEMS, QUEST_BY_ID, SKILL_NAMES, isBagPlace, objectiveText, type BoardEntry, type ItemView, type QuestView, type Reward, type SagaView, type SkillId } from "@talesreach/shared";
 import { audio } from "../audio";
 
 interface Host {
@@ -32,7 +32,7 @@ export function rewardText(r: Reward): string {
 }
 
 /**
- * Quests on screen (task 2.10): the 📖 quest log (J), a small tracker, the quest board's notices,
+ * Quests on screen (task 2.10): the 📖 quest log (Q), a small tracker, the quest board's notices,
  * quest offers from NPCs, and the banners when you take or finish one. Only asks — the server
  * checks everything and pays.
  */
@@ -49,6 +49,10 @@ export class QuestPanel {
   /** The quest the arrow follows (remembered on this device; the arrow is optional). */
   private following: string | null = localStorage.getItem("talesreach.follow");
   private told = false;
+  /** The main story, always shown at the top of the tracker. */
+  private saga: SagaView | null = null;
+  /** Folded small (tap the chevron) so it doesn't cover the world on a phone. */
+  private folded = localStorage.getItem("talesreach.trackerFolded") === "1";
 
   constructor(
     private readonly root: HTMLElement,
@@ -59,15 +63,33 @@ export class QuestPanel {
     this.button.type = "button";
     this.button.className = "btn square icon-btn quest-btn";
     this.button.textContent = "📖";
-    this.button.setAttribute("aria-label", "Quests (J)");
-    this.button.title = "Quests (J)";
+    this.button.setAttribute("aria-label", "Quests (Q)");
+    this.button.title = "Quests (Q)";
     this.button.addEventListener("click", () => this.toggleLog());
     this.log = this.panel("quest-log", "Quests");
     this.boardEl = this.panel("board-panel", "Quest board");
     this.tracker = document.createElement("div");
     this.tracker.className = "quest-tracker";
     this.tracker.hidden = true;
-    this.tracker.addEventListener("click", () => this.toggleLog());
+    this.tracker.addEventListener("click", (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest("[data-fold]")) {
+        this.folded = !this.folded;
+        localStorage.setItem("talesreach.trackerFolded", this.folded ? "1" : "0");
+        this.renderTracker();
+        return;
+      }
+      if (t.closest("[data-skip]")) {
+        const b = t.closest<HTMLElement>("[data-skip]")!;
+        if (b.dataset.sure) room.send("sagaSkip", {});
+        else {
+          b.dataset.sure = "1";
+          b.textContent = "Skip lessons? Tap again";
+        }
+        return;
+      }
+      this.toggleLog();
+    });
     root.append(this.button, this.tracker, this.log, this.boardEl);
 
     room.onMessage("quests", (m: QuestsMsg) => {
@@ -79,6 +101,19 @@ export class QuestPanel {
       }
       this.renderTracker();
       if (this.logOpen) this.renderLog();
+    });
+    room.onMessage("saga", (m: SagaView) => {
+      this.saga = m;
+      this.renderTracker();
+      if (this.logOpen) this.renderLog();
+    });
+    room.onMessage("sagaProgress", (m: { text: string; have: number; need: number }) => {
+      host.toast(`${m.text}${m.need > 1 ? `: ${m.have}/${m.need}` : ""}${m.have >= m.need ? " ✔" : ""}`);
+      audio.play(m.have >= m.need ? "confirm" : "select", { volume: 0.45 });
+      this.tracker.querySelector<HTMLElement>(".tq.main")?.animate([{ transform: "scale(1.05)", background: "rgba(255,225,74,0.35)" }, { transform: "scale(1)" }], { duration: 600, easing: "ease-out" });
+    });
+    room.onMessage("sagaStep", (m: { id: string | null; finished: string | null; reward?: Reward | null }) => {
+      if (m.finished) this.banner("Main story", "Step complete", m.reward ? `<b>${rewardText(m.reward)}</b>` : "", "done");
     });
     room.onMessage("board", (m: BoardMsg) => {
       const first = this.boardEl.hidden;
@@ -110,7 +145,7 @@ export class QuestPanel {
     document.addEventListener("keydown", (e) => {
       const a = document.activeElement;
       if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
-      if (e.key === "j" || e.key === "J") this.toggleLog();
+      if (e.key === "q" || e.key === "Q") this.toggleLog();
       if (e.key === "Escape") {
         if (this.logOpen) this.toggleLog();
         if (!this.boardEl.hidden) this.closeBoard();
@@ -152,10 +187,29 @@ export class QuestPanel {
   }
 
   // ---------- tracker ----------
+  /** The hint for this device: "PC words | phone words". */
+  private hint(h: string): string {
+    const [pc, phone] = h.split(" | ");
+    return (matchMedia("(pointer: coarse)").matches ? (phone ?? pc) : pc) ?? "";
+  }
+
   private renderTracker() {
-    const list = this.quests.active.slice(0, 3);
-    this.tracker.hidden = list.length === 0;
-    this.tracker.innerHTML = list
+    const list = this.quests.active.slice(0, this.folded ? 0 : 3);
+    const g = this.saga;
+    this.tracker.hidden = !g && list.length === 0;
+    this.tracker.classList.toggle("folded", this.folded);
+    const fold = `<button type="button" class="fold" data-fold="1" aria-label="${this.folded ? "Show quests" : "Fold quests"}">${this.folded ? "▾" : "▴"}</button>`;
+    let main = "";
+    if (g) {
+      const next = g.objectives.find((o) => o.have < o.need);
+      const lines = this.folded
+        ? next ? `<span>${esc(next.text)}${next.need > 1 ? ` ${next.have}/${next.need}` : ""}</span>` : ""
+        : g.objectives.map((o) => `<span class="${o.have >= o.need ? "ok" : ""}">${o.have >= o.need ? "✔" : "◻"} ${esc(o.text)}${o.need > 1 ? ` ${o.have}/${o.need}` : ""}</span>`).join("");
+      const hint = g.hint && !this.folded ? `<span class="hint">💡 ${esc(this.hint(g.hint))}</span>` : "";
+      const skip = g.chapter === "Prologue" && !this.folded ? `<button type="button" class="skip" data-skip="1">Skip lessons</button>` : "";
+      main = `<div class="tq main ${this.following ? "" : "following"}"><small>⭐ ${esc(g.chapter)}${fold}</small><b>${esc(g.title)}</b>${lines}${hint}${skip}</div>`;
+    }
+    this.tracker.innerHTML = main + (list.length ? `<small class="side">Side quests</small>` : "") + list
       .map((q) => {
         const done = this.complete(q);
         const lines = q.objectives.map((o) => `<span class="${this.count(o) >= o.need ? "ok" : ""}">${esc(o.text)} ${o.need > 1 ? `${this.count(o)}/${o.need}` : this.count(o) >= o.need ? "✔" : ""}</span>`).join("");
@@ -201,8 +255,19 @@ export class QuestPanel {
           })
           .join("")
       : `<p class="note">No quests yet. Talk to people with a <b>!</b> over their heads, or read the quest board on the market square.</p>`;
+    const g = this.saga;
+    const story = g
+      ? `<div class="quest main-story">
+          <div class="qhead"><b>⭐ ${esc(g.title)}</b><span class="note">${esc(g.chapter)}${g.finished ? "" : ` · step ${g.index + 1} of ${g.total}`}</span></div>
+          <p class="qtext">${esc(g.text)}</p>
+          ${g.hint ? `<p class="note">💡 ${esc(this.hint(g.hint))}</p>` : ""}
+          <ul>${g.objectives.map((o) => `<li class="${o.have >= o.need ? "ok" : ""}">${o.have >= o.need ? "✔" : "◻"} ${esc(o.text)}${o.need > 1 ? ` — ${o.have}/${o.need}` : ""}</li>`).join("")}</ul>
+          <p class="note">The gold arrow follows the main story unless you follow a side quest.</p>
+        </div>`
+      : "";
     this.log.innerHTML = `
       <div class="head"><h2>📖 Quests</h2><button type="button" class="close" aria-label="Close">✕</button></div>
+      ${story}<h3 class="side-head">Side quests</h3>
       ${body}
       <p class="note">Finished: ${this.quests.done} · You can carry 5 at once.</p>`;
     this.log.querySelector(".close")!.addEventListener("click", () => this.toggleLog());

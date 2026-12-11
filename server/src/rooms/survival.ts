@@ -48,6 +48,8 @@ const CAMP_XP = 20;
 const WETNESS: Partial<Record<WeatherKind, number>> = { rain: 0.7, storm: 1, snow: 0.5 };
 
 export interface SurvivalHooks {
+  /** Someone ate (the main story's lessons count it). */
+  ate?(sessionId: string): void;
   /** The Homeward charm (task 3.6c). */
   homeward?(client: Client, item: ItemView): void;
   state: WorldState;
@@ -288,6 +290,7 @@ export class Survival {
     const now = this.needs.get(sid);
     const p = this.h.state.players.get(sid);
     if (!f || !now || !p) return;
+    this.h.ate?.(sid);
     this.needs.set(sid, {
       hunger: Math.min(100, now.hunger + (f.hunger ?? 0)),
       thirst: Math.min(100, now.thirst + (f.thirst ?? 0)),

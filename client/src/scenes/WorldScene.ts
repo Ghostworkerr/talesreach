@@ -106,7 +106,7 @@ import { DishesView } from "../dishView";
 import { legacyPlaying } from "../ui/familyTab";
 import { TargetLock, type LockInfo, type LockKind } from "../targetLock";
 import { float3d, takeFloats3d } from "../fx3d";
-import { levelBand, isPose, questScene, QUEST_BY_ID, type QuestMoment, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
+import { levelBand, isPose, questScene, SAGA_BY_ID, QUEST_BY_ID, type QuestMoment, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -946,6 +946,17 @@ export class WorldScene extends Phaser.Scene {
           if (m.have >= m.need) void this.playQuestScene(uiRoot, m.id, "ready");
         });
         room.onMessage("questDone", (m: { id: string }) => void this.playQuestScene(uiRoot, m.id, "done"));
+        // The main story: each new step opens with its scene (the first one as you arrive).
+        room.onMessage("sagaStep", (m: { id: string | null }) => {
+          if (m.id) this.time.delayedCall(1800, () => void this.playQuestScene(uiRoot, m.id!, "saga"));
+        });
+        let sagaSeen = false;
+        room.onMessage("saga", (m: { id: string; index: number; objectives: { have: number }[] }) => {
+          if (sagaSeen) return;
+          sagaSeen = true;
+          // A brand-new arrival: the opening scene.
+          if (m.index === 0 && m.objectives.every((o) => o.have === 0)) this.time.delayedCall(2500, () => void this.playQuestScene(uiRoot, m.id, "saga"));
+        });
         if (this.hud)
           this.hud.onChoice = (id, speaker) => {
             if (this.hearts?.choose(id)) return true;
@@ -1124,12 +1135,12 @@ export class WorldScene extends Phaser.Scene {
    * A quest's cutscene, in whichever view you're using: the 2D camera and the 3D camera both
    * glide to the quest giver and back. Only words and camera; the server already decided the rest.
    */
-  private async playQuestScene(root: HTMLElement, id: string, moment: QuestMoment) {
-    const script = questScene(id, moment);
+  private async playQuestScene(root: HTMLElement, id: string, moment: QuestMoment | "saga") {
+    const script = moment === "saga" ? SAGA_BY_ID[id]?.scene : questScene(id, moment);
     if (!script || this.questSceneOn || !this.room) return;
     const me = this.avatars.get(this.room.sessionId);
     if (!me) return;
-    const giverId = QUEST_BY_ID[id]?.giver ?? "";
+    const giverId = (moment === "saga" ? SAGA_BY_ID[id]?.npc : QUEST_BY_ID[id]?.giver) ?? "";
     const giver = this.npcs.get(giverId);
     const you = () => ({ x: me.view.feet.x, y: me.view.feet.y });
     const steps: CutsceneStep[] = [];

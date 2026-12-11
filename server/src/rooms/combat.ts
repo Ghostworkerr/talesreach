@@ -233,6 +233,8 @@ interface Projectile {
 }
 
 export interface CombatHooks {
+  /** A hit landed on a training dummy or scarecrow (the main story's lessons count it). */
+  trainingHit?(sessionId: string): void;
   /** Practice multiplier (task 3.6c: Rested after sleeping at home). */
   practiceBonus?(sessionId: string): number;
   state: WorldState;
@@ -1054,6 +1056,7 @@ export class Combat {
   private hurtMob(m: MobFighter, base: number, type: DamageType, by: PlayerFighter, now: number, status: StatusName | null, bySid: string, move?: Move) {
     if (m.brain) return this.hurtMonster(m, base, type, by, now, status, bySid, move);
     if (move) this.trainOnHit(bySid, by, move, TRAINING_KINDS.has(m.kind));
+    if (TRAINING_KINDS.has(m.kind)) this.room.trainingHit?.(bySid);
     const amount = computeDamage(base * by.needs.power, { type, resist: m.resist, weakened: this.has(by, "weakened", now), weatherFire: this.room.weatherFire(m.state.map) });
     m.hp = Math.max(0, m.hp - amount);
     m.lastHitAt = now;

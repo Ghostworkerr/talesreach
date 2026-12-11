@@ -588,6 +588,22 @@
 .quest-banner.done { border-color: #c79a2e; }
 .quest-banner .spark { position: absolute; left: 50%; top: 50%; font-style: normal; color: #ffd84a; pointer-events: none; }
 .quest-tracker { z-index: 2; }
+/* The main story pinned on top (owner request: like the main quest in other online RPGs). */
+.quest-tracker .tq.main { background: linear-gradient(rgba(58, 40, 14, 0.82), rgba(33, 24, 12, 0.78)); border: 1px solid rgba(255, 210, 110, 0.55); }
+.quest-tracker .tq.main small { display: flex; justify-content: space-between; align-items: center; color: #f3c862; font: 700 10px system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; }
+.quest-tracker .tq.main b { font-size: 13px; color: #ffe9b0; }
+.quest-tracker .tq .hint { color: #d9e8ff; font-size: 11px; margin-top: 2px; line-height: 1.3; }
+.quest-tracker .fold { background: none; border: 0; color: #f3c862; font-size: 14px; min-width: 28px; min-height: 22px; padding: 0; cursor: pointer; }
+.quest-tracker .skip { justify-self: start; margin-top: 3px; background: rgba(255,255,255,0.1); color: #e8dcc0; border: 1px solid rgba(255,255,255,0.25); border-radius: 6px; font-size: 10px; padding: 3px 8px; min-height: 24px; cursor: pointer; }
+.quest-tracker > small.side { color: #d8c8a8; font: 600 9px system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; padding-left: 4px; }
+.quest-log .main-story { border-left: 4px solid #c79a2e; background: #fff6de; }
+.quest-log .side-head { font: 700 12px system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: #8a5a2c; margin: 10px 2px 2px; }
+@media (max-height: 440px), (max-width: 700px) {
+  .quest-tracker { max-width: 190px; font-size: 10px; top: calc(56px + var(--safe-top)); }
+  .quest-tracker .tq { padding: 3px 6px; }
+  .quest-tracker .tq.main b { font-size: 12px; }
+  .quest-tracker .tq:not(.main):nth-of-type(n+3) { display: none; }
+}
 .skills-panel, .bag-panel, .quest-log, .craft-panel, .shop-panel, .board-panel { z-index: 3; }
 
 /* Farm plot (task 2.11). */

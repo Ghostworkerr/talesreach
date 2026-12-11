@@ -63,6 +63,7 @@ import { Stalls } from "./stalls.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
+import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
 import { Reputations } from "./reputation.js";
@@ -99,6 +100,7 @@ const REQUEST_GAP_MS: Partial<Record<ClientMessageType, number>> = {
   guildChestOpen: 300,
   houseInfo: 500,
   questTrack: 300,
+  sagaSkip: 2000,
   chestOpen: 300,
   reputation: 500,
   inventory: 300,
@@ -185,6 +187,19 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     },
   });
   /** The optional quest arrow (owner request). */
+  /** The main story every player follows (shared/saga.ts). */
+  readonly saga: Saga = new Saga({
+    maps: this.maps,
+    journal: (sid) => this.quests?.journalOf(sid),
+    touch: (sid) => this.quests?.touch(sid),
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+  });
+
   readonly guide: QuestGuide = new QuestGuide({
     maps: this.maps,
     journal: (sid) => this.quests?.journalOf(sid),
@@ -198,6 +213,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     client: (sid) => this.clients.find((c) => c.sessionId === sid),
     reject: (client, reason) => this.reject(client, reason),
     carrying: (sid, def) => this.inventory?.count(sid, def) ?? 0,
+    story: (sid) => {
+      const j = this.quests?.journalOf(sid);
+      const step = this.saga?.current(sid);
+      return j?.saga && step ? { id: step.id, objectives: step.objectives, progress: j.saga.progress } : null;
+    },
   });
   /** Build mode, the house chest, Rested and the Homeward charm (task 3.6c). */
   /** Friends, bonds and marriage between players (task 3.7b). */
@@ -518,6 +538,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   override onCreate() {
     this.state = new WorldState();
     this.survival = new Survival({
+      ate: (sid) => this.saga.deed(sid, "eat"),
       homeward: (client, item) => this.home.homeward(client, item),
       state: this.state,
       maps: this.maps,
@@ -530,6 +551,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
     this.crafting = new Crafting({
+      gathered: (sid) => this.saga.deed(sid, "gather"),
       homeStation: (p, station, range) => {
         const sid = [...this.state.players.entries()].find(([, q]) => q === p)?.[0];
         return !!sid && (this.home.stationNear(p, sid, station, range) || this.guildHall.stationNear(p, sid, station, range));
@@ -626,7 +648,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       met: (sid, npc) => this.quests.remember(sid, npc, "met", 3),
       questOptions: (sid, npc) => [...this.quests.npcOptions(sid, npc), ...this.jobs.npcOptions(npc)],
       renown: (sid) => ({ infamy: this.reps.of(sid).infamy, wanted: this.law.wanted(sid) }),
-      talked: (sid, npc) => this.romance.talked(sid, npc),
+      talked: (sid, npc) => {
+        this.romance.talked(sid, npc);
+        this.saga.deed(sid, `talk:${npc}`);
+      },
       hello: (sid, npc) => this.romance.hello(sid, npc),
       romanceOptions: (sid, npc) => [
         ...this.romance.options(sid, npc),
@@ -636,6 +661,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
 
     this.combat = new Combat({
+      trainingHit: (sid) => this.saga.deed(sid, "hit_dummy"),
       practiceBonus: (sid) => this.home.bonus(sid) * this.bonds.bonus(sid),
       eventActive: (id) => this.events.active(id as RareEventId),
       eventXp: (skill) => this.events.xpMult(skill),
@@ -656,6 +682,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       onWorldBoss: (event, name, map, heroes) => this.worldBoss(event, name, map, heroes),
       onKill: (kind, sids) => {
         this.quests.onKill(kind, sids);
+        this.saga.onKill(kind, sids);
         for (const sid of sids) this.reps.deed(sid, "kill");
       },
       extraTitles: (sid) => this.reps.titles(sid),
@@ -709,7 +736,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.housing.update().catch(() => undefined), 5000);
     this.clock.setInterval(() => {
       this.quests.update();
-      this.guide.update();
+      this.saga.update();
+      this.guide.update(this.state.players.keys());
       this.home.update();
     }, 1000);
     this.clock.setInterval(() => this.farming.update(Date.now()), 1000);
@@ -832,6 +860,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("questTurnIn", (client, msg) => void this.quests.turnIn(client, msg).catch(() => undefined));
     this.handle("questAbandon", (client, msg) => this.quests.abandon(client, msg));
     this.handle("questTrack", (client, msg) => this.guide.track(client, msg));
+    this.handle("sagaSkip", (client) => this.saga.skip(client));
     this.handle("furniturePlace", (client, msg) => void this.home.place(client, msg).catch(() => undefined));
     this.handle("furniturePickup", (client, msg) => void this.home.pickup(client, msg).catch(() => undefined));
     this.handle("chestOpen", (client) => void this.home.openChest(client).catch(() => undefined));
@@ -1073,6 +1102,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.inventory.join(client.sessionId);
     await this.survival.join(client.sessionId);
     await this.quests.join(client.sessionId);
+    this.saga.join(client.sessionId);
     // The client sets up its combat handlers right after joining: tell it about its weapon then.
     this.clock.setTimeout(() => this.combat?.sendWeapon(client.sessionId), 1000);
     this.queues.set(client.sessionId, []);
@@ -1140,6 +1170,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (account && law) void getAccountStore().saveLaw(account.id, law).catch(() => undefined);
     const rep = this.reps.leave(client.sessionId);
     if (account && rep && !retired) void getAccountStore().saveReputation(account.id, rep).catch(() => undefined);
+    this.saga.leave(client.sessionId);
     const journal = this.quests.leave(client.sessionId);
     if (account && journal) void getAccountStore().saveJournal(account.id, journal).catch(() => undefined);
     const needs = this.survival.leave(client.sessionId);
@@ -1159,6 +1190,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     const now = Date.now();
     this.npcs?.update(1 / TICK_RATE);
     this.combat?.update(now, 1 / TICK_RATE);
+    this.saga.watch();
     this.survival.update(now);
     this.crafting.update(now);
     this.state.players.forEach((player, sessionId) => {

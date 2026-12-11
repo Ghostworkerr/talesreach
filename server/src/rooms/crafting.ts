@@ -31,6 +31,8 @@ export const FISH_RANGE = 30;
 export const ANVIL_CRAFT_RANGE = INTERACT_RANGE + 8;
 
 export interface CraftingHooks {
+  /** Something was gathered (the main story's lessons count it). */
+  gathered?(sessionId: string): void;
   /** A workstation placed at home (task 3.6c). */
   homeStation?(p: PlayerState, station: string, range: number): boolean;
   state: WorldState;
@@ -204,6 +206,7 @@ export class Crafting {
     this.h.combat()?.practiseSkill(sid, NODE_INFO[def.kind].skill, table.xp);
     client.send("itemsGained", { given: found, lost: [] });
     this.h.notifyNear(node.map, node.x, node.y, "gathered", { id: sid, node: name, kind: def.kind, left: node.left });
+    this.h.gathered?.(sid);
     await this.h.refreshInventory(sid);
   }
 
