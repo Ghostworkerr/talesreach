@@ -172,6 +172,12 @@ export const NPC_LOOKS: Record<string, CharLook> = {
   grocer: L({ face: "soft", skin: 0x8a5a3c, hair: 0x231a16, hairStyle: 7, garment: "dress", top: 0xe0782e, trim: 0xa04f1a, sleeves: 0xe0782e, legs: 0xe0782e, boots: 0x4a3426, extras: ["flourApron"] }),
   priestess: L({ face: "soft", skin: 0xf0c49c, hair: 0xe9c46a, hairStyle: 6, garment: "robe", top: 0xe6dcc6, trim: 0xd9772b, sleeves: 0xe6dcc6, legs: 0xe6dcc6, boots: 0x7a5a3a, extras: ["collar"] }),
   captain: L({ face: "soft", skin: 0xe0a884, hair: 0x7a3a1e, hairStyle: 2, hat: 10, hatMain: 0xb8bcc4, hatTrim: 0xe08a3a, garment: "armour", top: 0xc9ccd2, trim: 0xb03a2e, sleeves: 0xb6bac2, pads: true, legs: 0x8d929b, boots: 0x55585f, extras: ["cape"] }),
+  farmer: L({ skin: 0xd9a27a, hair: 0xd8d2c4, hairStyle: 2, beard: 6, top: 0x7a8a4a, trim: 0x4e5a2e, sleeves: 0xefe3c8, legs: 0x6b4a30, boots: 0x3e2c1e, extras: ["strawHat"] }),
+  widow: L({ face: "soft", skin: 0xe8b48c, hair: 0x9a9088, hairStyle: 7, garment: "dress", top: 0x4f6f8f, trim: 0x2f4a66, sleeves: 0xefe3c8, legs: 0x4f6f8f, boots: 0x3e2c1e, extras: ["flourApron"] }),
+  kid_pip: L({ skin: 0xf0c49c, hair: 0xc8642c, hairStyle: 4, top: 0xb84a3a, trim: 0x7a2e22, sleeves: 0xb84a3a, legs: 0x5a6a8a, boots: 0x4a3426, scale: 0.72 }),
+  pilgrim: L({ skin: 0xc98d68, hair: 0x4a3a2e, hairStyle: 1, beard: 3, garment: "robe", top: 0x8a6a4a, trim: 0x5a4030, sleeves: 0x8a6a4a, legs: 0x8a6a4a, boots: 0x5a4030, extras: ["hood"] }),
+  fisher: L({ skin: 0xe0a884, hair: 0x2a2220, hairStyle: 3, beard: 1, top: 0x3e6a7a, trim: 0x2a4a56, sleeves: 0x3e6a7a, legs: 0x5a4a3a, boots: 0x2e241c, extras: ["scarf"] }),
+  shepherd: L({ face: "soft", skin: 0x8a5a3c, hair: 0x231a16, hairStyle: 6, top: 0xd8cbb0, trim: 0x8a7a5a, sleeves: 0xd8cbb0, legs: 0x6b5a40, boots: 0x4a3426, extras: ["cape"] }),
   miller: L({ face: "soft", skin: 0xe8b48c, hair: 0x8a5a30, hairStyle: 2, garment: "dress", top: 0xb59a6a, trim: 0x7a6040, sleeves: 0xefe3c8, legs: 0xb59a6a, boots: 0x5a4030, extras: ["strawHat", "flourApron"] }),
 };
 

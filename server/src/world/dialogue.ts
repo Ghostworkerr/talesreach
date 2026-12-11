@@ -192,6 +192,82 @@ export function grocerDialog(name: string, ctx: TalkContext): Dialog {
   return shopDialog(`${name} the Shopkeeper`, "grocer", text, "Browse the shelves");
 }
 
+/** What each of the townsfolk talks about (gossip that points at the story and the quests). */
+const TOWNSFOLK: Record<string, { hello: string; lines: string[]; night: string }> = {
+  farmer: {
+    hello: "Tam's the name. Forty years I've farmed this ground, and I've never seen the rats so bold.",
+    lines: [
+      "Rats in the barley every night now. Marta pays good bread to anyone who'll thin them out.",
+      "Plant in spring, water every day, and talk to your turnips. Works for me.",
+      "Saw grey cloaks on the east road last week. Didn't stop for water. Folk always stop for water.",
+      "Goblins took a whole cartwheel off my neighbour. What does a goblin want with a cartwheel?",
+    ],
+    night: "Should be abed. But someone has to keep an eye on the fields.",
+  },
+  widow: {
+    hello: "Nell. I wash half the town's shirts, so I know half the town's secrets.",
+    lines: [
+      "The graveyard lanterns went out again. My Arn's buried out there. Someone ought to see to it.",
+      "Sister Ama's not slept properly in a week, poor dear. Something's troubling her.",
+      "Gareth the smith is sweet on the grocer. Don't tell him I said so.",
+      "If you're hungry, the inn does a stew that'll put hair on your chest. Tobin gathers the mushrooms himself.",
+    ],
+    night: "Can't sleep. The chapel's the only place that feels safe after dark lately.",
+  },
+  kid_pip: {
+    hello: "Are you an adventurer? A REAL one? I'm going to be a knight. I practise on the straw men every day!",
+    lines: [
+      "Bet you can't hit the dummy five times without rolling! …Actually, rolling's smart. Gareth says.",
+      "There's a white stag in the old grove at night. Nobody believes me.",
+      "I found a goblin tooth once. Want to see? …I lost it.",
+      "Hold Shift to block! Or the shield button. My dad taught me that.",
+    ],
+    night: "Shh! I'm not supposed to be out. Don't tell Marta.",
+  },
+  pilgrim: {
+    hello: "Peace on your road, friend. I walk from shrine to shrine, keeping the old lights.",
+    lines: [
+      "The Barrow lanterns are a ward, not a decoration. The old keepers knew that.",
+      "Beyond the High Pass lie ruins where the ash never settles. Pilgrims don't go there any more.",
+      "A burning eye was scratched on the Millbrook milestone. I scrubbed it off. It came back.",
+      "Rest when you can. A tired traveller makes poor choices.",
+    ],
+    night: "The stars are the oldest lanterns of all. Sit a while.",
+  },
+  fisher: {
+    hello: "Wynn. Best fisher on the brook, if you ask me. Nobody asks me.",
+    lines: [
+      "Cast at the pond banks and wait for the bite. Patience is half the catch.",
+      "Hedda's been jumpy since she saw those singers go up the north trail.",
+      "Fresh fish cooked over a campfire beats anything at the inn. Don't tell Rowan.",
+      "Wolves in the Northwood are getting bolder. They took one of Lise's lambs.",
+    ],
+    night: "Fish bite best at dusk. I've been here since dusk. They have not bitten.",
+  },
+  shepherd: {
+    hello: "Lise. Keep your voice down near the flock, would you?",
+    lines: [
+      "Lost a lamb to the Northwood wolves. If you're any good with a blade, they need thinning.",
+      "From the north trail you can see the High Pass. There's been smoke over it some nights.",
+      "Sheep know weather before we do. They're restless — storm coming, or something worse.",
+      "Wool sells well at the market. Everything sells, if you're patient.",
+    ],
+    night: "The flock's penned. I'm just… listening. The hills are noisy tonight.",
+  },
+};
+
+/** One of the townsfolk: a greeting first, then gossip that changes day to day. */
+export function townsfolkDialog(id: string) {
+  return (name: string, ctx: TalkContext): Dialog => {
+    const t = TOWNSFOLK[id]!;
+    const night = ctx.time.hour >= 21 || ctx.time.hour < 5;
+    const text = ctx.talks === 0 ? t.hello : night ? t.night : pick(t.lines, ctx.talks + ctx.time.day);
+    return { speaker: name, point: "", text, options: [{ id: "bye", label: "Good day" }] };
+  };
+}
+
+export const TOWNSFOLK_IDS = Object.keys(TOWNSFOLK);
+
 export function priestessDialog(name: string, ctx: TalkContext): Dialog {
   const text = (ctx.infamy ?? 0) > 0
     ? `Every soul can be mended, ${ctx.playerName || "child"}. A gift to the Watch's poor box and your misdeeds may be forgiven. Or kneel, and be blessed.`

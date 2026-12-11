@@ -171,6 +171,84 @@ export const NPC_DEFS: NpcDef[] = [
       { from: 23, to: 7, activity: "resting", spots: ["host_hearth"], pause: [60, 120] },
     ],
   },
+  // Townsfolk (owner request: "the world is somewhat empty"). They walk the streets on their own
+  // daily round, stop to chat, and carry the gossip — hints at the main story and the side quests.
+  {
+    id: "farmer",
+    name: "Old Tam",
+    title: "Farmer",
+    frame: 0,
+    map: "crossroads",
+    start: "farm_gate",
+    routines: [
+      { from: 5, to: 12, activity: "working", spots: ["farm_gate", "east_road", "farm_gate"], pause: [15, 40] },
+      { from: 12, to: 14, activity: "wandering", spots: ["well_square", "inn_front"], pause: [20, 40] },
+      { from: 14, to: 20, activity: "working", spots: ["farm_gate", "east_road"], pause: [15, 40] },
+      { from: 20, to: 5, activity: "resting", spots: ["inn_front"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "widow",
+    name: "Nell",
+    title: "Washerwoman",
+    frame: 55,
+    map: "crossroads",
+    start: "well_square",
+    routines: [
+      { from: 6, to: 13, activity: "working", spots: ["well_square", "store_front", "well_square", "chapel_front"], pause: [12, 30] },
+      { from: 13, to: 21, activity: "wandering", spots: ["chapel_front", "smithy_front", "well_square", "inn_front"], pause: [10, 25] },
+      { from: 21, to: 6, activity: "resting", spots: ["chapel_front"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "kid_pip",
+    name: "Pip",
+    title: "Village lad",
+    frame: 108,
+    map: "crossroads",
+    start: "inn_front",
+    routines: [
+      { from: 7, to: 20, activity: "wandering", spots: ["inn_front", "sparring_1", "well_square", "smithy_front", "farm_gate", "well_square"], pause: [3, 9] },
+      { from: 20, to: 7, activity: "resting", spots: ["inn_front"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "pilgrim",
+    name: "Brother Aldo",
+    title: "Pilgrim",
+    frame: 163,
+    map: "crossroads",
+    start: "chapel_front",
+    routines: [
+      { from: 6, to: 18, activity: "wandering", spots: ["chapel_front", "east_road", "well_square", "chapel_front"], pause: [20, 45] },
+      { from: 18, to: 6, activity: "resting", spots: ["chapel_front"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "fisher",
+    name: "Wynn",
+    title: "Fisher",
+    frame: 216,
+    map: "millbrook",
+    start: "miller_square",
+    routines: [
+      { from: 5, to: 11, activity: "working", spots: ["miller_fields", "miller_square"], pause: [20, 50] },
+      { from: 11, to: 20, activity: "wandering", spots: ["miller_square", "east_gate", "miller_square", "inn_front"], pause: [12, 30] },
+      { from: 20, to: 5, activity: "resting", spots: ["inn_front"], pause: [60, 120] },
+    ],
+  },
+  {
+    id: "shepherd",
+    name: "Lise",
+    title: "Shepherd",
+    frame: 217,
+    map: "millbrook",
+    start: "north_trail",
+    routines: [
+      { from: 6, to: 19, activity: "working", spots: ["north_trail", "ward_lane", "miller_fields", "north_trail"], pause: [20, 50] },
+      { from: 19, to: 6, activity: "resting", spots: ["inn_front"], pause: [60, 120] },
+    ],
+  },
 ];
 
 /** Guards of the Watch (they chase criminals). */

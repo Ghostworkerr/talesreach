@@ -3,7 +3,7 @@ import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, 
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { NPC_DEFS, NpcBrain } from "../world/npcs.js";
-import { bardDialog, captainDialog, fenceDialog, grocerDialog, guardDialog, hostDialog, innkeeperDialog, millerDialog, priestessDialog, smithDialog, memoryLine, serverDialog, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
+import { bardDialog, captainDialog, fenceDialog, grocerDialog, guardDialog, hostDialog, innkeeperDialog, millerDialog, priestessDialog, smithDialog, memoryLine, serverDialog, townsfolkDialog, TOWNSFOLK_IDS, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
 import type { Recall } from "../world/memory.js";
 import { NpcState, type WorldState } from "./WorldState.js";
 
@@ -126,6 +126,7 @@ export class Npcs {
       innkeeper: innkeeperDialog, server: serverDialog, bard: bardDialog, trader: traderDialog,
       guard_1: guardDialog, guard_2: guardDialog, fence: fenceDialog,
       smith: smithDialog, grocer: grocerDialog, priestess: priestessDialog, captain: captainDialog, miller: millerDialog, host: hostDialog,
+      ...Object.fromEntries(TOWNSFOLK_IDS.map((t) => [t, townsfolkDialog(t)])),
     };
     const dialog = make[id]?.(npc.def.name, ctx);
     if (!dialog) return;

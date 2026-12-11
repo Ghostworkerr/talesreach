@@ -151,9 +151,9 @@ describe("interest management", () => {
     await wait(400);
     expect(players(b).get(a.room.sessionId)).toBeUndefined();
     expect(players(a).get(b.room.sessionId)).toBeUndefined();
-    // ...and the inn's NPCs stay in the inn (outside, only Bram on the square and the Watch are near).
+    // ...and the inn's NPCs stay in the inn (outside: Bram, the Watch and the townsfolk).
     const outside = [...(a.room.state as { npcs: Map<string, { name: string }> }).npcs.values()].map((n) => n.name);
-    expect(outside.every((n) => ["Bram", "Hale", "Brienne"].includes(n))).toBe(true);
+    expect(outside.every((n) => ["Bram", "Hale", "Brienne", "Old Tam", "Nell", "Pip", "Brother Aldo"].includes(n))).toBe(true);
     expect((b.room.state as { npcs: { size: number } }).npcs.size).toBeGreaterThan(0);
     await a.room.leave();
     await b.room.leave();
