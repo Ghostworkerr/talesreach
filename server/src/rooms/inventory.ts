@@ -24,7 +24,25 @@ export const ANVIL_RANGE = INTERACT_RANGE + 8;
  * inventory and the fight code learns what they're wielding and wearing.
  */
 export class Inventory {
+  /** How many of each item every player carries (kept fresh on every refresh; for the quest arrow). */
+  private readonly counts = new Map<string, Map<string, number>>();
+
   constructor(private readonly h: InventoryHooks) {}
+
+  /** How many of an item this player carries, as of their last inventory update. */
+  count(sid: string, def: string): number {
+    return this.counts.get(sid)?.get(def) ?? 0;
+  }
+
+  forget(sid: string) {
+    this.counts.delete(sid);
+  }
+
+  private remember(sid: string, items: ItemView[]) {
+    const m = new Map<string, number>();
+    for (const i of items) m.set(i.def, (m.get(i.def) ?? 0) + i.qty);
+    this.counts.set(sid, m);
+  }
 
   /** A player arrived: the starting kit (once), then their gear. */
   async join(sid: string) {
@@ -33,6 +51,7 @@ export class Inventory {
     const store = getAccountStore();
     await store.starterKit(account.id);
     const items = await store.inventory(account.id);
+    this.remember(sid, items);
     this.h.combat()?.setGear(sid, items);
   }
 
@@ -48,6 +67,7 @@ export class Inventory {
     if (!account) return [];
     await this.saveWear(sid, account.id);
     const items = await getAccountStore().inventory(account.id);
+    this.remember(sid, items);
     this.h.combat()?.setGear(sid, items);
     this.h.client(sid)?.send("inventory", { items });
     return items;

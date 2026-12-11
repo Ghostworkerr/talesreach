@@ -157,6 +157,31 @@ describe("waystones through the server", () => {
   });
 });
 
+describe("quest arrow for things to bring", () => {
+  it("leads to ore, then to the anvil once you carry it, then back to the giver", async () => {
+    const a = await player();
+    const q = {
+      id: "bram_iron", kind: "story" as const, title: "Iron for the stall", giver: "trader", text: "",
+      objectives: [{ type: "bring" as const, def: "iron_ingot", count: 2 }], progress: [0], reward: { coins: 45 }, takenAt: Date.now(),
+    };
+    a.wr.quests.journalOf(a.room.sessionId)!.active.push(q);
+    Object.assign(a.me(), { map: "crossroads", x: 600, y: 900 });
+    a.room.send("questTrack", { id: "bram_iron" });
+    await wait(500);
+    expect((a.last("questTarget")!.msg as { label: string }).label).toBe("Mine iron ore");
+    // Ore in the bags: now the anvil.
+    const counts = (a.wr.inventory as unknown as { counts: Map<string, Map<string, number>> }).counts;
+    counts.set(a.room.sessionId, new Map([["iron_ore", 2]]));
+    await wait(1300);
+    expect((a.last("questTarget")!.msg as { label: string }).label).toBe("Smelt iron bars at the anvil");
+    // Bars made: back to Bram.
+    counts.set(a.room.sessionId, new Map([["iron_ingot", 2]]));
+    await wait(1300);
+    expect((a.last("questTarget")!.msg as { label: string }).label).toContain("Return to");
+    a.room.leave();
+  });
+});
+
 describe("quest arrow through the server", () => {
   it("points at the hunting ground, through the right door from indoors, back to the giver when done, and off when asked", async () => {
     const a = await player();

@@ -197,6 +197,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     },
     client: (sid) => this.clients.find((c) => c.sessionId === sid),
     reject: (client, reason) => this.reject(client, reason),
+    carrying: (sid, def) => this.inventory?.count(sid, def) ?? 0,
   });
   /** Build mode, the house chest, Rested and the Homeward charm (task 3.6c). */
   /** Friends, bonds and marriage between players (task 3.7b). */
@@ -1117,6 +1118,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.seated.delete(client.sessionId);
     this.waystones.leave(client.sessionId);
     this.guide.leave(client.sessionId);
+    this.inventory.forget(client.sessionId);
     this.home.leave(client.sessionId);
     this.guildHall.leave(client.sessionId);
     this.romance.leave(client.sessionId);

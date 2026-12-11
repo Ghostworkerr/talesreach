@@ -11,7 +11,22 @@ export interface QuestGuideHooks {
   npc(id: string): { map: string; x: number; y: number; name: string } | undefined;
   client(sid: string): Client | undefined;
   reject(client: Client, reason: string): void;
+  /** How many of an item the player carries (for "bring" quests). */
+  carrying(sid: string, def: string): number;
 }
+
+/**
+ * "Bring" quests: where the things are found. Iron bars are smelted from ore at an anvil, so
+ * the arrow leads to ore first, then to the anvil.
+ */
+const SOURCES: Record<string, { point: string; label: string; from?: { def: string; per: number; point: string; label: string } }> = {
+  mushroom: { point: "node_mushroom", label: "Find mushrooms" },
+  herbs: { point: "node_herb", label: "Find herbs" },
+  berries: { point: "node_berry", label: "Pick berries" },
+  logs: { point: "node_log", label: "Chop logs" },
+  iron_ore: { point: "node_ore", label: "Mine iron ore" },
+  iron_ingot: { point: "anvil", label: "Smelt iron bars at the anvil", from: { def: "iron_ore", per: 1, point: "node_ore", label: "Mine iron ore" } },
+};
 
 interface Goal {
   map: string;
@@ -64,7 +79,7 @@ export class QuestGuide {
     const q = id ? this.h.journal(sid)?.active.find((a) => a.id === id) : undefined;
     if (id && !q) this.tracking.delete(sid); // handed in or given up: the arrow goes away
     if (q) {
-      const goal = this.goal(q, p);
+      const goal = this.goal(q, p, sid);
       if (goal) target = this.onThisMap(q.id, goal, p.map);
     }
     const key = target ? `${target.quest}|${Math.round(target.x / 8)}|${Math.round(target.y / 8)}|${target.label}` : "";
@@ -74,7 +89,7 @@ export class QuestGuide {
   }
 
   /** The real goal: the next unfinished hunt or place, else whoever takes the quest back. */
-  private goal(q: ActiveQuest, p: { map: string; x: number; y: number }): Goal | null {
+  private goal(q: ActiveQuest, p: { map: string; x: number; y: number }, sid: string): Goal | null {
     for (let i = 0; i < q.objectives.length; i++) {
       const o = q.objectives[i]!;
       const have = q.progress[i] ?? 0;
@@ -93,7 +108,18 @@ export class QuestGuide {
         if (s) return { map: s.map, ...centre(s), label: `Hunt ${MONSTER_PLURALS[o.monster as QuestMonster] ?? o.monster}` };
       }
     }
-    // Everything to hunt or reach is done (or it's a "bring" quest): back to the giver.
+    // Things still to gather (or make): the nearest place to find them.
+    for (const o of q.objectives) {
+      if (o.type !== "bring") continue;
+      const have = this.h.carrying(sid, o.def);
+      if (have >= o.count) continue;
+      const src = SOURCES[o.def];
+      if (!src) continue;
+      const need = src.from && this.h.carrying(sid, src.from.def) < (o.count - have) * src.from.per ? src.from : src;
+      const spot = this.nearest(need.point, p);
+      if (spot) return { ...spot, label: need.label };
+    }
+    // Everything to hunt, reach or gather is done: back to the giver.
     if (q.giver === "board") {
       const boards = Object.entries(this.h.maps).flatMap(([map, m]) => m.points.filter((pt) => pt.type === "quest_board").map((pt) => ({ map, x: pt.x, y: pt.y })));
       const b = boards.find((x) => x.map === p.map) ?? boards[0];
@@ -101,6 +127,18 @@ export class QuestGuide {
     }
     const npc = this.h.npc(q.giver);
     return npc ? { map: npc.map, x: npc.x, y: npc.y, label: `Return to ${npc.name}` } : null;
+  }
+
+  /** The nearest map point of a type: on this map if there is one, else on the closest map by doors. */
+  private nearest(type: string, p: { map: string; x: number; y: number }): { map: string; x: number; y: number } | null {
+    const here = (this.h.maps[p.map]?.points ?? []).filter((pt) => pt.type === type).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    if (here) return { map: p.map, x: here.x, y: here.y };
+    for (const [map, m] of Object.entries(this.h.maps)) {
+      if (map === "house" || !nextDoor(this.h.maps, p.map, map)) continue;
+      const pt = m.points.find((x) => x.type === type);
+      if (pt) return { map, x: pt.x, y: pt.y };
+    }
+    return null;
   }
 
   /** On this map: the goal itself, or the door that leads towards it. */
