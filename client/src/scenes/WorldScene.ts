@@ -51,7 +51,7 @@ import {
   levelFromXp,
   type SkillId,
   KIN,
-  isKinSpecies, isIndoorMap, KINGDOMS, kingdomOfMap } from "@talesreach/shared";
+  isKinSpecies, isIndoorMap, KINGDOMS, kingdomOfMap, ITEMS } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
 import { showAgeGate } from "../ui/ageGate";
@@ -1094,6 +1094,14 @@ export class WorldScene extends Phaser.Scene {
           ridingLevel: () => this.skillLevel("riding"),
         });
         room.onMessage("mounting", (m: { id: string }) => this.avatars.get(m.id)?.view.crouch(500));
+        room.onMessage("chestLoot", (m: { coins: number; items: { def: string; qty: number }[] }) => {
+          audio.play("coins", { volume: 0.6 });
+          const what = m.items.map((i) => `${ITEMS[i.def]?.icon ?? ""} ${ITEMS[i.def]?.name ?? i.def}${i.qty > 1 ? ` ×${i.qty}` : ""}`).join(", ");
+          combatUi.toast(`📦 Treasure! 🪙 ${m.coins}${what ? ` and ${what}` : ""}.`);
+        });
+        room.onMessage("rejected", (m: { reason: string }) => {
+          if (m.reason === "chest empty") combatUi.toast("📦 Empty — you've already opened this one today. It fills again tomorrow.");
+        });
         room.onMessage("skills", (m: { xp?: Partial<Record<SkillId, number>> }) => {
           if (m.xp) this.skillXp = m.xp;
         });
@@ -2720,6 +2728,16 @@ export class WorldScene extends Phaser.Scene {
     for (const o of this.waystoneArt) o.destroy();
     this.waystoneArt = [];
     if (!this.map) return;
+    // Treasure chests out in the wilds and dungeons (generated places): an iron-banded chest.
+    for (const pt of this.map.points.filter((p) => p.type === "chest")) {
+      const g = this.add.graphics().setDepth(pt.y + 4);
+      g.fillStyle(0x000000, 0.25).fillEllipse(pt.x, pt.y + 5, 14, 4);
+      g.fillStyle(0x6a4424, 1).fillRect(pt.x - 6, pt.y - 5, 12, 9);
+      g.fillStyle(0x7a5030, 1).fillRect(pt.x - 6, pt.y - 8, 12, 4);
+      g.fillStyle(0x3a3a40, 1).fillRect(pt.x - 4, pt.y - 8, 1, 12).fillRect(pt.x + 3, pt.y - 8, 1, 12);
+      g.fillStyle(0xd9b44a, 1).fillRect(pt.x - 1, pt.y - 4, 2, 3);
+      this.waystoneArt.push(g);
+    }
     for (const pt of this.map.points.filter((p) => p.type === "waystone")) {
       const w = WAYSTONES.find((s) => s.point === pt.name);
       const found = !!w && this.waystonesFound.has(w.id);
@@ -2978,6 +2996,11 @@ export class WorldScene extends Phaser.Scene {
         if (p.type === "market") {
           const d = Math.hypot(p.x - me.x, p.y - me.y);
           if (d <= MARKET_RANGE - 4 && (!best || d < best.d)) best = { name: p.name, label: "🏪 Trading Post", d };
+          continue;
+        }
+        if (p.type === "chest") {
+          const d = Math.hypot(p.x - me.x, p.y - me.y);
+          if (d <= 24 && (!best || d < best.d)) best = { name: p.name, label: "📦 Open the chest", d };
           continue;
         }
         if (p.type === "quest_board") {

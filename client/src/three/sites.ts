@@ -53,7 +53,7 @@ const BRASS: Rgb = 0xc9a24a;
 export const SITE_TYPES = new Set([
   "weapon_rack", "anvil", "gh_anvil", "workbench", "gh_workbench", "loom", "gh_loom", "alchemy", "gh_alchemy", "brewery", "gh_brewery",
   "jail", "well", "quest_board", "market", "mill_wheel", "altar", "totem", "tent_goblin", "tent_bandit", "campfire", "waystone",
-  "guild_flag", "guild_banner", "guild_chest", "strongbox", "door_sign", "grave",
+  "guild_flag", "guild_banner", "guild_chest", "strongbox", "door_sign", "grave", "chest",
 ]);
 
 export function buildSites(points: SitePoint[]): BuiltSites {
@@ -230,6 +230,15 @@ export function buildSites(points: SitePoint[]): BuiltSites {
         p.box(cx - 0.16, 1.2, cz - 0.11, cx + 0.16, 1.36, cz + 0.11, 0xa8a49e);
         p.box(cx - 0.07, 0.6, cz + 0.14, cx + 0.07, 0.86, cz + 0.16, 0x8fe6ff, ""); // rune
         out.lights.push({ x: cx, z: cz, radius: 1.6, strength: 0.4, flicker: 0.05 });
+        break;
+      }
+      case "chest": {
+        // A treasure chest in the wilds or a dungeon: banded wood, a brass lock, a glint.
+        p.box(cx - 0.32, 0, cz - 0.22, cx + 0.32, 0.34, cz + 0.22, 0x6a4424);
+        p.box(cx - 0.33, 0.34, cz - 0.23, cx + 0.33, 0.46, cz + 0.23, 0x7a5030);
+        for (const sx of [-0.22, 0.18]) p.box(cx + sx, 0, cz - 0.23, cx + sx + 0.05, 0.47, cz + 0.23, IRON);
+        p.box(cx - 0.05, 0.24, cz + 0.22, cx + 0.05, 0.36, cz + 0.24, BRASS);
+        out.lights.push({ x: cx, z: cz, radius: 0.9, strength: 0.15, flicker: 0.3 });
         break;
       }
       case "grave": {

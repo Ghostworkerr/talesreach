@@ -66,6 +66,7 @@ import { Mounts } from "./mounts.js";
 import { Wildkin } from "./wildkin.js";
 import { kinSpawnsFor, monsterSpawnsFor } from "../world/regionSpawns.js";
 import { capitalTownsfolk } from "../world/townsfolk.js";
+import { Chests } from "./chests.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -228,6 +229,16 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     strike: (sid, damage) => this.combat?.companionStrike(sid, damage) ?? null,
     mountsChanged: (sid) => this.mounts.sendOwned(sid),
+  });
+  /** Treasure chests in generated regions and dungeons (loot decided here). */
+  readonly chests: Chests = new Chests({
+    account: (sid) => this.accountBySession.get(sid),
+    player: (sid) => this.state?.players.get(sid),
+    map: (name) => this.maps[name],
+    reject: (client, reason) => this.reject(client, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
   });
   /** The optional quest arrow (owner request). */
   /** The main story every player follows (shared/saga.ts). */
@@ -1003,6 +1014,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       else if (this.crafting.isNode(msg.target)) this.crafting.gather(client, msg.target);
       else if (this.crafting.isFishingSpot(msg.target)) this.crafting.fish(client, msg.target);
       else if (this.isFire(client, msg.target)) client.send("openCraft", { station: "fire" });
+      else if (this.chests.isChest(client.sessionId, msg.target)) void this.chests.open(client, msg.target).catch(() => undefined);
       else void this.inn.useRoom(client, msg.target);
     });
     this.handle("requestSong", (client, msg) => void this.npcs?.requestSong(client, msg));
