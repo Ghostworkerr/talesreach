@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { PlayerId } from "./chat.js";
+import { KINGDOM_IDS, type KingdomId } from "./kingdoms.js";
+
+const KingdomField = z.enum(KINGDOM_IDS as [KingdomId, ...KingdomId[]]).optional();
 
 /**
  * Task 4.3: player-owned shops and the inn, the kingdom's treasury, and war.
@@ -98,9 +101,10 @@ export const GRANT_MAX = 500;
 /** The most the Monarch may grant in one day, all grants together. */
 export const GRANT_DAY_MAX = 1_000;
 export const GRANT_NOTE_MAX = 60;
-export const GrantMessage = z.object({ pid: PlayerId, coins: z.number().int().min(1).max(GRANT_MAX), note: z.string().max(GRANT_NOTE_MAX) }).strict();
+export const GrantMessage = z.object({ pid: PlayerId, coins: z.number().int().min(1).max(GRANT_MAX), note: z.string().max(GRANT_NOTE_MAX), kingdom: KingdomField }).strict();
 
 // --------------------------------------------------------------------------- war
+/** The Vale's old foe (its raiders strike the Vale's roads). Other kingdoms war on KINGDOMS[k].rivals. */
 export const RIVAL = { id: "thornmarch", name: "the Thornmarch", banner: "🦂" } as const;
 export const WAR_CHEST = 300;
 export const WAR_MS = 2 * 86_400_000;
@@ -114,12 +118,19 @@ export const WAR_GAP_MS = 7 * 86_400_000;
 /** Coins and Fame for each raider downed in war (paid by the crown at once). */
 export const RAIDER_BOUNTY = 4;
 export const WAR_HERO_KILLS = 10;
-export const DeclareWarMessage = z.object({}).strict();
-export const SuePeaceMessage = z.object({}).strict();
+/** War on one of the kingdom's rivals (default: its first, the Thornmarch for the Vale). */
+export const DeclareWarMessage = z.object({ foe: KingdomField, kingdom: KingdomField }).strict();
+export const SuePeaceMessage = z.object({ kingdom: KingdomField }).strict();
 
 export interface WarView {
   foe: string;
   banner: string;
+  /** Who the war is with ("" at peace, when the sheet shows the first rival). */
+  foeId: KingdomId | "";
+  /** Kingdoms war may be declared on (the kingdom's old rivals). */
+  rivals: { id: KingdomId; name: string; banner: string }[];
+  /** Wars other kingdoms have declared on this one. */
+  against: { id: KingdomId; name: string; banner: string; endsAt: number }[];
   /** 0 = at peace. */
   endsAt: number;
   score: number;

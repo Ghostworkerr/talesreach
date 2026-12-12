@@ -29,7 +29,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, CROWN_NPC, isNight, isGeneratedMap, worldMap, isIndoorMap, capitalAt } from "@talesreach/shared";
+  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, crownKingdomOf, isNight, isGeneratedMap, worldMap, isIndoorMap, capitalAt } from "@talesreach/shared";
 import { CampState, DishState, FurnitureState, MobState, WildKinState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -67,6 +67,7 @@ import { Wildkin } from "./wildkin.js";
 import { kinSpawnsFor, monsterSpawnsFor } from "../world/regionSpawns.js";
 import { capitalTownsfolk } from "../world/townsfolk.js";
 import { Chests } from "./chests.js";
+import { KingdomLaws } from "./kingdomLaws.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -229,6 +230,14 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     strike: (sid, damage) => this.combat?.companionStrike(sid, damage) ?? null,
     mountsChanged: (sid) => this.mounts.sendOwned(sid),
+    befriendBonus: (sid) => this.laws.befriendBonus(sid),
+  });
+  /** The kingdoms' own laws at work in their lands (bounties, the sanctuary). */
+  readonly laws: KingdomLaws = new KingdomLaws({
+    player: (sid) => this.state?.players.get(sid),
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    sendWallet: (client) => this.inn.sendWallet(client),
   });
   /** Treasure chests in generated regions and dungeons (loot decided here). */
   readonly chests: Chests = new Chests({
@@ -722,7 +731,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       romanceOptions: (sid, npc) => [
         ...this.romance.options(sid, npc),
         ...(npc === OFFICIANT ? [{ id: "orphanage:open", label: "🧸 Visit the orphanage" }, { id: "legacy:open", label: "🕯️ The family register" }] : []),
-        ...(npc === CROWN_NPC ? [{ id: "realm:open", label: "👑 Matters of the realm" }] : []),
+        ...(crownKingdomOf(npc) ? [{ id: "realm:open", label: "👑 Matters of the realm" }] : []),
       ],
     });
 
@@ -753,6 +762,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         this.quests.onKill(kind, sids);
         this.saga.onKill(kind, sids);
         this.wildkin.killed(sids);
+        void this.laws.onKill(kind, sids).catch(() => undefined);
         for (const sid of sids) this.reps.deed(sid, "kill");
       },
       extraTitles: (sid) => this.reps.titles(sid),
@@ -863,23 +873,23 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("familyCrest", (client, msg) => void this.family.setCrest(client, msg).catch(() => undefined));
     this.handle("childPlay", (client, msg) => void this.family.play(client, msg).catch(() => undefined));
     this.handle("familyInfo", (client) => this.family.sendView(client));
-    this.handle("realmInfo", (client) => this.realm.sendView(client));
-    this.handle("claimThrone", (client) => void this.realm.claim(client).catch(() => undefined));
-    this.handle("abdicate", (client) => void this.realm.abdicate(client).catch(() => undefined));
+    this.handle("realmInfo", (client, msg) => this.realm.sendView(client, msg));
+    this.handle("claimThrone", (client, msg) => void this.realm.claim(client, msg).catch(() => undefined));
+    this.handle("abdicate", (client, msg) => void this.realm.abdicate(client, msg).catch(() => undefined));
     this.handle("appoint", (client, msg) => void this.realm.appoint(client, msg).catch(() => undefined));
     this.handle("dismiss", (client, msg) => void this.realm.dismiss(client, msg).catch(() => undefined));
     this.handle("setPolicy", (client, msg) => void this.realm.setPolicy(client, msg).catch(() => undefined));
     this.handle("knight", (client, msg) => void this.realm.knight(client, msg).catch(() => undefined));
     this.handle("setStyle", (client, msg) => void this.realm.setStyle(client, msg).catch(() => undefined));
     this.handle("proclaim", (client, msg) => void this.realm.proclaim(client, msg).catch(() => undefined));
-    this.handle("standForCrown", (client) => void this.realm.stand(client).catch(() => undefined));
+    this.handle("standForCrown", (client, msg) => void this.realm.stand(client, msg).catch(() => undefined));
     this.handle("vote", (client, msg) => void this.realm.vote(client, msg).catch(() => undefined));
-    this.handle("rebel", (client) => void this.realm.rebel(client).catch(() => undefined));
+    this.handle("rebel", (client, msg) => void this.realm.rebel(client, msg).catch(() => undefined));
     this.handle("pledge", (client, msg) => void this.realm.pledge(client, msg).catch(() => undefined));
-    this.handle("challenge", (client) => void this.realm.challenge(client).catch(() => undefined));
+    this.handle("challenge", (client, msg) => void this.realm.challenge(client, msg).catch(() => undefined));
     this.handle("grant", (client, msg) => void this.realm.grant(client, msg).catch(() => undefined));
-    this.handle("declareWar", (client) => void this.realm.declareWar(client).catch(() => undefined));
-    this.handle("suePeace", (client) => void this.realm.suePeace(client).catch(() => undefined));
+    this.handle("declareWar", (client, msg) => void this.realm.declareWar(client, msg).catch(() => undefined));
+    this.handle("suePeace", (client, msg) => void this.realm.suePeace(client, msg).catch(() => undefined));
     this.handle("stallOpen", (client, msg) => void this.stalls.open(client, msg).catch(() => undefined));
     this.handle("stallRent", (client, msg) => void this.stalls.rent(client, msg).catch(() => undefined));
     this.handle("stallName", (client, msg) => void this.stalls.name(client, msg).catch(() => undefined));

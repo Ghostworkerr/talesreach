@@ -127,7 +127,7 @@ export function capitalTownsfolk(mapName: string, map: GameMap, kingdom: Kingdom
         point: "",
         text: ctx.talks === 0
           ? `Welcome to ${city}, seat of ${k.long}. ${k.motto} I keep the realm's affairs for ${k.regent} while the throne stands empty.`
-          : `${k.long[0]!.toUpperCase()}${k.long.slice(1)} is a land of ${k.theme}. Our own law here: ${k.law.name.toLowerCase()} — ${k.law.blurb.charAt(0).toLowerCase()}${k.law.blurb.slice(1)} The throne will take petitions in time.`,
+          : `${k.long[0]!.toUpperCase()}${k.long.slice(1)} is a land of ${k.theme}. Our own law here: ${k.law.name.toLowerCase()} — ${k.law.blurb.charAt(0).toLowerCase()}${k.law.blurb.slice(1)} Petitions for the crown and matters of the realm come to me.`,
         options: [{ id: "bye", label: "Long may it stand" }],
       }),
     });

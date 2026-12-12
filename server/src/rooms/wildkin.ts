@@ -28,6 +28,8 @@ export interface WildkinHooks {
   strike(sid: string, damage: number): string | null;
   /** Rideable kin changed (a kin grew up or was released). */
   mountsChanged(sid: string): void;
+  /** A kingdom's law makes befriending easier here (Verdance's sanctuary): a multiplier. */
+  befriendBonus?(sid: string): number;
 }
 
 interface Wild {
@@ -189,7 +191,7 @@ export class Wildkin {
     if (!item || !ITEMS[item.def]?.food) return this.h.reject(client, "not a treat");
     const def = KIN[w.species];
     const favourite = item.def === def.favourite;
-    const chance = befriendChance(def.rarity, favourite, this.h.husbandry(sid), w.calm);
+    const chance = Math.min(0.95, befriendChance(def.rarity, favourite, this.h.husbandry(sid), w.calm) * (this.h.befriendBonus?.(sid) ?? 1));
     const won = Math.random() < chance;
     const kin: KinRecord | null = won ? { id: `k${randomBytes(6).toString("hex")}`, species: w.species, name: def.name.split(" ").pop()!, level: 1, xp: 0, at: Date.now() } : null;
     w.busy = true;

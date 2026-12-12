@@ -24,7 +24,7 @@ import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePla
 import { HouseAccessMessage, HouseAdmitMessage, HouseBuyMessage, HouseCoinsMessage } from "./housing.js";
 import { NpcGiftMessage, RomanceMessage } from "./romance.js";
 import { BondEndMessage, BondRequestMessage, BondRespondMessage, FriendRemoveMessage, FriendRequestMessage, FriendRespondMessage } from "./bonds.js";
-import { AnswerChallengeMessage, AppointMessage, ChallengeMessage, DismissMessage, KnightMessage, PledgeMessage, ProclaimMessage, RebelMessage, SetPolicyMessage, SetStyleMessage, StandMessage, VoteMessage } from "./realm.js";
+import { AnswerChallengeMessage, AppointMessage, ChallengeMessage, DismissMessage, KnightMessage, PledgeMessage, ProclaimMessage, RealmActMessage, RealmInfoMessage, RebelMessage, SetPolicyMessage, SetStyleMessage, StandMessage, VoteMessage } from "./realm.js";
 import { DeclareWarMessage, GrantMessage, StallBuyMessage, StallLeaveMessage, StallNameMessage, StallOpenMessage, StallRentMessage, StallStockMessage, StallTakeMessage, SuePeaceMessage } from "./commerce.js";
 import { GreatHousesMessage, RetireMessage } from "./legacy.js";
 import { CalendarMessage, FestivalGiftMessage } from "./events.js";
@@ -130,9 +130,9 @@ export const ClientMessageSchemas = {
   familyCrest: FamilyCrestMessage,
   childPlay: ChildPlayMessage,
   familyInfo: EmptyMessage,
-  realmInfo: EmptyMessage,
-  claimThrone: EmptyMessage,
-  abdicate: EmptyMessage,
+  realmInfo: RealmInfoMessage,
+  claimThrone: RealmActMessage,
+  abdicate: RealmActMessage,
   appoint: AppointMessage,
   dismiss: DismissMessage,
   setPolicy: SetPolicyMessage,

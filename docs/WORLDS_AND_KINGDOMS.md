@@ -50,8 +50,9 @@ world grid, and its own theme:
 - Kingdoms occupy fixed blocks of the region grid around the Vale; their capitals are generated
   towns with an inn, market, smith and a throne hall. Outside the seven, the Wildlands go on
   forever (no kingdom: lawless further out).
-- Offices become per kingdom (`<kingdom>:monarch`, `<kingdom>:lord_<territory>`,
-  `<kingdom>:commander`), and one player still holds at most one office anywhere. Policies are
+- Offices are per kingdom (each kingdom has its own monarch and commander; the Vale also keeps its
+  two lords), and one player still holds at most one office anywhere. Messages may name a kingdom,
+  but the server decides which one you act for (your office's kingdom, else the land you stand on). Policies are
   looked up by the kingdom of the map you're on. Wars become kingdom against kingdom; Thornmarch
   stays the Vale's old rival.
 - The existing saved realm becomes the Vale's, so nothing is lost.

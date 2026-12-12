@@ -682,3 +682,18 @@ every spot where someone might give up:
 - A banner shows the kingdom's name, sign and motto when you cross into its land (or the
   Wildlands).
 - **Next:** the capitals' shops and inns working, chests to open, then per-kingdom offices/laws.
+
+## 2026-12-12 — Seven kingdoms with their own rulers and laws
+- The realm rules now run once per kingdom (server/rooms/realm.ts: one KingdomRealm each, a manager
+  routing messages): its own Monarch (High Jarl, Sultana, Dragonlord, Archdruid…) and Commander,
+  elections, rebellions, trials of arms in its capital, knights, decrees, regents, treasury, and
+  wars against its rivals. One office per player across all kingdoms. Crowns are petitioned at each
+  capital's Steward. The Vale is unchanged and keeps its saved state.
+- Each kingdom's monarch sets its own laws (`policyFor(kingdom, id)`), including its special law,
+  and three already work in their lands (server/rooms/kingdomLaws.ts): Thornmarch's hunter's bounty
+  on every kill, Emberfall's dragon-watch reward for fire beasts, Verdance's Wildkin sanctuary.
+- Realm panel: the kingdom you serve or stand in, with its banner, motto, offices and laws (★ its
+  own), and tabs to look at the other six.
+- Not yet: Frosthold's forge tithe, Sunreach's caravan toll and Saltmere's harbour fee wait for the
+  capitals' shops and markets; taxes still go to the Vale's treasury; no raiders in other wars.
+- Tests: tests/kingdoms-realm.test.ts, tests/laws.test.ts.
