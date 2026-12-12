@@ -668,3 +668,17 @@ every spot where someone might give up:
   tests/worlds.test.ts (kingdoms, gates both ways, walking into a region and back).
 - **Next:** chests to open, waystones out in the wilds, generated townsfolk, the six kingdoms'
   capitals, then per-kingdom offices and laws.
+
+## 2026-12-12 — The six kingdoms' capitals
+- Briarhold (Thornmarch), Hammerfast (Frosthold), Qasr Amber (Sunreach), Gullhaven (Saltmere),
+  Cinderspire (Emberfall) and Mossheart (Verdance) are walled towns stamped into their capital
+  regions (shared/worldgen/town.ts), each in its kingdom's style (dark timber, snow, sandstone,
+  harbour with piers, obsidian, grove with hedges): a square with a well, quest board and market
+  stalls, a throne hall with banners, an inn, smithy, store, cottages, torches; safe ground.
+- 14–24 townsfolk per capital (server/world/townsfolk.ts) with kingdom names, trades, daily
+  rounds and gossip about their land, law and rivals; a Steward by the throne hall and a Merchant
+  by the stalls. They move in when the capital is first visited.
+- Each capital has a waystone (WAYSTONES), so once found you can travel there and back.
+- A banner shows the kingdom's name, sign and motto when you cross into its land (or the
+  Wildlands).
+- **Next:** the capitals' shops and inns working, chests to open, then per-kingdom offices/laws.

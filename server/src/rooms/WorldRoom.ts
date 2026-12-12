@@ -29,7 +29,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, CROWN_NPC, isNight, isGeneratedMap, worldMap, isIndoorMap } from "@talesreach/shared";
+  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, CROWN_NPC, isNight, isGeneratedMap, worldMap, isIndoorMap, capitalAt } from "@talesreach/shared";
 import { CampState, DishState, FurnitureState, MobState, WildKinState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -65,6 +65,7 @@ import { Waystones } from "./waystones.js";
 import { Mounts } from "./mounts.js";
 import { Wildkin } from "./wildkin.js";
 import { kinSpawnsFor, monsterSpawnsFor } from "../world/regionSpawns.js";
+import { capitalTownsfolk } from "../world/townsfolk.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -1418,6 +1419,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       if (made.kind === "region") this.wildkin.addSpawns(kinSpawnsFor(mapName, map, made.biome));
     }
     this.crafting.addMap(mapName, map);
+    // A kingdom's capital: its townsfolk, steward and merchant move in.
+    const region = /^r_(-?\d+)_(-?\d+)$/.exec(mapName);
+    const capital = region ? capitalAt(Number(region[1]), Number(region[2])) : null;
+    if (capital && capital !== "vale") this.npcs?.addTownsfolk(mapName, map, capitalTownsfolk(mapName, map, capital));
     return map;
   }
 

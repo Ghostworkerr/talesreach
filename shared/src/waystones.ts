@@ -21,6 +21,14 @@ export const WAYSTONES: readonly Waystone[] = [
   // Task 5.1: the wild regions.
   { id: "greyspire", name: "Greyspire Foothills", map: "highpass", point: "waystone_greyspire" },
   { id: "saltcove", name: "Saltcove Heath", map: "saltcove", point: "waystone_saltcove" },
+  // The six kingdoms' capitals (docs/WORLDS_AND_KINGDOMS.md): generated towns, keep in step with
+  // KINGDOMS capitals in kingdoms.ts and the town generator's `waystone_<kingdom>` points.
+  { id: "thornmarch", name: "Briarhold (Thornmarch)", map: "r_-5_0", point: "waystone_thornmarch" },
+  { id: "frosthold", name: "Hammerfast (Frosthold)", map: "r_0_-5", point: "waystone_frosthold" },
+  { id: "sunreach", name: "Qasr Amber (Sunreach)", map: "r_0_5", point: "waystone_sunreach" },
+  { id: "saltmere", name: "Gullhaven (Saltmere)", map: "r_5_0", point: "waystone_saltmere" },
+  { id: "emberfall", name: "Cinderspire (Emberfall)", map: "r_5_-5", point: "waystone_emberfall" },
+  { id: "verdance", name: "Mossheart (Verdance)", map: "r_-5_5", point: "waystone_verdance" },
 ];
 export const WAYSTONE_IDS = WAYSTONES.map((w) => w.id) as [string, ...string[]];
 /** How close you must be to find a waystone or use it. */

@@ -1245,3 +1245,13 @@ body.chatting .action-btn { visibility: hidden; }
 .kin-ask input { width: 100%; box-sizing: border-box; min-height: 36px; font-size: 15px; margin: 6px 0; }
 .kin-ask .row { display: flex; justify-content: flex-end; gap: 6px; }
 .stable-panel .need { font-size: 11px; color: #8a3b2a; white-space: nowrap; }
+
+/* Entering a kingdom (docs/WORLDS_AND_KINGDOMS.md): its banner, sign and motto. */
+.land-banner { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 28px 12px; pointer-events: none; z-index: 20;
+  background: linear-gradient(180deg, var(--b1), color-mix(in srgb, var(--b1) 70%, #000)); border: 3px solid var(--b2); border-radius: 6px 6px 18px 18px; color: #fff3d6; text-shadow: 0 2px 2px #000; box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: land-in 600ms ease-out; transition: opacity .8s ease; }
+.land-banner .sigil { font-size: 28px; }
+.land-banner b { font: 700 22px Georgia, serif; letter-spacing: .5px; }
+.land-banner em { font-size: 12px; opacity: .9; }
+.land-banner.leaving { opacity: 0; }
+@keyframes land-in { from { opacity: 0; transform: translate(-50%, -14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-height: 440px) { .land-banner { top: 14%; padding: 6px 18px 8px; } .land-banner b { font-size: 17px; } .land-banner .sigil { font-size: 20px; } }

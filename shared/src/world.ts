@@ -4,8 +4,8 @@
  * Server and client both go through `worldMap` so they build the exact same land.
  */
 import { INDOOR_MAPS, MAP_TITLES } from "./constants.js";
-import { KINGDOMS, kingdomOfRegion } from "./kingdoms.js";
-import { generateMap, setBiomeRule, type GeneratedMap } from "./worldgen/index.js";
+import { KINGDOMS, capitalAt, kingdomOfRegion, type KingdomId } from "./kingdoms.js";
+import { generateMap, setBiomeRule, setCapitalRule, type GeneratedMap, type TownStyle } from "./worldgen/index.js";
 import type { TiledObjectJson } from "./worldgen/index.js";
 
 /** Everyone's world. Changing it would move every hill and river, so it never changes. */
@@ -23,6 +23,16 @@ export const VALE_GATES = {
   south: { map: "crossroads", door: "gate_south", arrive: "gate_south_arrive", region: "r_0_1", spot: "from_n" },
 } as const;
 
+/** How each kingdom's capital is built (the Vale's capital is the hand-made Crossroads). */
+export const CAPITAL_STYLES: Record<Exclude<KingdomId, "vale">, TownStyle> = {
+  thornmarch: "timber",
+  frosthold: "snow",
+  sunreach: "sandstone",
+  saltmere: "harbour",
+  emberfall: "obsidian",
+  verdance: "grove",
+};
+
 let configured = false;
 /** Kingdoms shape the land: each one's regions use its own biomes. */
 export function configureWorld() {
@@ -31,6 +41,12 @@ export function configureWorld() {
   setBiomeRule((rx, ry) => {
     const k = kingdomOfRegion(rx, ry);
     return k ? [...KINGDOMS[k].biomes] : null;
+  });
+  setCapitalRule((rx, ry) => {
+    const k = capitalAt(rx, ry);
+    if (!k || k === "vale") return null;
+    const def = KINGDOMS[k];
+    return { kingdom: k, name: def.capital.name, banner: [def.banner[0], def.banner[1]], style: CAPITAL_STYLES[k] };
   });
 }
 

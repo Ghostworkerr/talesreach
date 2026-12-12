@@ -51,7 +51,7 @@ import {
   levelFromXp,
   type SkillId,
   KIN,
-  isKinSpecies, isIndoorMap } from "@talesreach/shared";
+  isKinSpecies, isIndoorMap, KINGDOMS, kingdomOfMap } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
 import { showAgeGate } from "../ui/ageGate";
@@ -418,6 +418,7 @@ export class WorldScene extends Phaser.Scene {
     this.atHome = false;
     this.drawSpouse();
     this.household = null;
+    this.kingdomBanner(name);
     this.drawChildren();
   }
 
@@ -2356,6 +2357,38 @@ export class WorldScene extends Phaser.Scene {
     return levelFromXp(this.skillXp[id] ?? 0);
   }
 
+  /** The kingdom (or the Wildlands) you were last in; a banner when it changes. */
+  private lastLand: string | undefined;
+
+  private kingdomBanner(map: string) {
+    if (isIndoorMap(map)) return;
+    const k = kingdomOfMap(map);
+    const land = k ?? "wild";
+    if (this.lastLand === undefined || this.lastLand === land) {
+      this.lastLand = land;
+      return;
+    }
+    this.lastLand = land;
+    const root = document.getElementById("ui");
+    if (!root) return;
+    const def = k ? KINGDOMS[k] : null;
+    const el = document.createElement("div");
+    el.className = "land-banner";
+    el.style.setProperty("--b1", `#${(def?.banner[0] ?? 0x3a3a3a).toString(16).padStart(6, "0")}`);
+    el.style.setProperty("--b2", `#${(def?.banner[1] ?? 0x9a8a6a).toString(16).padStart(6, "0")}`);
+    el.innerHTML = def
+      ? `<span class="sigil">${def.sigil}</span><b></b><em></em>`
+      : `<span class="sigil">⚔️</span><b>The Wildlands</b><em>No crown rules here. Watch your back.</em>`;
+    if (def) {
+      el.querySelector("b")!.textContent = def.long.replace(/^the /, "The ");
+      el.querySelector("em")!.textContent = `${def.motto} · a land of ${def.theme}`;
+    }
+    root.append(el);
+    audio.play("jingleQuest", { volume: 0.35 });
+    setTimeout(() => el.classList.add("leaving"), 4200);
+    setTimeout(() => el.remove(), 5000);
+  }
+
   /** Sitting or lying (server pose): the way the server turned you to face, for the 3D figure. */
   private poseHeading(p: { action?: string; faceX?: number; faceY?: number } | undefined): number | undefined {
     if (!p?.action || !isPose(p.action)) return undefined;
@@ -2990,7 +3023,9 @@ export class WorldScene extends Phaser.Scene {
     const zone = zoneAt(this.map, me.x, me.y);
     if (zone === this.zone) return;
     this.zone = zone;
-    const zoneMood = (zone?.props.mood as Mood | undefined) ?? "day";
+    // Capitals' towns say "town": the cheerful daytime music suits them.
+    const rawMood = zone?.props.mood === "town" ? "day" : zone?.props.mood;
+    const zoneMood = (rawMood as Mood | undefined) ?? "day";
     const mood: Mood = zoneMood === "day" && this.night ? "night" : zoneMood;
     const amb = (zone?.props.ambience as AmbienceLayer | undefined) ?? "forest";
     this.surface = (zone?.props.surface as Surface | undefined) ?? "grass";

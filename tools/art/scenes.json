@@ -1,4 +1,7 @@
 [
+  { "id": "capital-thornmarch", "label": "Briarhold, capital of Thornmarch", "map": "r_-5_0", "x": 48, "y": 46, "cast": "solo", "zoom": 0.7 },
+  { "id": "capital-frosthold", "label": "Hammerfast, capital of Frosthold", "map": "r_0_-5", "x": 48, "y": 46, "cast": "solo", "zoom": 0.7 },
+  { "id": "capital-sunreach", "label": "Qasr Amber, capital of Sunreach", "map": "r_0_5", "x": 48, "y": 46, "cast": "solo", "zoom": 0.7 },
   { "id": "region", "label": "A generated region (r_0_1, south of the Crossroads)", "map": "r_0_1", "x": 48, "y": 6, "cast": "solo" },
   { "id": "region-far", "label": "A far generated region (r_4_-5, Emberfall)", "map": "r_4_-5", "x": 48, "y": 48, "cast": "solo", "zoom": 0.6 },
   { "id": "dungeon", "label": "A generated dungeon floor", "map": "d_0_1_1_1", "x": 30, "y": 30, "cast": "solo" },

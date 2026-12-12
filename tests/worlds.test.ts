@@ -125,3 +125,41 @@ describe("walking out into the world", () => {
     room.leave();
   });
 });
+
+describe("the kingdoms' capitals", () => {
+  it("each of the six capitals fills with townsfolk, a steward and a merchant when first visited, and they talk", async () => {
+    setAccountStore(liveStore);
+    const { token } = await post("/guest", { dob: "1990-01-01" });
+    await post("/profile", { name: "Envoy", appearance: DEFAULT_APPEARANCE }, token);
+    const room: Room = await new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(WORLD_ROOM, { token });
+    const dialogs: { speaker: string; text: string }[] = [];
+    room.onMessage("*", (type, msg) => {
+      if (type === "dialog") dialogs.push(msg as { speaker: string; text: string });
+    });
+    await wait(300);
+    const wr = matchMaker.getLocalRoomById(room.roomId) as unknown as WorldRoom;
+    for (const id of KINGDOM_IDS) {
+      if (id === "vale") continue;
+      const c = KINGDOMS[id].capital;
+      const name = `r_${c.x}_${c.y}`;
+      wr.ensureMap(name);
+      const here: string[] = [];
+      wr.state.npcs.forEach((n, nid) => {
+        if (n.map === name) here.push(nid);
+      });
+      expect(here.length, `${id} townsfolk`).toBeGreaterThanOrEqual(12);
+      expect(here).toContain(`cap_${id}_regent`);
+    }
+    // Talk to the Thornmarch steward.
+    const c = KINGDOMS.thornmarch.capital;
+    const name = `r_${c.x}_${c.y}`;
+    const steward = wr.state.npcs.get("cap_thornmarch_regent")!;
+    Object.assign(wr.state.players.get(room.sessionId)!, { map: name, x: steward.x, y: steward.y + 10 });
+    await wait(200);
+    room.send("interact", { target: "cap_thornmarch_regent" });
+    await wait(300);
+    expect(dialogs.at(-1)?.text).toContain("Briarhold");
+    room.leave();
+  });
+});
+

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTerrain, parseTiledMap, walkableKind, kindAt, type GameMap, type MapZone } from "@talesreach/shared";
+import { KINGDOMS, KINGDOM_IDS, parseTerrain, parseTiledMap, walkableKind, kindAt, type GameMap, type MapZone } from "@talesreach/shared";
 // @ts-expect-error plain JS build tool (no type declarations)
 import { chunkMap as toolChunkMap } from "../tools/maps/build-chunks.mjs";
 import {
@@ -7,6 +7,7 @@ import {
   isRegionName, parseDungeonName, parseRegionName, regionAt, setBiomeRule, type RegionSide,
 } from "../shared/src/worldgen/index.js";
 import { EDGE_SETS, gidsOf } from "../shared/src/worldgen/tiles.js";
+import { configureWorld, worldMap } from "../shared/src/world.js";
 
 const SEED = 20261212;
 const T = 16;
@@ -288,5 +289,78 @@ describe("world generator: dungeons", () => {
       lastDanger = danger;
       expect(g.danger).toBe(danger);
     }
+  });
+});
+
+describe("world generator: kingdom capitals", () => {
+  // The shared world wires the capitals (and the kingdoms' biomes) in; this block runs last.
+  const capitals = KINGDOM_IDS.filter((k) => k !== "vale").map((k) => ({ k, ...KINGDOMS[k].capital }));
+  const overlaps = (a: MapZone, b: MapZone) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  it("stamps a safe walled town with everything in it, all reachable, in all six capitals", () => {
+    configureWorld();
+    expect(capitals).toHaveLength(6);
+    for (const c of capitals) {
+      const g = worldMap(`r_${c.x}_${c.y}`)!;
+      const where = `${c.k} (${g.biome})`;
+      expect(g.title.startsWith(c.name), where).toBe(true);
+      const map = parseTiledMap(g.tmj);
+      const town = map.zones.find((z) => z.type === "zone" && z.name === c.name)!;
+      expect(town, where).toBeTruthy();
+      expect(town.props).toMatchObject({ name: c.name, mood: "town", danger: "safe" });
+      // The town's zone comes before the region-wide one (zoneAt finds the first).
+      expect(map.zones.indexOf(town)).toBeLessThan(map.zones.findIndex((z) => z.name === "region"));
+      const inTown = (p: { x: number; y: number }) => p.x >= town.x && p.x < town.x + town.width && p.y >= town.y && p.y < town.y + town.height;
+      for (const z of map.zones) if (z.type === "spawn" || z.type === "kin") expect(overlaps(z, town), `${where} ${z.name} in town`).toBe(false);
+
+      const reach = reachFrom(map, point(map, "from_n")!);
+      const need = (name: string, type: string, solid: boolean) => {
+        const p = point(map, name);
+        expect(p?.type, `${where} ${name}`).toBe(type);
+        expect(inTown(p!), `${where} ${name} in town`).toBe(true);
+        const [tx, ty] = tileOf(p!);
+        if (solid) expect(nextToReach(map, reach, tx, ty), `${where} ${name} reachable`).toBe(true);
+        else expect(reached(map, reach, tx, ty), `${where} ${name} reachable`).toBe(true);
+        return p!;
+      };
+      need("well", "well", true);
+      need("quest_board", "quest_board", true);
+      need(`market_${c.k}`, "market", true);
+      need("throne", "throne", false);
+      need("regent_spot", "npc_spot", false);
+      need("merchant_spot", "npc_spot", false);
+      const stone = need(`waystone_${c.k}`, "waystone", true);
+      const arrive = need(`waystone_${c.k}_arrive`, "arrival", false);
+      expect(arrive.x).toBe(stone.x);
+      expect(arrive.y).toBeGreaterThan(stone.y);
+      const folk = map.points.filter((p) => /^townsfolk_\d+$/.test(p.name));
+      expect(folk.length, where).toBeGreaterThanOrEqual(14);
+      expect(folk.length, where).toBeLessThanOrEqual(24);
+      for (const p of folk) need(p.name, "npc_spot", false);
+      // The ways in and out still work, and the roads still join all four openings through the town.
+      for (const side of ["n", "s", "e", "w"]) {
+        const [tx, ty] = tileOf(point(map, `from_${side}`)!);
+        expect(reached(map, reach, tx, ty), `${where} from_${side}`).toBe(true);
+        for (const [dx, dy] of zoneTiles(door(map, `exit_${side}`)!)) expect(reached(map, reach, dx, dy), `${where} exit_${side}`).toBe(true);
+      }
+      for (const p of map.points) {
+        const [tx, ty] = tileOf(p);
+        if (p.type === "arrival" || p.type === "dungeon_entry" || p.type === "chest" || p.type === "npc_spot") expect(reached(map, reach, tx, ty), `${where} ${p.name}`).toBe(true);
+        if (p.type.startsWith("node_") || p.type === "water" || p.type === "campfire") expect(nextToReach(map, reach, tx, ty), `${where} ${p.name}`).toBe(true);
+      }
+      // Buildings' doors are painted on: no door zones inside the town.
+      for (const z of map.zones.filter((z) => z.type === "door")) expect(overlaps(z, town), `${where} door ${z.name}`).toBe(false);
+    }
+  });
+
+  it("builds the same capital every time, and only where the rule says", () => {
+    configureWorld();
+    const c = capitals[0]!;
+    const a = JSON.stringify(generateRegion(SEED, c.x, c.y).tmj);
+    clearGeneratedMaps();
+    expect(JSON.stringify(generateRegion(SEED, c.x, c.y).tmj)).toBe(a);
+    expect(regionAt(SEED, c.x, c.y).capital?.kingdom).toBe(c.k);
+    expect(regionAt(SEED, c.x + 1, c.y).capital).toBeNull();
+    expect(parseTiledMap(generateRegion(SEED, c.x + 1, c.y).tmj).points.some((p) => p.type === "throne")).toBe(false);
   });
 });

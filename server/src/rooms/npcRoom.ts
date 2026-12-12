@@ -2,7 +2,7 @@ import type { Client } from "@colyseus/core";
 import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, type GameMap, npcLook } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
-import { NPC_DEFS, NpcBrain } from "../world/npcs.js";
+import { NPC_DEFS, NpcBrain, type NpcDef } from "../world/npcs.js";
 import { bardDialog, captainDialog, fenceDialog, grocerDialog, guardDialog, hostDialog, innkeeperDialog, millerDialog, priestessDialog, smithDialog, memoryLine, serverDialog, townsfolkDialog, TOWNSFOLK_IDS, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
 import type { Recall } from "../world/memory.js";
 import { NpcState, type WorldState } from "./WorldState.js";
@@ -45,18 +45,34 @@ export class Npcs {
   /** NPCs standing still until a time (someone is working a shift for them). */
   private readonly heldUntil = new Map<string, number>();
 
+  /** Townsfolk of generated places (the kingdoms' capitals): what each one says. */
+  private readonly extraDialog = new Map<string, (name: string, ctx: TalkContext) => Dialog>();
+
   constructor(private readonly room: RoomHooks) {
     for (const def of NPC_DEFS) {
       const mapName = def.map ?? room.mapName;
       const map = mapName === room.mapName ? room.map : room.maps?.[mapName];
       if (!map) continue; // that map isn't served here
-      const brain = new NpcBrain(def, map);
-      this.brains.set(def.id, brain);
-      this.mapOf.set(def.id, mapName);
-      const s = new NpcState();
-      Object.assign(s, { name: def.name, title: def.title, frame: def.frame, map: mapName, x: brain.x, y: brain.y, activity: brain.activity });
-      Object.assign(s, npcLook(def.id, { guard: def.title === "Watch" || def.title === "Captain", old: /elder|old|grand/i.test(def.name + def.title) }));
-      room.state.npcs.set(def.id, s);
+      this.addNpc(def, mapName, map);
+    }
+  }
+
+  private addNpc(def: NpcDef, mapName: string, map: GameMap) {
+    const brain = new NpcBrain(def, map);
+    this.brains.set(def.id, brain);
+    this.mapOf.set(def.id, mapName);
+    const s = new NpcState();
+    Object.assign(s, { name: def.name, title: def.title, frame: def.frame, map: mapName, x: brain.x, y: brain.y, activity: brain.activity });
+    Object.assign(s, npcLook(def.id, { guard: def.title === "Watch" || def.title === "Captain" || def.title === "Guard", old: /elder|old|grand|steward/i.test(def.name + def.title) }));
+    this.room.state.npcs.set(def.id, s);
+  }
+
+  /** People who live in a generated place (docs/WORLDS_AND_KINGDOMS.md), added when it's first visited. */
+  addTownsfolk(mapName: string, map: GameMap, people: { def: NpcDef; dialog: (name: string, ctx: TalkContext) => Dialog }[]) {
+    for (const p of people) {
+      if (this.brains.has(p.def.id)) continue;
+      this.addNpc(p.def, mapName, map);
+      this.extraDialog.set(p.def.id, p.dialog);
     }
   }
 
@@ -131,7 +147,7 @@ export class Npcs {
       smith: smithDialog, grocer: grocerDialog, priestess: priestessDialog, captain: captainDialog, miller: millerDialog, host: hostDialog,
       ...Object.fromEntries(TOWNSFOLK_IDS.map((t) => [t, townsfolkDialog(t)])),
     };
-    const dialog = make[id]?.(npc.def.name, ctx);
+    const dialog = (make[id] ?? this.extraDialog.get(id))?.(npc.def.name, ctx);
     if (!dialog) return;
     // The first chat of a visit: a word about what they remember (task 2.10).
     if (talks === 0 && memory) {

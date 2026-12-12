@@ -21,10 +21,11 @@ export { TILE_COLOURS } from "./colours.js";
 export { MAX_DEPTH, dungeonName, generateDungeon, isDungeonName, parseDungeonName, type DungeonInfo, type GeneratedDungeon } from "./dungeon.js";
 export {
   MAX_COORD, OPENING, POI_KINDS, REGION_SIZE, arrivalName, biomeFor, climateAt, dangerAt as regionDanger, dangerWord, dungeonThemeOf,
-  generateRegion, isRegionName, neighbourName, parseRegionName, regionAt, regionKey, regionName, setBiomeRule,
+  capitalOf, generateRegion, isRegionName, neighbourName, parseRegionName, regionAt, regionKey, regionName, setBiomeRule, setCapitalRule,
   OPPOSITE as OPPOSITE_SIDE, SIDES as REGION_SIDES,
-  type BiomeRule, type Climate as RegionClimate, type DungeonTheme, type GeneratedRegion, type PoiKind, type RegionInfo, type Side as RegionSide,
+  type BiomeRule, type CapitalRule, type Climate as RegionClimate, type DungeonTheme, type GeneratedRegion, type PoiKind, type RegionInfo, type Side as RegionSide,
 } from "./region.js";
+export { TOWN_H, TOWN_STYLES, TOWN_W, bannerTile, townRect, type CapitalSpec, type TownStyle } from "./town.js";
 export { seedOf as worldSeedOf, type WorldSeed } from "./random.js";
 
 /** Is this a generated map's name (a region or a dungeon floor)? (Syntax only: a dungeon may still not exist.) */

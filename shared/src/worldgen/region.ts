@@ -22,6 +22,7 @@
 import { BIOMES, BIOME_IDS, NAME_ADJ_COMMON, isBiomeId, type BiomeDef, type BiomeId } from "./biomes.js";
 import { MapBuilder, cheapestWay, floodFill, type TmjMap } from "./builder.js";
 import { fbm, hash, hash01, hash3, pick, pickWeighted, randInt, rngFor, seedOf, valueNoise, type Rng, type WorldSeed } from "./random.js";
+import { stampTown, townRect, type CapitalSpec } from "./town.js";
 import { EDGE_SETS, LAVA_GIDS, SMALL_TREES, T, TREES, WALLS, paintTerrain, rpg, type TreeKind, type WallStyle } from "./tiles.js";
 
 export const REGION_SIZE = 96;
@@ -81,7 +82,18 @@ export function setBiomeRule(rule: BiomeRule | null) {
   biomeRule = rule;
   ruleVersion++;
 }
-/** Changes whenever the biome rule does (for caches). */
+/** Lets the realm rules make a region a kingdom's capital (a walled town in its middle). */
+export type CapitalRule = (rx: number, ry: number) => CapitalSpec | null | undefined;
+let capitalRule: CapitalRule | null = null;
+/** Set (or clear) the capital rule. Generated maps made before are forgotten (see generateMap). */
+export function setCapitalRule(rule: CapitalRule | null) {
+  capitalRule = rule;
+  ruleVersion++;
+}
+/** The capital standing in this region, if any. */
+export const capitalOf = (rx: number, ry: number): CapitalSpec | null => capitalRule?.(rx, ry) ?? null;
+
+/** Changes whenever the biome or capital rule does (for caches). */
 export const biomeRuleVersion = (): number => ruleVersion;
 
 export interface Climate {
@@ -138,6 +150,8 @@ export interface RegionInfo {
   climate: Climate;
   /** How many dungeon mouths (0..2). */
   dungeons: number;
+  /** The kingdom's capital town, if this region holds one. */
+  capital: CapitalSpec | null;
 }
 
 /** What a region is, without building it (cheap). */
@@ -152,10 +166,11 @@ export function regionAt(worldSeed: WorldSeed, rx: number, ry: number): RegionIn
   const noun = pick(r, B.names.noun);
   let adj = pick(r, adjs);
   if (noun.includes(adj)) adj = pick(r, B.names.adj);
-  const placeName = `${adj} ${noun}`;
+  const capital = capitalOf(rx, ry);
+  const placeName = capital ? capital.name : `${adj} ${noun}`;
   const roll = hash01(S, rx, ry, 31);
   const dungeons = roll < 0.35 ? 0 : roll < 0.82 ? 1 : 2;
-  return { name: regionName(rx, ry), rx, ry, biome, danger: dangerAt(rx, ry), title: `${placeName} (${B.name})`, placeName, climate, dungeons };
+  return { name: regionName(rx, ry), rx, ry, biome, danger: dangerAt(rx, ry), title: `${placeName} (${B.name})`, placeName, climate, dungeons, capital };
 }
 
 /** Law in the land: far out it is lawless. (The realm rules may know better per kingdom.) */
@@ -259,7 +274,12 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
     const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2 + 1;
     for (let i = 0; i <= steps; i++) brush(Math.round(x0 + ((x1 - x0) * i) / steps), Math.round(y0 + ((y1 - y0) * i) / steps));
   };
-  const hub = { x: 48 + randInt(r, -8, 8), y: 48 + randInt(r, -8, 8) };
+  const cap = info.capital;
+  const town = cap ? townRect(W, H) : null;
+  /** Inside the capital's town (grown by a margin)? */
+  const inTown = (x: number, y: number, margin: number) => !!town && x >= town.x0 - margin && x <= town.x1 + margin && y >= town.y0 - margin && y <= town.y1 + margin;
+  const randomHub = { x: 48 + randInt(r, -8, 8), y: 48 + randInt(r, -8, 8) };
+  const hub = cap ? { x: 47, y: 47 } : randomHub;
   for (const side of SIDES) {
     const vertical = side === "n" || side === "s";
     const along = (t: number): [number, number] => (side === "n" ? [0, t] : side === "s" ? [0, H - 1 - t] : side === "w" ? [t, 0] : [W - 1 - t, 0]);
@@ -275,7 +295,8 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
     let py = vertical ? sy0 : 47;
     for (let k = 1; k <= 4; k++) {
       const f = k / 4;
-      const jitter = k < 4 ? (r() - 0.5) * 14 : 0;
+      const wobble = k < 4 ? (r() - 0.5) * 14 : 0;
+      const jitter = cap ? 0 : wobble; // capitals: straight roads to the town gates
       const nx = px + (hub.x - px) * f + (vertical ? jitter : 0);
       const ny = py + (hub.y - py) * f + (vertical ? 0 : jitter);
       line(Math.round(px), Math.round(py), Math.round(nx), Math.round(ny));
@@ -317,7 +338,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const v = Math.abs(x - cx) + Math.abs(y - cy) + (fbm(seaSeed, (ox + x) / 10, (oy + y) / 10, 3) - 0.5) * 22;
-        if (v < 44 && roadDist[idx(x, y)]! > 2) water[idx(x, y)] = 1;
+        if (v < 44 && roadDist[idx(x, y)]! > 2 && !inTown(x, y, 3)) water[idx(x, y)] = 1;
         else if (v < 51) beach[idx(x, y)] = 1;
       }
     }
@@ -328,7 +349,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
     for (let y = 6; y < H - 6; y++) {
       for (let x = 6; x < W - 6; x++) {
         const i = idx(x, y);
-        if (fW[i]! > thr && roadDist[i]! > 2 && Math.abs(x - hub.x) + Math.abs(y - hub.y) > 6) water[i] = 1;
+        if (fW[i]! > thr && roadDist[i]! > 2 && Math.abs(x - hub.x) + Math.abs(y - hub.y) > 6 && !inTown(x, y, 3)) water[i] = 1;
       }
     }
   }
@@ -341,7 +362,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
     const wet = distanceFrom(W, H, water, 3);
     paintTerrain(W, H, (x, y) => {
       const i = idx(x, y);
-      if (roadDist[i]! < 2 || wet[i]! < 1) return false;
+      if (roadDist[i]! < 2 || wet[i]! < 1 || inTown(x, y, 1)) return false;
       return beach[i] === 1 || (B.sea && wet[i]! < 2) || (!B.sea && fP[i]! > thr);
     }, patchSet, putGround);
     if (B.sea && B.patch && B.patch.set !== "SAND") {
@@ -351,7 +372,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
   }
   const isWater = paintTerrain(W, H, (x, y) => water[idx(x, y)] === 1, setOf(B.waterSet), putGround, (x, y) => {
     const i = idx(x, y);
-    return roadDist[i]! > 2 && x > 5 && y > 5 && x < W - 6 && y < H - 6 && Math.abs(x - hub.x) + Math.abs(y - hub.y) > 6;
+    return roadDist[i]! > 2 && x > 5 && y > 5 && x < W - 6 && y < H - 6 && Math.abs(x - hub.x) + Math.abs(y - hub.y) > 6 && !inTown(x, y, 3);
   });
   const isSea = (x: number, y: number) => B.sea && isWater(x, y);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isWater(x, y)) m.solid(x, y);
@@ -365,7 +386,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
   }
 
   // ---- the road itself ----
-  const isRoad = paintTerrain(W, H, (x, y) => road[idx(x, y)] === 1 && !isWater(x, y), setOf(B.path), putGround);
+  const isRoad = paintTerrain(W, H, (x, y) => road[idx(x, y)] === 1 && !isWater(x, y) && !inTown(x, y, 0), setOf(B.path), putGround);
 
   // ---- trees, rocks, bushes, flowers ----
   const treeKind = (x: number, y: number): TreeKind => {
@@ -424,7 +445,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = idx(x, y);
-      if (border[i] || isWater(x, y) || isRoad(x, y) || nearHub(x, y, 3) || inOpening(x, y, 12)) continue;
+      if (border[i] || isWater(x, y) || isRoad(x, y) || nearHub(x, y, 3) || inOpening(x, y, 12) || inTown(x, y, 2)) continue;
       const nearRoad = roadDist[i]! < 2;
       const d = dice(x, y, 3);
       const wood = fF[i]! > thrF;
@@ -437,8 +458,11 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
     }
   }
 
-  // ---- openings, doors and arrival points ----
+  // ---- the capital's town ----
   const required: [number, number][] = [];
+  if (cap && town) required.push(...stampTown(m, cap, rngFor(S, rx, ry, 1200), town.x0, town.y0).required);
+
+  // ---- openings, doors and arrival points ----
   for (const side of SIDES) {
     for (let a = OPENING.from; a <= OPENING.to; a++) {
       for (let t = 0; t <= 6; t++) {
@@ -458,7 +482,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
   }
   required.push([hub.x, hub.y]);
   // A signpost at the crossing.
-  for (let k = 0; k < 40; k++) {
+  for (let k = 0; k < (cap ? 0 : 40); k++) {
     const x = hub.x + ((k % 7) - 3);
     const y = hub.y + (Math.floor(k / 7) - 3);
     if (!isRoad(x, y) && roadDist[idx(x, y)] === 1 && !busy(x, y) && !isWater(x, y) && !m.get("above", x, y)) {
@@ -472,7 +496,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
   const sites: { x: number; y: number; r: number }[] = [];
   const siteOk = (x: number, y: number, rad: number, minRoad: number) => {
     if (x - rad < 6 || y - rad < 6 || x + rad > W - 7 || y + rad > H - 7) return false;
-    if (roadDist[idx(x, y)]! < minRoad || nearHub(x, y, rad + 5)) return false;
+    if (roadDist[idx(x, y)]! < minRoad || nearHub(x, y, rad + 5) || inTown(x, y, rad + 3)) return false;
     for (const side of SIDES) {
       const [ax, ay] = arrival[side];
       if (Math.abs(ax - x) <= rad + 8 && Math.abs(ay - y) <= rad + 8) return false;
@@ -668,7 +692,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
   const reserved = (x: number, y: number) => {
     for (const side of SIDES) if (Math.abs(arrival[side][0] - x) <= 4 && Math.abs(arrival[side][1] - y) <= 4) return true;
     for (const s of sites) if (Math.abs(s.x - x) <= s.r + 1 && Math.abs(s.y - y) <= s.r + 1) return true;
-    return nearHub(x, y, 3) || inOpening(x, y, 10);
+    return nearHub(x, y, 3) || inOpening(x, y, 10) || inTown(x, y, 2);
   };
   const nodes: { x: number; y: number }[] = [];
   const rn = rngFor(S, rx, ry, 101);
@@ -728,6 +752,7 @@ export function generateRegion(worldSeed: WorldSeed, rx: number, ry: number): Ge
     const cy = y + h / 2;
     for (const side of SIDES) if (Math.abs(arrival[side][0] - cx) < awayFromArrivals && Math.abs(arrival[side][1] - cy) < awayFromArrivals) return false;
     for (const o of rects) if (x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h) return false;
+    if (town && x <= town.x1 && town.x0 < x + w && y <= town.y1 && town.y0 < y + h) return false;
     let open = 0;
     for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) if (finalReach[idx(xx, yy)]) open++;
     return open >= w * h * 0.5;

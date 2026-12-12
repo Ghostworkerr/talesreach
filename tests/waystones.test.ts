@@ -29,7 +29,8 @@ describe("map pictures, waystones and routes", () => {
 
   it("every waystone stands on its map with a walkable arrival spot", () => {
     for (const w of WAYSTONES) {
-      const m = maps[w.map]!;
+      // The capitals' stones stand in generated towns (docs/WORLDS_AND_KINGDOMS.md).
+      const m = maps[w.map] ?? loadMap(w.map);
       expect(m.points.find((p) => p.name === w.point && p.type === "waystone"), w.id).toBeDefined();
       expect(m.points.find((p) => p.name === `${w.point}_arrive`), w.id).toBeDefined();
     }
