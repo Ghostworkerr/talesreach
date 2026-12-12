@@ -126,6 +126,7 @@ export class MarketPanel {
       const suggest = pricing ? Math.max(1, (ITEMS[pricing.def]?.value ?? 1) * pricing.qty) : 0;
       body =
         `<p class="note">Listing costs ${listingFee(100)} coins per 100 (at least 1). When it sells, the post keeps ${policy.salesTax}% (set by the crown) and the rest is yours — even while you're away. Up to 8 at a time, for a week.</p>` +
+        ((this.view as MarketView & { toll?: number })?.toll ? `<p class="note">☀️ Sunreach's caravan toll: buyers here pay ${(this.view as MarketView & { toll?: number }).toll}% on top of the price.</p>` : "") +
         (pricing
           ? `<div class="pricing"><b>${icon(pricing.def)} ${name(pricing.def)}${pricing.qty > 1 ? ` ×${pricing.qty}` : ""}</b>
               <label>Price 🪙 <input type="number" inputmode="numeric" min="1" max="${MAX_PRICE}" value="${suggest}" class="price-in"></label>

@@ -15,7 +15,24 @@ export interface VendorDef {
   buyShare: number;
 }
 
+// ---- The kingdoms' capitals: each Merchant sells what their land is known for. ----
+const CAPITAL_VENDORS = {
+  cap_thornmarch: { npc: "cap_thornmarch_merchant", name: "Briarhold trading stall", buyShare: 0.42,
+    stock: { hunting_bow: 40, oak_bow: 60, leather_jerkin: 34, leather_cap: 14, camp_kit: 18, cooked_meat: 6, healing_draught: 16 } },
+  cap_frosthold: { npc: "cap_frosthold_merchant", name: "Hammerfast forge-market", buyShare: 0.42,
+    stock: { iron_ore: 5, iron_ingot: 14, iron_sword: 70, iron_helm: 50, frostfur_cloak: 95, padded_tunic: 38, bread: 3 } },
+  cap_sunreach: { npc: "cap_sunreach_merchant", name: "Qasr Amber bazaar", buyShare: 0.45,
+    stock: { apple_juice: 2, bread: 3, linen: 10, traveller_coat: 14, linen_hood: 18, silver_ring: 95, homeward_charm: 60, ember_staff: 52 } },
+  cap_saltmere: { npc: "cap_saltmere_merchant", name: "Gullhaven fish market", buyShare: 0.42,
+    stock: { raw_fish: 3, cooked_fish: 6, camp_kit: 18, serpent_boots: 85, watering_can: 8, bread: 3 } },
+  cap_emberfall: { npc: "cap_emberfall_merchant", name: "Cinderspire ash-market", buyShare: 0.42,
+    stock: { ember_staff: 50, iron_ingot: 15, stamina_tonic: 12, healing_draught: 15, cooked_meat: 6 } },
+  cap_verdance: { npc: "cap_verdance_merchant", name: "Mossheart grove stall", buyShare: 0.42,
+    stock: { berries: 2, mushroom: 3, herbs: 4, carrot_seeds: 2, cabbage_seeds: 3, healing_draught: 14, mushroom_stew: 9, posy: 4 } },
+} satisfies Record<string, VendorDef>;
+
 export const VENDOR_DEFS: Record<VendorId, VendorDef> = {
+  ...CAPITAL_VENDORS,
   trader: {
     npc: "trader",
     name: "Bram's stall",

@@ -112,7 +112,11 @@ export function failChance(level: number, recipe: Recipe): number {
 }
 
 /** Vendors (NPC shops). */
-export const VENDORS = ["trader", "fence", "smith", "grocer", "miller", "host"] as const;
+export const VENDORS = [
+  "trader", "fence", "smith", "grocer", "miller", "host",
+  // The kingdoms' capitals (docs/WORLDS_AND_KINGDOMS.md): each capital's Merchant.
+  "cap_thornmarch", "cap_frosthold", "cap_sunreach", "cap_saltmere", "cap_emberfall", "cap_verdance",
+] as const;
 export type VendorId = (typeof VENDORS)[number];
 /** Most coins one character can earn selling to NPC shops in a day (keeps farming in check). */
 export const VENDOR_DAILY_CAP = 150;

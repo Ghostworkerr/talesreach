@@ -1,6 +1,6 @@
 import type { Client } from "@colyseus/core";
 import {
-  ITEMS, MARKET_RANGE, TRADE_ASK_MS, TRADE_RANGE, isBagPlace, listingFee, salesTax,
+  ITEMS, MARKET_RANGE, TRADE_ASK_MS, TRADE_RANGE, isBagPlace, listingFee, salesTax, kingdomOfMap, policyFor,
   type ClientMessage, type GameMap, type ItemView, type TradeSide, type TradeView,
 } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
@@ -70,7 +70,19 @@ export class Market {
   }
 
   isPost(target: string): boolean {
-    return /^market(_\d+)?$/.test(target);
+    // "market", "market_2", and the capitals' "market_<kingdom>".
+    return /^market(_[a-z0-9]+)?$/.test(target);
+  }
+
+  /** Whose treasury a sale here pays into: the kingdom of the land (the Vale by default). */
+  private kingdomHere(sid: string) {
+    const p = this.h.player(sid);
+    return (p && kingdomOfMap(p.map)) || "vale";
+  }
+
+  /** Sunreach's caravan toll (percent of the price, paid by the buyer on top) where it applies. */
+  tollHere(sid: string): number {
+    return this.kingdomHere(sid) === "sunreach" ? policyFor("sunreach", "caravanToll") : 0;
   }
 
   // ---------------------------------------------------------------- trade window
@@ -267,7 +279,7 @@ export class Market {
     if (!account) return;
     if (!this.nearPost(client.sessionId)) return quiet ? undefined : this.h.reject(client, "too far");
     const view = await getAccountStore().marketView(account.id, Date.now());
-    client.send("market", view);
+    client.send("market", { ...view, toll: this.tollHere(client.sessionId) });
   }
 
   async list(client: Client, msg: ClientMessage<"marketList">) {
@@ -288,11 +300,16 @@ export class Market {
   async buy(client: Client, msg: ClientMessage<"marketBuy">) {
     const account = this.guardPost(client);
     if (!account) return;
+    const k = this.kingdomHere(client.sessionId);
+    const toll = Math.round((msg.price * this.tollHere(client.sessionId)) / 100);
+    if (toll > 0 && (await getAccountStore().wallet(account.id)).coins < msg.price + toll) return this.h.reject(client, "not enough coins");
     await this.act(client, async () => {
       const r = await getAccountStore().buyListing(account.id, msg.listing, msg.price, Date.now());
       if (r === "ok") {
-        void treasury().income(salesTax(msg.price), "tax:market").catch(() => undefined);
-        client.send("marketDone", { kind: "bought", text: `Bought for 🪙 ${msg.price}.` });
+        void treasury(k).income(salesTax(msg.price), "tax:market").catch(() => undefined);
+        // Sunreach's caravan toll: on top of the price, logged, into Sunreach's treasury.
+        if (toll > 0 && (await getAccountStore().spend(account.id, toll, "toll:caravan")) === "ok") void treasury("sunreach").add(toll, "toll:caravan").catch(() => undefined);
+        client.send("marketDone", { kind: "bought", text: `Bought for 🪙 ${msg.price}${toll > 0 ? ` (+🪙 ${toll} caravan toll)` : ""}.` });
         this.h.deed?.(client.sessionId, "sale");
         client.send("sound", { name: "coins" });
         return null;
@@ -335,7 +352,7 @@ export class Market {
     await this.act(client, async () => {
       const r = await getAccountStore().fillOrder(account.id, msg.order, msg.qty, Date.now());
       if (r.result === "ok") {
-        void treasury().income(r.tax ?? 0, "tax:orders").catch(() => undefined);
+        void treasury(this.kingdomHere(client.sessionId)).income(r.tax ?? 0, "tax:orders").catch(() => undefined);
         client.send("marketDone", { kind: "filled", text: `Handed over ${r.n}. You got 🪙 ${r.coins}.` });
         this.h.deed?.(client.sessionId, "sale");
         client.send("sound", { name: "coins" });

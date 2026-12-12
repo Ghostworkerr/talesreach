@@ -135,7 +135,12 @@ export function capitalTownsfolk(mapName: string, map: GameMap, kingdom: Kingdom
   if (map.points.some((p) => p.name === "merchant_spot")) {
     out.push({
       def: { id: `cap_${kingdom}_merchant`, name: firsts[(hash(mapName) >>> 3) % firsts.length]!, title: "Merchant", frame: 0, map: mapName, start: "merchant_spot", routines: [{ from: 6, to: 22, activity: "working", spots: ["merchant_spot"], pause: [30, 90] }, { from: 22, to: 6, activity: "resting", spots: ["merchant_spot"], pause: [60, 120] }] },
-      dialog: (n) => ({ speaker: n, point: "", text: `Goods from every corner of ${k.long}! My stall opens properly once the caravans arrive. Come back soon.`, options: [{ id: "bye", label: "I'll be back" }] }),
+      dialog: (n) => ({
+        speaker: n,
+        point: "",
+        text: `Goods from every corner of ${k.long}! Have a look — the best of what our land makes.`,
+        options: [{ id: `trade:cap_${kingdom}`, label: "🛒 Show me your wares" }, { id: "bye", label: "Maybe later" }],
+      }),
     });
   }
   return out;

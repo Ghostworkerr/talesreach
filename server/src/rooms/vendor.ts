@@ -1,8 +1,12 @@
 import type { Client } from "@colyseus/core";
-import { ADULT_ONLY_ITEMS, ITEMS, VENDOR_DAILY_CAP, ageGroup, isBagPlace, type ClientMessage, type ItemView, type VendorId, priceFor, standingLevel, standingOf } from "@talesreach/shared";
+import { ADULT_ONLY_ITEMS, ITEMS, VENDOR_DAILY_CAP, ageGroup, policyFor, isBagPlace, type ClientMessage, type ItemView, type VendorId, priceFor, standingLevel, standingOf } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { SUPPLY_RECOVER_MS, VENDOR_DEFS, vendorBuyPrice } from "../world/vendors.js";
+import { treasury } from "../treasury.js";
+
+const FORGE_GOODS = new Set(["iron_ore", "iron_ingot"]);
+const FISH = new Set(["raw_fish", "cooked_fish"]);
 
 export interface VendorHooks {
   /** Task 5.2: festivals raise what shops pay (food at the harvest). */
@@ -53,10 +57,30 @@ export class Vendors {
     return this.supplyOf(vendor, def, now) === 0;
   }
 
+  /**
+   * The kingdoms' laws at the capitals' stalls (docs/WORLDS_AND_KINGDOMS.md): Frosthold's forge
+   * tithe makes ore and iron bars cheaper at Hammerfast; Saltmere pays half again for fish at
+   * Gullhaven, less the harbour fee (which goes to Saltmere's treasury).
+   */
+  private costFactor(vendor: VendorId, def: string): number {
+    if (vendor === "cap_frosthold" && FORGE_GOODS.has(def)) return 1 - policyFor("frosthold", "forgeTithe") / 100;
+    return 1;
+  }
+  private payFactor(vendor: VendorId, def: string): { pay: number; fee: number } {
+    if (vendor === "cap_saltmere" && FISH.has(def)) {
+      const fee = policyFor("saltmere", "harbourFee") / 100;
+      return { pay: 1.5 * (1 - fee), fee: 1.5 * fee };
+    }
+    return { pay: 1, fee: 0 };
+  }
+  private shopPrice(vendor: VendorId, def: string, base: number, points: number): number {
+    return Math.max(1, Math.round(priceFor(base, points) * this.costFactor(vendor, def)));
+  }
+
   /** What the vendor pays for one more of this kind right now. */
   buyPrice(vendor: VendorId, def: string, now = Date.now()): number {
     const d = ITEMS[def];
-    return d ? Math.floor(vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, this.supplyOf(vendor, def, now)) * (this.h.sellBonus?.(def) ?? 1)) : 0;
+    return d ? Math.floor(vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, this.supplyOf(vendor, def, now)) * (this.h.sellBonus?.(def) ?? 1) * this.payFactor(vendor, def).pay) : 0;
   }
 
   /** Total for selling `qty` (each unit sold lowers the price of the next). */
@@ -65,9 +89,15 @@ export class Vendors {
     if (!d) return 0;
     const base = this.supplyOf(vendor, def, now);
     let total = 0;
-    const bonus = this.h.sellBonus?.(def) ?? 1;
+    const bonus = (this.h.sellBonus?.(def) ?? 1) * this.payFactor(vendor, def).pay;
     for (let i = 0; i < qty; i++) total += Math.floor(vendorBuyPrice(d.value, VENDOR_DEFS[vendor].buyShare, base + i) * bonus);
     return total;
+  }
+
+  /** The harbour's share of a fish sale at Gullhaven (into Saltmere's treasury). */
+  harbourShare(vendor: VendorId, def: string, paid: number): number {
+    const f = this.payFactor(vendor, def);
+    return f.fee > 0 && f.pay > 0 ? Math.round((paid * f.fee) / f.pay) : 0;
   }
 
   async open(client: Client, msg: ClientMessage<"shopOpen">, items?: ItemView[]) {
@@ -86,7 +116,7 @@ export class Vendors {
       name: v.name,
       stock: Object.entries(v.stock)
         .filter(([def]) => !(ADULT_ONLY_ITEMS.includes(def) && ageGroup(account.dob) !== "adult"))
-        .map(([def, price]) => ({ def, price: priceFor(price, this.h.standing?.(client.sessionId, v.npc) ?? 0) })),
+        .map(([def, price]) => ({ def, price: this.shopPrice(msg.vendor, def, price, this.h.standing?.(client.sessionId, v.npc) ?? 0) })),
       standing: standingOf(this.h.standing?.(client.sessionId, v.npc) ?? 0),
       offers,
       earned,
@@ -106,7 +136,7 @@ export class Vendors {
     if (ADULT_ONLY_ITEMS.includes(msg.def) && ageGroup(account.dob) !== "adult") return this.h.reject(client, "adults only");
     const points = this.h.standing?.(sid, v.npc) ?? 0;
     if (standingLevel(points) === 0) return this.h.reject(client, "won't serve you");
-    const price = priceFor(base, points);
+    const price = this.shopPrice(msg.vendor, msg.def, base, points);
     if (this.inFlight.has(sid)) return this.h.reject(client, "busy");
     this.inFlight.add(sid);
     try {
@@ -149,6 +179,8 @@ export class Vendors {
       const result = await store.exchange(account.id, { takeItem: { id: item.id, qty }, coins: total, reason: `sell:${item.def}` });
       if (result !== "ok") return this.h.reject(client, result);
       this.addSupply(msg.vendor, item.def, qty, now);
+      const harbour = this.harbourShare(msg.vendor, item.def, total);
+      if (harbour > 0) void treasury("saltmere").add(harbour, "fee:harbour").catch(() => undefined);
       client.send("sold", { def: item.def, qty, total, capped: qty < msg.qty });
       this.h.traded?.(sid, v.npc);
       client.send("sound", { name: "coins2" });

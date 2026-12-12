@@ -694,6 +694,12 @@ every spot where someone might give up:
   on every kill, Emberfall's dragon-watch reward for fire beasts, Verdance's Wildkin sanctuary.
 - Realm panel: the kingdom you serve or stand in, with its banner, motto, offices and laws (★ its
   own), and tabs to look at the other six.
-- Not yet: Frosthold's forge tithe, Sunreach's caravan toll and Saltmere's harbour fee wait for the
-  capitals' shops and markets; taxes still go to the Vale's treasury; no raiders in other wars.
+- **Capital shops:** each capital's Merchant runs a stall with what their land is known for
+  (Briarhold bows and leather, Hammerfast ore, iron and furs, Qasr Amber linen and charms,
+  Gullhaven fish, Cinderspire staves and tonics, Mossheart herbs and seeds). Capital trading posts
+  work, and market taxes go to the treasury of the kingdom where the sale happens.
+- **All six special laws now work:** Frosthold's forge tithe (cheaper ore and iron at Hammerfast),
+  Sunreach's caravan toll (buyers at Qasr Amber's post pay it on top, into Sunreach's treasury),
+  Saltmere's harbour fee (Gullhaven pays half again for fish, minus the harbour's cut).
+- Not yet: inn rooms in the capitals; raiders in other kingdoms' wars.
 - Tests: tests/kingdoms-realm.test.ts, tests/laws.test.ts.

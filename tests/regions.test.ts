@@ -74,7 +74,8 @@ describe("the world's places fit together", () => {
       expect(start, `${d.id} start`).toBeDefined();
       for (const r of d.routines) for (const s of r.spots) expect(m.points.some((p) => p.name === s), `${d.id} spot ${s}`).toBe(true);
     }
-    for (const v of VENDORS) expect(NPC_DEFS.some((d) => d.id === VENDOR_DEFS[v].npc), v).toBe(true);
+    // Capital merchants live in generated towns (added when the capital loads; tests/laws.test.ts).
+    for (const v of VENDORS) if (!v.startsWith("cap_")) expect(NPC_DEFS.some((d) => d.id === VENDOR_DEFS[v].npc), v).toBe(true);
     for (const a of SPAWNS) {
       const m = maps[a.map]!;
       expect(a.area.x1 < m.grid.width && a.area.y1 < m.grid.height, a.id).toBe(true);
