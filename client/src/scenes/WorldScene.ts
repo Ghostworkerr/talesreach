@@ -2322,6 +2322,8 @@ export class WorldScene extends Phaser.Scene {
         actionSeq: (room.state.players?.get(id) as { actionSeq?: number } | undefined)?.actionSeq,
         weapon: (room.state.players?.get(id) as { weapon?: string } | undefined)?.weapon,
         mount: (room.state.players?.get(id) as { mount?: string } | undefined)?.mount || undefined,
+        // Owner report: the 3D figure ignored the creator. Pass the chosen look (same as 2D).
+        appearance: p ? { body: p.body, legs: p.legs, outfit: p.outfit, hairStyle: p.hairStyle, hairColour: p.hairColour, beard: p.beard, hat: p.hat } : undefined,
         ...this.motion3d(a.view, now),
         heading: this.poseHeading(room.state.players?.get(id) as { action?: string; faceX?: number; faceY?: number } | undefined),
         say: a.said,
