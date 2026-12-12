@@ -52,6 +52,11 @@ export class ShopPanel {
         this.panel.animate([{ opacity: 0, transform: "translateY(-6px) scale(0.97)" }, { opacity: 1, transform: "none" }], { duration: 160, easing: "ease-out" });
       }
     });
+    room.onMessage("rejected", (m: { reason: string }) => {
+      if (this.panel.hidden) return;
+      const t = m.reason === "too far" ? "Step closer to the shopkeeper to trade." : m.reason === "busy" ? "One moment — still counting your coins." : m.reason === "adults only" ? "That's for grown-ups only." : null;
+      if (t) host.toast(t);
+    });
     room.onMessage("bought", (m: { def: string; qty: number; total: number }) => {
       host.toast(`Bought ${ITEMS[m.def]?.icon ?? ""} ${ITEMS[m.def]?.name ?? m.def}${m.qty > 1 ? ` ×${m.qty}` : ""} for ${coinWord(m.total)}.`);
     });

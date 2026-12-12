@@ -154,6 +154,11 @@ export class Hud {
     else if (id.startsWith("trade:")) this.room.send("shopOpen", { vendor: id.slice(6) });
   }
 
+  /** Is someone talking to you right now (a dialog with choices on screen)? */
+  get dialogOpen(): boolean {
+    return !!this.dialog;
+  }
+
   closeDialog() {
     this.dialog?.remove();
     this.dialog = null;

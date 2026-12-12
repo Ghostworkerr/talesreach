@@ -1228,3 +1228,7 @@ body:has(.cutscene) :is(.quest-tracker, .quest-arrow, .quest-marker, .action-btn
   .kin-btn { right: calc(446px + var(--safe-right)); }
   .kin-offer { bottom: calc(60px + var(--safe-bottom)); }
 }
+
+/* Play-test: while a story scene plays, panels behind it stay out of the way (they looked see-through). */
+body.in-cutscene #ui > .panel { visibility: hidden; }
+.cutscene { z-index: 35; }

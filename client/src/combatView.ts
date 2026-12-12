@@ -311,6 +311,8 @@ export class CombatView {
   }
 
   // ------------------------------------------------------------------ intentions
+  private reachHintAt = 0;
+
   /** Attack toward a point (a tapped enemy), or auto-aim at the nearest target. */
   attack(at?: Vec2) {
     const me = this.host.myPosition();
@@ -320,6 +322,13 @@ export class CombatView {
     const aim = target ? aimDirection({ x: target.x - me.x, y: target.y - me.y }, this.facing) : this.facing;
     this.facing = aim;
     this.host.room.send("attack", { aim: { x: round2(aim.x), y: round2(aim.y) } });
+    // Play-test: swings and firebolts that fell short gave no clue why. Say so.
+    const move = WEAPONS[this.myWeapon()].combo[0]!;
+    const reach = move.kind === "projectile" ? (move.projectile?.range ?? 140) : move.reach + 8;
+    if (target && Math.hypot(target.x - me.x, target.y - me.y) > reach && performance.now() > this.reachHintAt) {
+      this.reachHintAt = performance.now() + 2500;
+      this.ui.toast(move.kind === "projectile" ? "Too far — your shot fades before it gets there. Step closer." : "Too far to hit — step right up to it.");
+    }
     this.slowUntil = performance.now() + 260;
   }
 

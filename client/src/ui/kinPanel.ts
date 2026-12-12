@@ -48,7 +48,7 @@ export class KinPanel {
     this.button.type = "button";
     this.button.className = "btn square icon-btn kin-btn";
     this.button.textContent = "🐾";
-    this.button.title = "Wildkin Journal (K)";
+    this.button.title = "Wildkin Journal (N)";
     this.button.setAttribute("aria-label", "Wildkin Journal");
     this.button.addEventListener("click", () => (this.panel.hidden ? this.open() : this.close()));
     this.panel = document.createElement("div");
@@ -102,7 +102,7 @@ export class KinPanel {
       if (t) host.toast(t);
     });
     window.addEventListener("keydown", (ev) => {
-      if (ev.key !== "k" && ev.key !== "K") return;
+      if (ev.key !== "n" && ev.key !== "N") return;
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (this.panel.hidden) this.open();

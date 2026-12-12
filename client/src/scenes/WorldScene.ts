@@ -1214,7 +1214,9 @@ export class WorldScene extends Phaser.Scene {
     }
     if (!steps.some((s) => "narrate" in s || "say" in s)) return;
     this.questSceneOn = true;
-    // Play-test: the scene's speech stacked on top of the chat you were in. One voice at a time.
+    // Play-test: a scene that started mid-conversation ate the choice you were making ("Any work
+    // in the stables?"). Let the conversation finish first (up to a minute), then play it.
+    for (let i = 0; i < 300 && this.hud?.dialogOpen; i++) await new Promise((r) => setTimeout(r, 200));
     this.hud?.closeDialog();
     const cam = this.cameras.main;
     cam.stopFollow();

@@ -231,6 +231,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   /** The optional quest arrow (owner request). */
   /** The main story every player follows (shared/saga.ts). */
   readonly saga: Saga = new Saga({
+    stepChanged: (sid) => this.combat?.sendWeapon(sid),
     maps: this.maps,
     journal: (sid) => this.quests?.journalOf(sid),
     touch: (sid) => this.quests?.touch(sid),
@@ -715,6 +716,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
 
     this.combat = new Combat({
       companionBlock: (sid, now) => this.wildkin.guardBlock(sid, now),
+      lessonSpecial: (sid) => this.saga.wants(sid, "special"),
       regenBonus: (sid) => this.wildkin.regenBonus(sid),
       trainingHit: (sid) => this.saga.deed(sid, "hit_dummy"),
       practiceBonus: (sid) => this.home.bonus(sid) * this.bonds.bonus(sid),

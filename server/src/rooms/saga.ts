@@ -5,6 +5,8 @@ import type { Account } from "../db/store.js";
 import type { Journal } from "./quests.js";
 
 export interface SagaHooks {
+  /** A new step began (the room refreshes what depends on it, e.g. the lesson's special move). */
+  stepChanged?(sid: string): void;
   maps: Record<string, GameMap>;
   journal(sid: string): Journal | undefined;
   /** The journal changed: save it soon. */
@@ -65,6 +67,11 @@ export class Saga {
   current(sid: string) {
     const s = this.h.journal(sid)?.saga;
     return s ? (SAGA[s.step] ?? null) : null;
+  }
+
+  /** Is the step you're on waiting for this deed (e.g. the "special move" lesson)? */
+  wants(sid: string, deed: SagaDeed): boolean {
+    return !!this.current(sid)?.objectives.some((o) => o.type === "do" && o.deed === deed);
   }
 
   /** Skip the Prologue (only while you're in it). */
@@ -167,6 +174,7 @@ export class Saga {
       const client = this.h.client(sid);
       if (client) {
         client.send("sagaStep", { id: SAGA[j.saga.step]?.id ?? null, finished: step.id, reward: step.reward ?? null });
+        this.h.stepChanged?.(sid);
         client.send("sound", { name: "jingleQuest" });
         await this.h.sendWallet(client);
         await this.h.refreshInventory(sid);

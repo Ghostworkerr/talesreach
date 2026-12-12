@@ -581,7 +581,7 @@ every spot where someone might give up:
   "🤝 Befriend" to offer a food from your bag. The server rolls the chance (rarity, favourite food,
   Animal Husbandry, calm). The treat is used up either way, in one logged transaction with the
   new kin. Up to 30 kin.
-- **Wildkin Journal (🐾, K):** every species as unseen / seen / befriended with habitat and
+- **Wildkin Journal (🐾, N):** every species as unseen / seen / befriended with habitat and
   favourite food; your kin with level, XP and trait; follow, rename (name check), release.
 - **Companions:** the one following you is synced on your player so everyone sees it trot along.
   Traits: assist (joins fights), forage (extra finds), guard (blocks a hit), mend (faster healing),
@@ -599,3 +599,16 @@ every spot where someone might give up:
 - Ale (and ale kegs) are adults only: hidden from minors' menus and shops, refused by the server.
   New Apple juice (2 coins) at both inns and the shops.
 - Minors no longer see "Something said in voice chat" as a report reason (voice is adults only).
+
+## 2026-12-12 — Play-test fixes (14-year-old and adult personas)
+- **Shops:** whoever you talk to stays put for 45 s, so a shopkeeper no longer walks off mid-sale
+  (that's why carrot seeds "did nothing" — the sale was refused as too far, silently). The shop
+  now says why a purchase failed.
+- **First lesson:** the "use your weapon's special move" step lets a beginner use the weapon's first
+  special right away (it used to need ~35 hits on the dummy to unlock).
+- **Combat:** attacking a target that's out of reach (a firebolt that fades out short, a sword
+  swing from too far) now says "Too far — step closer".
+- **Story scenes:** a scene that begins while you're talking waits until the conversation is over
+  (it used to eat the choice you were making); taps during a scene no longer walk your character;
+  panels hide behind a playing scene instead of looking see-through.
+- The Wildkin Journal key is N (K is block).

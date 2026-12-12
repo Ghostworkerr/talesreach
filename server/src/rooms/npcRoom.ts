@@ -150,6 +150,9 @@ export class Npcs {
     // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.
     if (npc.def.title !== "Watch" && id !== "fence" && id !== "captain" && id !== "priestess") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });
     this.room.met?.(client.sessionId, id);
+    // Play-test: villagers wandered off mid-conversation (closing Bram's shop). Whoever you talk
+    // to stays put a while, so their shop or their questions don't walk away from you.
+    this.hold(id, 45_000);
     client.send("dialog", dialog);
   }
 

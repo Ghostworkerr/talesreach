@@ -95,6 +95,8 @@ export class MoveInput {
   private onDown(p: Phaser.Input.Pointer) {
     // Right/middle mouse buttons are for combat (guard), never "walk there".
     if (!p.wasTouch && p.button !== 0) return;
+    // A story scene is playing: the tap is for the story.
+    if (typeof document !== "undefined" && document.body.classList.contains("in-cutscene")) return;
     this.presses.set(p.id, { x: p.x, y: p.y, t: performance.now() });
     // Mice never get a joystick (clicks are tap-to-move); thumbs on the left half do.
     if (!p.wasTouch || this.pointerId !== null || p.x > this.scene.scale.width / 2) return;
@@ -128,7 +130,8 @@ export class MoveInput {
       p.id !== this.pointerId &&
       performance.now() - press.t < TAP_MAX_MS &&
       Math.hypot(p.x - press.x, p.y - press.y) < TAP_MAX_MOVE;
-    if (isTap) for (const fn of this.tapListeners) fn(press.x, press.y);
+    const inScene = typeof document !== "undefined" && document.body.classList.contains("in-cutscene");
+    if (isTap && !inScene) for (const fn of this.tapListeners) fn(press.x, press.y);
     if (p.id !== this.pointerId) return;
     this.pointerId = null;
     this.stick = { x: 0, y: 0 };

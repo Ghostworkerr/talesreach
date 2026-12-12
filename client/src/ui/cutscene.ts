@@ -30,6 +30,9 @@ export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: Cu
       <button class="btn skip" type="button">Skip ▸▸</button>`;
     root.append(scene);
     requestAnimationFrame(() => scene.classList.add("on"));
+    // While a scene plays: taps are for the story, not for walking (play-test: a tap to go on
+    // walked a young player out of the inn), and panels behind it stay out of the way.
+    document.body.classList.add("in-cutscene");
 
     const narration = scene.querySelector<HTMLElement>(".narration")!;
     const dialogue = scene.querySelector<HTMLElement>(".dialogue")!;
@@ -49,6 +52,7 @@ export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: Cu
       clearTimeout(waitTimer);
       scene.classList.remove("on");
       scene.classList.add("off");
+      setTimeout(() => document.body.classList.remove("in-cutscene"), 450);
       setTimeout(() => scene.remove(), 450);
       // Play-test: a tap meant for "Skip" or the story text that lands just after the scene ends
       // must not open whatever sits underneath (the Skip button is over the top row of buttons).

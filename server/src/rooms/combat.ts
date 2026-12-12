@@ -284,6 +284,8 @@ export interface CombatHooks {
   onWorldBoss?(event: "awake" | "slain", name: string, map: string, heroes: string[]): void;
   /** Turn wandering monsters off (some tests). */
   noMonsters?: boolean;
+  /** Play-test: the "special move" lesson lets a beginner try their weapon's first special. */
+  lessonSpecial?(sessionId: string): boolean;
   /** Wildkin companions (docs/MOUNTS_AND_KIN.md): a guardian blocks this hit; a healer adds regen. */
   companionBlock?(sessionId: string, now: number): boolean;
   regenBonus?(sessionId: string): number;
@@ -508,7 +510,8 @@ export class Combat {
     if (f.dodge || f.pending || f.revive || now < f.busyUntil) return this.room.reject(client, "busy");
     const weapon = WEAPONS[f.weapon];
     const move = weapon.specials[msg.slot - 1]!;
-    if (this.level(f, weapon.skill) < (move.unlockLevel ?? 1)) return this.room.reject(client, "locked");
+    const lesson = move === weapon.specials[0] && !!this.room.lessonSpecial?.(client.sessionId);
+    if (!lesson && this.level(f, weapon.skill) < (move.unlockLevel ?? 1)) return this.room.reject(client, "locked");
     if (now < (f.cooldowns[move.id] ?? 0)) return this.room.reject(client, "cooldown");
     if (f.stamina < move.stamina) return this.room.reject(client, "tired");
     f.cooldowns[move.id] = now + (move.cooldownMs ?? 0);
@@ -610,7 +613,7 @@ export class Combat {
       skill: w.skill,
       level,
       xp: f.skills[w.skill] ?? 0,
-      specials: w.specials.map((m) => ({ id: m.id, unlocked: level >= (m.unlockLevel ?? 1), readyAt: f.cooldowns[m.id] ?? 0 })),
+      specials: w.specials.map((m, i) => ({ id: m.id, unlocked: level >= (m.unlockLevel ?? 1) || (i === 0 && !!this.room.lessonSpecial?.(sid)), readyAt: f.cooldowns[m.id] ?? 0 })),
     });
   }
 
