@@ -122,7 +122,7 @@ export class Saga {
       this.count(sid, (o) => {
         if (o.type !== "visit" || o.map !== p.map) return false;
         const pt = this.h.maps[p.map]?.points.find((x) => x.name === o.place);
-        return !!pt && Math.hypot(pt.x - p.x, pt.y - p.y) <= VISIT_RANGE;
+        return !!pt && Math.hypot(pt.x - p.x, pt.y - p.y) <= (o.range ?? VISIT_RANGE);
       }, 1);
     }
   }

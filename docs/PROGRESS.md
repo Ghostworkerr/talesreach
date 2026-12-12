@@ -622,4 +622,6 @@ every spot where someone might give up:
   touch-device check picks touch hints over keyboard keys; 3D nights a little brighter (moonlight,
   your lantern); the western wolf pack moved deeper into the forest (Wildkin live where they
   were); after any trip the screen is forced visible again (black screen after waking).
-- **Still to do:** the lantern quest's "graveyard" text on open grass.
+- **Lantern quest:** the Old Barrow now has headstones with grave lanterns in 3D (it was open
+  grass), and each lantern needs you right beside its grave (graves are 2–4 tiles apart; the old
+  3-tile range lit two at once).

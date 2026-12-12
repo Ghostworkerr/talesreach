@@ -53,7 +53,7 @@ const BRASS: Rgb = 0xc9a24a;
 export const SITE_TYPES = new Set([
   "weapon_rack", "anvil", "gh_anvil", "workbench", "gh_workbench", "loom", "gh_loom", "alchemy", "gh_alchemy", "brewery", "gh_brewery",
   "jail", "well", "quest_board", "market", "mill_wheel", "altar", "totem", "tent_goblin", "tent_bandit", "campfire", "waystone",
-  "guild_flag", "guild_banner", "guild_chest", "strongbox", "door_sign",
+  "guild_flag", "guild_banner", "guild_chest", "strongbox", "door_sign", "grave",
 ]);
 
 export function buildSites(points: SitePoint[]): BuiltSites {
@@ -230,6 +230,21 @@ export function buildSites(points: SitePoint[]): BuiltSites {
         p.box(cx - 0.16, 1.2, cz - 0.11, cx + 0.16, 1.36, cz + 0.11, 0xa8a49e);
         p.box(cx - 0.07, 0.6, cz + 0.14, cx + 0.07, 0.86, cz + 0.16, 0x8fe6ff, ""); // rune
         out.lights.push({ x: cx, z: cz, radius: 1.6, strength: 0.4, flicker: 0.05 });
+        break;
+      }
+      case "grave": {
+        // Play-test: the Old Barrow had no graves in 3D. A mossy headstone, a mound, and the
+        // grave lantern on its iron hook (a faint glow: someone has been snuffing them).
+        const lean = ((Math.round(pt.x) * 7 + Math.round(pt.y) * 3) % 5) * 0.015;
+        p.box(cx - 0.34, 0, cz - 0.05, cx + 0.34, 0.08, cz + 0.75, tint(0x5a4a32, 0.9));
+        p.box(cx - 0.26 + lean, 0, cz - 0.12, cx + 0.26 + lean, 0.72, cz + 0.02, 0x8a8680);
+        p.box(cx - 0.2 + lean, 0.72, cz - 0.11, cx + 0.2 + lean, 0.82, cz + 0.01, 0x9a9690);
+        p.box(cx - 0.26 + lean, 0, cz - 0.13, cx + 0.26 + lean, 0.16, cz + 0.03, 0x5f7a46); // moss
+        p.box(cx - 0.12 + lean, 0.42, cz + 0.02, cx + 0.12 + lean, 0.46, cz + 0.03, 0x5a5650, ""); // carving
+        p.box(cx + 0.42, 0, cz + 0.1, cx + 0.46, 0.9, cz + 0.14, IRON);
+        p.box(cx + 0.34, 0.86, cz + 0.1, cx + 0.46, 0.9, cz + 0.14, IRON);
+        p.box(cx + 0.3, 0.6, cz + 0.06, cx + 0.42, 0.78, cz + 0.18, 0xffc870, "");
+        out.lights.push({ x: cx + 0.36, z: cz + 0.12, radius: 1.2, strength: 0.25, flicker: 0.2 });
         break;
       }
       case "guild_flag":

@@ -1,4 +1,5 @@
 [
+  { "id": "graveyard", "label": "The Old Barrow graveyard (lantern quest)", "map": "crossroads", "x": 35.5, "y": 63.5, "cast": "solo", "dark": 0.6 },
   { "id": "wildkin", "label": "Wildkin: all 24 creatures", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "wildkin" },
   { "id": "riders", "label": "Mounts: every steed with a rider", "map": "crossroads", "x": 64.5, "y": 82.5, "cast": "riders" },
   { "id": "inn", "label": "Inside the Crossroads Inn", "map": "inn", "x": 19.5, "y": 13.5, "cast": "tavern" },

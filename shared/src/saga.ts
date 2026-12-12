@@ -32,7 +32,8 @@ export type SagaDeed =
 export type SagaObjective =
   | { type: "do"; deed: SagaDeed; count: number; label: string; /** Map point type the arrow leads to. */ at?: string }
   | { type: "kill"; monster: QuestMonster; count: number; label: string }
-  | { type: "visit"; place: string; map: string; label: string };
+  /** `range`: how close counts (pixels; default VISIT_RANGE). Graves stand close together. */
+  | { type: "visit"; place: string; map: string; label: string; range?: number };
 
 export interface SagaStep {
   id: string;
@@ -157,9 +158,9 @@ export const SAGA: SagaStep[] = [
     npc: "priestess",
     text: "Sister Ama went pale reading the letter. The lanterns on the Old Barrow graves keep the dead asleep — and someone has been putting them out, one by one. She asked you to go to the graveyard west of town and relight them before nightfall.",
     objectives: [
-      { type: "visit", place: "grave_1", map: "crossroads", label: "Relight the first lantern (north-west grave)" },
-      { type: "visit", place: "grave_6", map: "crossroads", label: "Relight the second lantern (east row)" },
-      { type: "visit", place: "grave_7", map: "crossroads", label: "Relight the third lantern (south row)" },
+      { type: "visit", place: "grave_1", map: "crossroads", range: 18, label: "Relight the first lantern (north-west grave)" },
+      { type: "visit", place: "grave_6", map: "crossroads", range: 18, label: "Relight the second lantern (east row)" },
+      { type: "visit", place: "grave_7", map: "crossroads", range: 18, label: "Relight the third lantern (south row)" },
     ],
     reward: { coins: 20, items: [{ def: "bread", qty: 1 }] },
     scene: [
