@@ -1,3 +1,4 @@
+import { isGeneratedName } from "../mapSource";
 import { isTouchDevice } from "../display";
 import Phaser from "phaser";
 import type { Room } from "@colyseus/sdk";
@@ -14,7 +15,6 @@ import {
   findPath,
   isBlockedTile,
   START_MAP,
-  INDOOR_MAPS,
   WEATHER_LABELS,
   SNOWY_MAPS,
   BODY_FRAMES,
@@ -51,8 +51,7 @@ import {
   levelFromXp,
   type SkillId,
   KIN,
-  isKinSpecies,
-} from "@talesreach/shared";
+  isKinSpecies, isIndoorMap } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
 import { showAgeGate } from "../ui/ageGate";
@@ -414,7 +413,7 @@ export class WorldScene extends Phaser.Scene {
     this.drawStalls();
     // Birds, hens and fireflies (looks only).
     this.ambient ??= new Ambient(this);
-    this.ambient.setMap(this.map, name, !INDOOR_MAPS.includes(name), prefs.get().quality);
+    this.ambient.setMap(this.map, name, !isIndoorMap(name), prefs.get().quality);
     this.drawGuildHall();
     this.atHome = false;
     this.drawSpouse();
@@ -1416,7 +1415,7 @@ export class WorldScene extends Phaser.Scene {
     this.questArrow?.update(this.cameras.main, this.game.canvas, this.predictor?.position, v3 ? (x, y) => v3.worldToScreen(x, y) : undefined);
     this.homeUi?.update();
     this.mealPanel?.update();
-    this.combatUi?.setPadVisible(!INDOOR_MAPS.includes(this.world?.name ?? ""));
+    this.combatUi?.setPadVisible(!isIndoorMap(this.world?.name ?? ""));
     this.updateZone();
     this.updateWorld(deltaMs);
     // Last: keep names from covering each other, then put speech bubbles above the names.
@@ -2241,7 +2240,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const beta = (this.view3d as View3D & { beta?: string[] }).beta ?? [];
-    const on = beta.includes(map);
+    const on = beta.includes(map) || isGeneratedName(map);
     if (on) void this.view3d.setMap(map);
     if (on !== this.view3d.visible) {
       this.view3d.show(on);
@@ -2379,7 +2378,7 @@ export class WorldScene extends Phaser.Scene {
   /** Birds, hens and fireflies near you, for the 3D view. */
   private critters3d() {
     const me = this.room ? this.avatars.get(this.room.sessionId)?.view.feet : undefined;
-    const indoors = INDOOR_MAPS.includes(this.world?.name ?? "");
+    const indoors = isIndoorMap(this.world?.name ?? "");
     return this.ambient?.snapshot3d(this.time.now, me ? { x: me.x, y: me.y } : null, indoors ? 0 : (this.light3d?.darkness ?? 0)) ?? [];
   }
 
@@ -2886,7 +2885,7 @@ export class WorldScene extends Phaser.Scene {
   private updateWorld(deltaMs: number) {
     const time = worldTime(Date.now() + this.serverOffset + this.devTimeShift);
     const me = this.predictor?.position ?? null;
-    const indoors = INDOOR_MAPS.includes(this.world?.name ?? "");
+    const indoors = isIndoorMap(this.world?.name ?? "");
     const state = this.room?.state as WorldView | undefined;
     // Up in the mountains the sky is the mountains' own (task 5.1).
     const peak = state && SNOWY_MAPS.includes(this.world?.name ?? "") ? { weather: state.peakWeather ?? state.weather, weatherPrev: state.peakWeatherPrev ?? state.weatherPrev, weatherSince: state.peakWeatherSince ?? state.weatherSince } : null;
@@ -3002,7 +3001,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** The place's ambience plus the weather's rain and wind (muffled indoors). */
   private applyAmbience() {
-    const indoors = INDOOR_MAPS.includes(this.world?.name ?? "");
+    const indoors = isIndoorMap(this.world?.name ?? "");
     const weather = this.weatherView?.ambience(indoors) ?? {};
     // Rain drowns out the birds.
     const base = this.zoneAmbience === "forest" ? Math.max(0.2, 1 - (weather.rain ?? 0)) : 1;

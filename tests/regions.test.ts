@@ -1,3 +1,4 @@
+import { withGenerated } from "./worldMaps.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, type Room } from "@colyseus/sdk";
 import type { Server } from "@colyseus/core";
@@ -14,7 +15,7 @@ import type { WorldRoom } from "../server/src/rooms/WorldRoom.js";
 
 // Task 3.6a: buildings you can enter in the Crossroads, and a second town, Millbrook.
 
-const maps = Object.fromEntries(WORLD_MAPS.map((n) => [n, loadMap(n)]));
+const maps = withGenerated(Object.fromEntries(WORLD_MAPS.map((n) => [n, loadMap(n)])));
 const walkable = (map: string, x: number, y: number) => {
   const m = maps[map]!;
   const t = { x: Math.floor(x / m.grid.tile), y: Math.floor(y / m.grid.tile) };
@@ -39,7 +40,7 @@ describe("the world's places fit together", () => {
   });
 
   it("every map has a way back: you can always get from any place to the Crossroads", () => {
-    const next = (n: string) => maps[n]!.zones.filter((z) => z.type === "door").map((z) => String(z.props.to));
+    const next = (n: string) => (maps[n]?.zones ?? []).filter((z) => z.type === "door").map((z) => String(z.props.to));
     for (const start of WORLD_MAPS) {
       const seen = new Set<string>([start]);
       const queue = [start as string];

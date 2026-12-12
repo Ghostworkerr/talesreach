@@ -1,5 +1,5 @@
 import type { Room } from "@colyseus/sdk";
-import { INDOOR_MAPS, MOUNTS, isMountKind, mountSpeed, type MountKind } from "@talesreach/shared";
+import { MOUNTS, isMountKind, mountSpeed, type MountKind, isIndoorMap } from "@talesreach/shared";
 import { audio } from "../audio";
 
 interface Host {
@@ -104,7 +104,7 @@ export class StablePanel {
       this.room.send("mountDown", {});
       return;
     }
-    if (INDOOR_MAPS.includes(this.host.mapName())) {
+    if (isIndoorMap(this.host.mapName())) {
       this.host.toast(REFUSALS.indoors!);
       return;
     }
@@ -163,7 +163,7 @@ export class StablePanel {
         this.favourite = k;
         this.save();
         this.close();
-        if (INDOOR_MAPS.includes(this.host.mapName())) this.host.toast(`${MOUNTS[k].name} is saddled — step outside and tap 🐴 to ride.`);
+        if (isIndoorMap(this.host.mapName())) this.host.toast(`${MOUNTS[k].name} is saddled — step outside and tap 🐴 to ride.`);
         else this.toggleRide(k);
       }),
     );

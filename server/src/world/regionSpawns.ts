@@ -51,8 +51,8 @@ interface Zone {
   type: string;
   x: number;
   y: number;
-  w: number;
-  h: number;
+  width: number;
+  height: number;
   props?: Record<string, string>;
 }
 
@@ -79,7 +79,7 @@ export function monsterSpawnsFor(name: string, map: GameMap, biome: string, dang
       id: `${name}#${i}`,
       kind,
       map: name,
-      area: { x0: Math.floor(z.x / 16), y0: Math.floor(z.y / 16), x1: Math.floor((z.x + z.w) / 16) - 1, y1: Math.floor((z.y + z.h) / 16) - 1 },
+      area: { x0: Math.floor(z.x / 16), y0: Math.floor(z.y / 16), x1: Math.floor((z.x + z.width) / 16) - 1, y1: Math.floor((z.y + z.height) / 16) - 1 },
       count: Math.min(5, 1 + Math.floor(d / 2) + (i % 2)),
       respawnMs: 90_000,
       when: "always",
@@ -100,7 +100,7 @@ export function kinSpawnsFor(name: string, map: GameMap, biome: string): KinSpaw
     out.push({
       id: `${name}#kin${i++}`,
       map: name,
-      area: { x0: Math.floor(z.x / 16), y0: Math.floor(z.y / 16), x1: Math.floor((z.x + z.w) / 16) - 1, y1: Math.floor((z.y + z.h) / 16) - 1 },
+      area: { x0: Math.floor(z.x / 16), y0: Math.floor(z.y / 16), x1: Math.floor((z.x + z.width) / 16) - 1, y1: Math.floor((z.y + z.height) / 16) - 1 },
       kinds,
       count: 2,
       respawnMs: 90_000,

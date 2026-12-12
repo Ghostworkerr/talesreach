@@ -1,3 +1,4 @@
+import { withGenerated } from "./worldMaps.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CHUNK_TILES, FEET, WORLD_MAPS, doorAt, feetBlocked, findPath, isBlockedTile, parseTiledMap, stepMovement, zoneAt, type GameMap } from "@talesreach/shared";
@@ -65,7 +66,7 @@ describe("the Crossroads region", () => {
 });
 
 describe("doors", () => {
-  const maps: Record<string, GameMap> = Object.fromEntries(WORLD_MAPS.map((n) => [n, parseTiledMap(read(n))]));
+  const maps: Record<string, GameMap> = withGenerated(Object.fromEntries(WORLD_MAPS.map((n) => [n, parseTiledMap(read(n))])));
 
   it("every door leads to a real arrival point that is open floor and not itself a door", () => {
     for (const [name, map] of Object.entries(maps)) {

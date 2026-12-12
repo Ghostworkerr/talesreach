@@ -1,7 +1,7 @@
 import { mapFile } from "../mapSource";
 import { buildSites, DOOR_SIGNS, SITE_TYPES, type SitePoint } from "./sites";
 import * as THREE from "three";
-import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, JUMP, NO_COLOUR, WEAPONS, type Move, type WeaponId, kindAt, parseTerrain, parseTiledMap, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
+import { CHAR_COLS, CHUNK_TILES, JUMP, NO_COLOUR, WEAPONS, type Move, type WeaponId, kindAt, parseTerrain, parseTiledMap, rgb24, type Appearance, type Terrain, isIndoorMap } from "@talesreach/shared";
 import { ASSET_BASE } from "../portal";
 import type { Prefs, Quality } from "../prefs";
 import { BETA_MAPS, FURNITURE_HEIGHT, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
@@ -782,7 +782,7 @@ export class View3D {
   async setMap(name: string) {
     if (name === this.mapName) return;
     this.mapName = name;
-    this.indoors = INDOOR_MAPS.includes(name);
+    this.indoors = isIndoorMap(name);
     this.clearWorld();
     const [raw] = await Promise.all([mapFile(name, "terrain"), this.loadAtlas()]);
     if (!raw || this.mapName !== name) return;

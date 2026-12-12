@@ -1,3 +1,4 @@
+import { withGenerated } from "./worldMaps.js";
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { QUESTS, findPath, isBlockedTile, nextDoor, type GameMap } from "@talesreach/shared";
@@ -12,7 +13,7 @@ import { SPAWNS } from "../server/src/world/monsters.js";
 const names = readdirSync("assets/maps")
   .filter((f) => f.endsWith(".tmj"))
   .map((f) => f.replace(".tmj", ""));
-const maps: Record<string, GameMap> = Object.fromEntries(names.map((n) => [n, loadMap(n)]));
+const maps: Record<string, GameMap> = withGenerated(Object.fromEntries(names.map((n) => [n, loadMap(n)])));
 const doors = (m: GameMap) => m.zones.filter((z) => z.type === "door");
 const centre = (z: { x: number; y: number; width: number; height: number }) => ({ x: z.x + z.width / 2, y: z.y + z.height / 2 });
 /** A big search budget: the overworld is 128×128 tiles. */

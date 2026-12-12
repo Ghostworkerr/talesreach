@@ -648,3 +648,23 @@ every spot where someone might give up:
 - Groundwork: docs/WORLDS_AND_KINGDOMS.md; the seven kingdoms (shared/kingdoms.ts); one client
   map source (client/mapSource.ts) so generated maps can stand in for files; server-side spawn
   rules for generated land (server/world/regionSpawns.ts); combat and Wildkin accept new spawn areas.
+
+## 2026-12-12 — Seeded worlds: endless regions, 15 biomes, dungeons (owner request)
+- **Endless land:** the Crossroads' main road now runs off the north and south edges through the
+  Wayfarer's Gates into generated regions (96×96 tiles each, `r_<x>_<y>`), which go on without end.
+  One world seed for everyone; the server and every phone build identical land from it (shared
+  code in shared/src/worldgen, ~40 ms a region), so nothing extra is downloaded.
+- **15 biomes** (meadow, forest, deep forest, swamp, jungle, mushroom grove, desert, badlands,
+  savanna, tundra, snowfields, highlands, volcanic, coast, crystal barrens) blend across the grid;
+  each kingdom's land uses its own (shared/world.ts). Roads join every region's four edges.
+- **Places to explore:** camps, shrines, standing stones, ruins, hermit huts, treasure caches,
+  Wildkin dens, and dungeon mouths leading to dungeon floors that go deeper forever (rooms,
+  corridors, torches, stairs down, chests). Danger grows with distance from the Vale.
+- **Server:** a generated place is built the first time someone goes there; its gathering spots,
+  monsters (by biome and danger) and Wildkin join the world (server-only spawn rules in
+  server/world/regionSpawns.ts). Dungeons count as indoors everywhere (`isIndoorMap`).
+- **Client:** one map source builds generated maps on the device for 2D, 3D and the big map.
+- Tests: tests/worldgen.test.ts (determinism, walkability, doors pair up, dungeons chain),
+  tests/worlds.test.ts (kingdoms, gates both ways, walking into a region and back).
+- **Next:** chests to open, waystones out in the wilds, generated townsfolk, the six kingdoms'
+  capitals, then per-kingdom offices and laws.

@@ -1,4 +1,4 @@
-import { INDOOR_MAPS, KIND_HEIGHT, NO_COLOUR, TERRAIN_KINDS, kindAt, type Terrain, type TerrainKind } from "@talesreach/shared";
+import { KIND_HEIGHT, NO_COLOUR, TERRAIN_KINDS, kindAt, type Terrain, type TerrainKind, isIndoorMap } from "@talesreach/shared";
 import { hash3 } from "./voxelKit.js";
 import { GROUND_DETAIL, INDOOR_MODELS, PROP_TILES, graveLit, PROP_TOPS, type PlacedProp, type PropKind } from "./props.js";
 
@@ -146,7 +146,7 @@ export const quads = (m: MeshArrays) => m.idx.length / 6;
  */
 export function buildChunk(chunk: ChunkData, terrain: Terrain, uvOf: UvOf, mapName: string, covered?: Uint8Array): ChunkMesh {
   const out: ChunkMesh = { solid: empty(), cutout: empty(), overhead: empty(), water: empty(), lava: empty(), props: [], lights: [] };
-  const indoors = INDOOR_MAPS.includes(mapName);
+  const indoors = isIndoorMap(mapName);
   const snowMap = mapName === "highpass";
   const L = (name: string, lx: number, ly: number) => chunk.layers[name]?.[ly]?.[lx] ?? 0;
   const kind = (tx: number, ty: number): TerrainKind => (tx < 0 || ty < 0 || tx >= terrain.w || ty >= terrain.h ? "x" : kindAt(terrain, tx, ty));

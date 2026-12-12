@@ -1,4 +1,4 @@
-import { INDOOR_MAPS, NO_COLOUR, kindAt, rgb24, type Terrain } from "@talesreach/shared";
+import { NO_COLOUR, kindAt, rgb24, type Terrain, isIndoorMap } from "@talesreach/shared";
 import { hash3, mix, tint, type Rgb } from "./voxelKit.js";
 
 /**
@@ -40,7 +40,7 @@ export interface Townscape {
 /** Find the buildings and ruined walls on an outdoor map. Indoor maps get none. */
 export function findTownscape(t: Terrain, mapName: string): Townscape {
   const out: Townscape = { buildings: [], ruins: [], covered: new Uint8Array(t.w * t.h) };
-  if (INDOOR_MAPS.includes(mapName)) return out;
+  if (isIndoorMap(mapName)) return out;
   const seen = new Uint8Array(t.w * t.h);
   const W = (x: number, y: number) => kindAt(t, x, y) === "W";
   const top = (x: number, y: number) => t.top[y * t.w + x] ?? NO_COLOUR;

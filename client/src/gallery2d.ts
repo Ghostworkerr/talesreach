@@ -9,7 +9,7 @@
  *   window.__galleryReady          true once the map around the camera has been built
  */
 import Phaser from "phaser";
-import { INDOOR_MAPS, WEAPONS, type Appearance, type WeaponId } from "@talesreach/shared";
+import { WEAPONS, type Appearance, type WeaponId, isIndoorMap } from "@talesreach/shared";
 import { loadArt, SHEETS } from "./art";
 import { WORLD_ZOOM } from "./display";
 import { ASSET_BASE } from "./portal";
@@ -270,7 +270,7 @@ class GalleryScene extends Phaser.Scene {
     declutterLabels(this.labels.map((l) => l.label).concat(this.combat?.labels() ?? []), bodies, this.labels.find((l) => l.view === this.me)?.label);
     for (const b of this.bubbles) b.box.setPosition(b.label.x, b.label.y - b.label.height);
     this.gather?.update(dt);
-    const indoors = INDOOR_MAPS.includes(scene.map);
+    const indoors = isIndoorMap(scene.map);
     this.lighting?.update(dt, scene.dark ?? 0.08, { x: this.meX, y: this.meY }, indoors);
     const w = scene.weather ?? "clear";
     this.weather?.update(dt, { weather: w, weatherPrev: w, weatherSince: 0 }, Date.now(), indoors);

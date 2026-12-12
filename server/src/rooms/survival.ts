@@ -4,7 +4,6 @@ import {
   COOK_MS,
   FIRE_WARM_RANGE,
   FULL_NEEDS,
-  INDOOR_MAPS,
   ITEMS,
   RECIPES_COOK,
   isBagPlace,
@@ -19,8 +18,7 @@ import {
   type GameMap,
   type ItemView,
   type Needs,
-  type WeatherKind,
-} from "@talesreach/shared";
+  type WeatherKind, isIndoorMap } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import type { Combat } from "./combat.js";
@@ -161,7 +159,7 @@ export class Survival {
 
   /** What the weather, the hour, the place and your clothes mean for your warmth. */
   climate(sid: string, p: PlayerState, now = Date.now()): Climate {
-    const indoors = INDOOR_MAPS.includes(p.map);
+    const indoors = isIndoorMap(p.map);
     const t = worldTime(now);
     const kind = this.h.weather(p.map);
     return {
@@ -229,7 +227,7 @@ export class Survival {
 
   /** Why a camp can't go here (or null if it can). */
   campProblem(p: PlayerState): string | null {
-    if (INDOOR_MAPS.includes(p.map)) return "not indoors";
+    if (isIndoorMap(p.map)) return "not indoors";
     const map = this.h.maps[p.map];
     if (!map) return "not here";
     const zone = zoneAt(map, p.x, p.y);

@@ -74,15 +74,18 @@ export class Crafting {
 
   constructor(private readonly h: CraftingHooks) {
     this.random = h.random ?? Math.random;
-    for (const [mapName, map] of Object.entries(h.maps)) {
-      for (const p of map.points) {
-        const kind = nodeKind(p.name);
-        if (!kind || p.type !== `node_${kind}`) continue;
-        const s = new NodeState();
-        Object.assign(s, { kind, map: mapName, x: p.x, y: p.y, left: NODES[kind].charges, max: NODES[kind].charges });
-        h.state.nodes.set(p.name, s);
-        this.nodeDefs.set(p.name, { kind, regrowAt: 0 });
-      }
+    for (const [mapName, map] of Object.entries(h.maps)) this.addMap(mapName, map);
+  }
+
+  /** A map's gathering spots (at start, and when a generated region is first visited). */
+  addMap(mapName: string, map: GameMap) {
+    for (const p of map.points) {
+      const kind = nodeKind(p.name);
+      if (!kind || p.type !== `node_${kind}` || this.nodeDefs.has(p.name)) continue;
+      const s = new NodeState();
+      Object.assign(s, { kind, map: mapName, x: p.x, y: p.y, left: NODES[kind].charges, max: NODES[kind].charges });
+      this.h.state.nodes.set(p.name, s);
+      this.nodeDefs.set(p.name, { kind, regrowAt: 0 });
     }
   }
 

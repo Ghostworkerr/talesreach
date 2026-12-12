@@ -11,7 +11,6 @@ import {
   stallDef,
   BLESSING_COOLDOWN_MS,
   FIRE_WARM_RANGE,
-  INDOOR_MAPS,
   START_MAP,
   STATION_RANGE,
   VIEW_RANGE,
@@ -30,7 +29,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, CROWN_NPC, isNight } from "@talesreach/shared";
+  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, CROWN_NPC, isNight, isGeneratedMap, worldMap, isIndoorMap } from "@talesreach/shared";
 import { CampState, DishState, FurnitureState, MobState, WildKinState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -65,6 +64,7 @@ import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
 import { Mounts } from "./mounts.js";
 import { Wildkin } from "./wildkin.js";
+import { kinSpawnsFor, monsterSpawnsFor } from "../world/regionSpawns.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -727,7 +727,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       account: (sid) => this.accountBySession.get(sid),
       client: (sid) => this.clients.find((c) => c.sessionId === sid),
       reject: (client, reason) => this.reject(client, reason),
-      weatherFire: (map) => (INDOOR_MAPS.includes(map) ? 1 : this.weatherAt(map).effects.fire),
+      weatherFire: (map) => (isIndoorMap(map) ? 1 : this.weatherAt(map).effects.fire),
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
       wake: (sid) => this.wakeUp(sid),
       sendWallet: (client) => this.inn.sendWallet(client),
@@ -1384,7 +1384,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     }
     const o = v as { map?: unknown; x?: unknown; y?: unknown; weapon?: unknown };
     const weapon = typeof o.weapon === "string" ? o.weapon : "";
-    const map = typeof o.map === "string" ? this.maps[o.map] : undefined;
+    const map = typeof o.map === "string" ? this.ensureMap(o.map) : undefined;
     const x = Number(o.x);
     const y = Number(o.y);
     const ok = !!map && o.map !== HOUSE_MAP && o.map !== GUILD_HALL_MAP && Number.isFinite(x) && Number.isFinite(y) && x > 0 && y > 0 && x < map.pixelWidth && y < map.pixelHeight && !feetBlocked(map.grid, x, y);
@@ -1397,8 +1397,32 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   }
 
   /** Move a player to an arrival point on another map (through a door). */
+  /**
+   * A generated region or dungeon floor (docs/WORLDS_AND_KINGDOMS.md) is built the first time
+   * someone goes there: its collision, gathering spots, monsters and Wildkin join the world.
+   */
+  ensureMap(mapName: string): GameMap | undefined {
+    const have = this.maps[mapName];
+    if (have || !isGeneratedMap(mapName)) return have;
+    let map: GameMap;
+    try {
+      map = loadMap(mapName);
+    } catch {
+      return undefined;
+    }
+    this.maps[mapName] = map;
+    const made = worldMap(mapName);
+    if (made) {
+      const biome = made.kind === "dungeon" ? "dungeon" : made.biome;
+      this.combat?.addSpawns(monsterSpawnsFor(mapName, map, biome, made.danger));
+      if (made.kind === "region") this.wildkin.addSpawns(kinSpawnsFor(mapName, map, made.biome));
+    }
+    this.crafting.addMap(mapName, map);
+    return map;
+  }
+
   private travel(sessionId: string, player: PlayerState, mapName: string, spotName: string, sound: string | null = "doorOpen") {
-    const target = this.maps[mapName];
+    const target = this.ensureMap(mapName);
     const spot = target?.points.find((p) => p.name === spotName);
     if (!target || !spot) return; // a broken door goes nowhere
     this.place(sessionId, player, mapName, spot.x, spot.y, sound);
@@ -1435,7 +1459,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (fresh || !client.view) client.view = new StateView();
     const view = client.view;
     // Fog and storms shorten sight outdoors: you really can't see (or be seen) as far.
-    const sight = INDOOR_MAPS.includes(me.map) ? 1 : this.weatherAt(me.map).effects.sight;
+    const sight = isIndoorMap(me.map) ? 1 : this.weatherAt(me.map).effects.sight;
     const sees = (o: { x: number; y: number; map: string }) => {
       if (o.map !== me.map) return false;
       const d = Math.hypot(o.x - me.x, o.y - me.y);

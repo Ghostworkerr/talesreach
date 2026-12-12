@@ -1,3 +1,4 @@
+import { withGenerated } from "./worldMaps.js";
 import { describe, expect, it } from "vitest";
 import { INDOOR_MAPS, MAP_TITLES, WORLD_MAPS, findPath, isBlockedTile, type GameMap } from "@talesreach/shared";
 import { loadMap } from "../server/src/world/maps.js";
@@ -6,7 +7,7 @@ import { NPC_DEFS } from "../server/src/world/npcs.js";
 // Owner request: "other games have a multitude of places to enter and people to talk to".
 // Every door in the world must lead somewhere real, and you must be able to walk back out.
 
-const maps: Record<string, GameMap> = Object.fromEntries(WORLD_MAPS.map((n) => [n, loadMap(n)]));
+const maps: Record<string, GameMap> = withGenerated(Object.fromEntries(WORLD_MAPS.map((n) => [n, loadMap(n)])));
 const open = (m: GameMap, x: number, y: number) => !isBlockedTile(m.grid, Math.floor(x / m.grid.tile), Math.floor(y / m.grid.tile));
 const doors = (m: GameMap) => m.zones.filter((z) => z.type === "door" && typeof z.props.to === "string");
 

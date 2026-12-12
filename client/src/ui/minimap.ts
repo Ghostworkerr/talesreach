@@ -1,5 +1,5 @@
 import { mapFile } from "../mapSource";
-import { MAP_TITLES, type MapPoint, type MapZone } from "@talesreach/shared";
+import { type MapPoint, type MapZone, mapTitle } from "@talesreach/shared";
 import { audio } from "../audio";
 
 export interface MinimapHost {
@@ -145,7 +145,7 @@ export class Minimap {
       const r = (to === "house" ? 1.6 : 2.4) * k;
       ctx.fillRect(p[0] - r, p[1] - r, r * 2, r * 2);
       ctx.strokeRect(p[0] - r, p[1] - r, r * 2, r * 2);
-      if (labels && to !== "house") this.label(ctx, `→ ${MAP_TITLES[to as keyof typeof MAP_TITLES] ?? to}`, p[0], p[1] - 9 * k * 0.6);
+      if (labels && to !== "house") this.label(ctx, `→ ${mapTitle(to)}`, p[0], p[1] - 9 * k * 0.6);
     }
     for (const pt of this.host.points()) {
       const icon = POINT_ICONS[pt.type];
@@ -249,7 +249,7 @@ export class Minimap {
       ]
         .map(([i, l, c]) => `<li><span class="key ${c}">${i}</span>${l}</li>`)
         .join("");
-      this.big.innerHTML = `<div class="head"><h2>🗺️ ${MAP_TITLES[name as keyof typeof MAP_TITLES] ?? "Map"}</h2><button type="button" class="close" aria-label="Close">✕</button></div>
+      this.big.innerHTML = `<div class="head"><h2>🗺️ ${mapTitle(name)}</h2><button type="button" class="close" aria-label="Close">✕</button></div>
         <div class="map-body"><div class="map-frame"></div><ul class="legend">${legend}</ul></div>`;
       this.big.querySelector(".map-frame")!.append(this.bigCanvas);
       this.big.querySelector(".close")!.addEventListener("click", () => this.toggle());

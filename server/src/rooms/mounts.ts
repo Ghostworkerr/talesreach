@@ -1,8 +1,7 @@
 import type { Client } from "@colyseus/core";
 import {
-  INDOOR_MAPS, MOUNTS, RIDING_XP_DISTANCE, STABLE_MOUNTS, mountCastMs, mountSpeed, parseStable,
-  type ClientMessage, type MountKind, type StableData,
-} from "@talesreach/shared";
+  MOUNTS, RIDING_XP_DISTANCE, STABLE_MOUNTS, mountCastMs, mountSpeed, parseStable,
+  type ClientMessage, type MountKind, type StableData, isIndoorMap } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import type { PlayerState } from "./WorldState.js";
@@ -129,7 +128,7 @@ export class Mounts {
     if (!p) return;
     if (!this.owned(sid).includes(msg.kind)) return this.h.reject(client, "not your mount");
     if (p.mount) return this.h.reject(client, "already riding");
-    if (INDOOR_MAPS.includes(p.map)) return this.h.reject(client, "indoors");
+    if (isIndoorMap(p.map)) return this.h.reject(client, "indoors");
     const why = this.h.blocked(sid);
     if (why) return this.h.reject(client, why);
     if (this.casting.has(sid)) return this.h.reject(client, "busy");
@@ -143,7 +142,7 @@ export class Mounts {
       const still = this.h.player(sid);
       // Moved, changed map, got hurt or blocked while climbing on: no ride.
       if (!still || still.map !== at.map || Math.hypot(still.x - at.x, still.y - at.y) > 4 || this.h.blocked(sid)) return;
-      if (INDOOR_MAPS.includes(still.map) || still.mount) return;
+      if (isIndoorMap(still.map) || still.mount) return;
       still.mount = msg.kind;
       this.mountedAt.set(sid, Date.now());
       this.h.speedChanged(sid);
@@ -187,7 +186,7 @@ export class Mounts {
     if (!p?.mount) return;
     if (this.h.lastHitAt(sid) > (this.mountedAt.get(sid) ?? 0)) return this.dismount(sid, "hit");
     if (!KEEPS_YOU_UP.has(p.action)) return this.dismount(sid, p.action);
-    if (INDOOR_MAPS.includes(p.map) || p.jailed || p.downedUntil > 0) return this.dismount(sid, "place");
+    if (isIndoorMap(p.map) || p.jailed || p.downedUntil > 0) return this.dismount(sid, "place");
   }
 
   /** Several times a second from the room: nobody keeps riding after something threw them off. */

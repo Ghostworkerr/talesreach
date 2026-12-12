@@ -1,3 +1,4 @@
+import { HEART_REGION, isGeneratedMap, worldMapFile } from "@talesreach/shared";
 import { ASSET_BASE } from "./portal";
 
 /**
@@ -15,7 +16,11 @@ export interface MapGenerator {
   file(name: string, file: MapFile): unknown;
 }
 
-let generator: MapGenerator | null = null;
+/** Seeded worlds: regions and dungeons are built on this device, exactly as the server builds them. */
+let generator: MapGenerator | null = {
+  owns: (name) => isGeneratedMap(name) && name !== HEART_REGION,
+  file: (name, file) => worldMapFile(name, file),
+};
 
 /** Plug in the world generator (once the world seed is known). */
 export function setMapGenerator(g: MapGenerator | null) {

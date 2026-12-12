@@ -11,6 +11,7 @@ import { chooseRegion } from "./net";
 import { prefs, startupGraphics } from "./prefs";
 import { detectGpu } from "./gpu";
 
+
 // Task 5.3: the player's language and the nearest world server, before the first screen.
 // (The portal SDK loads alongside and never holds the game up.)
 void initPortal();
