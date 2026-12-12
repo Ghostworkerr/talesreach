@@ -6,6 +6,7 @@ import {
   type GuildLogLine, type GuildUpgradeId, type BondKind,
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, salesTax, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type GuildRank, type HouseAccess, type ItemView, type MarketView, type Needs, type Wallet,
+  parseStable, type MountKind,
 } from "@talesreach/shared";
 import { CREATE_TABLES, accounts, blocks, bonds, bounties, firsts, meta, news, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions, treasury, treasuryLog } from "./schema.js";
 import {
@@ -183,6 +184,12 @@ export interface AccountStore {
   law(accountId: string): Promise<string>;
   /** Waystones found (ids). */
   waystones(accountId: string): Promise<string[]>;
+  /** Mounts, Wildkin and journal as saved JSON ("" = empty; shared/mounts.ts parseStable). */
+  stable(accountId: string): Promise<string>;
+  /** Save stable changes that move no coins or items (companion choice, kin XP, journal). */
+  saveStable(accountId: string, json: string): Promise<void>;
+  /** Buy a mount: coins and the new mount in one transaction, logged. */
+  buyMount(accountId: string, kind: MountKind, price: number): Promise<"ok" | "poor" | "owned" | "empty">;
   /** Where you logged out (JSON, "" = never): you come back there. */
   lastPlace(accountId: string): Promise<string>;
   saveLastPlace(accountId: string, place: string): Promise<void>;
@@ -1191,6 +1198,31 @@ export class SqlAccountStore implements AccountStore {
     });
   }
 
+  async stable(accountId: string): Promise<string> {
+    const [a] = await this.db.select({ s: accounts.stable }).from(accounts).where(eq(accounts.id, accountId));
+    return a?.s ?? "";
+  }
+
+  async saveStable(accountId: string, json: string) {
+    await this.db.update(accounts).set({ stable: json }).where(eq(accounts.id, accountId));
+  }
+
+  async buyMount(accountId: string, kind: MountKind, price: number) {
+    if (!Number.isInteger(price) || price <= 0) return "empty" as const;
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      if (!a) return "empty" as const;
+      const st = parseStable(a.stable);
+      if (st.mounts.includes(kind)) return "owned" as const;
+      if (a.coins < price) return "poor" as const;
+      st.mounts.push(kind);
+      const coins = a.coins - price;
+      await tx.update(accounts).set({ coins, stable: JSON.stringify(st) }).where(eq(accounts.id, accountId));
+      await tx.insert(economyLog).values({ accountId, coinsDelta: -price, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason: `mount:${kind}` });
+      return "ok" as const;
+    });
+  }
+
   async saveLaw(accountId: string, json: string) {
     await this.db.update(accounts).set({ law: json }).where(eq(accounts.id, accountId));
   }
@@ -1762,7 +1794,7 @@ export class MemoryAccountStore implements AccountStore {
     const now = new Date();
     const account: Account = {
       id: randomUUID(), dob, name: "", appearance: "{}", saveCodeHash: null, createdAt: now, lastSeenAt: now,
-      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "", family: "",
+      coins: STARTING_COINS, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "", family: "", stable: "",
     };
     this.accounts.set(account.id, account);
     this.addLog(account, STARTING_COINS, 0, "starting_purse");
@@ -2442,6 +2474,29 @@ export class MemoryAccountStore implements AccountStore {
     return list;
   }
 
+  async stable(accountId: string) {
+    return this.accounts.get(accountId)?.stable ?? "";
+  }
+
+  async saveStable(accountId: string, json: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.stable = json;
+  }
+
+  async buyMount(accountId: string, kind: MountKind, price: number) {
+    if (!Number.isInteger(price) || price <= 0) return "empty" as const;
+    const a = this.accounts.get(accountId);
+    if (!a) return "empty" as const;
+    const st = parseStable(a.stable);
+    if (st.mounts.includes(kind)) return "owned" as const;
+    if (a.coins < price) return "poor" as const;
+    st.mounts.push(kind);
+    a.coins -= price;
+    a.stable = JSON.stringify(st);
+    this.addLog(a, -price, 0, `mount:${kind}`);
+    return "ok" as const;
+  }
+
   private readonly bountyRows: { targetId: string; posterId: string; coins: number }[] = [];
 
   async postBounty(posterId: string, targetId: string, coins: number) {
@@ -2705,7 +2760,7 @@ export class MemoryAccountStore implements AccountStore {
       const at = new Date(now);
       this.accounts.set(id, {
         id, dob: "2000-01-01", name: vaultName.slice(0, 40), appearance: "{}", saveCodeHash: null, createdAt: at, lastSeenAt: at,
-        coins: 0, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "", family: "",
+        coins: 0, chestCoins: 0, roomUntil: null, restPoint: null, skills: "{}", title: "", kit: 0, needs: "", journal: "", reputation: "", law: "", waystones: "", lastPlace: "", romance: "", family: "", stable: "",
       });
     }
     return "ok" as const;

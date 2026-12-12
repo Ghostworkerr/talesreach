@@ -23,7 +23,7 @@ import {
   MAX_MESSAGES_PER_SECOND,
   MAX_QUEUED_INPUTS,
   MOVE_BURST,
-  applyInput,
+  applyScaledInput,
   TICK_RATE,
   DEFAULT_APPEARANCE,
   ageGroup,
@@ -63,6 +63,7 @@ import { Stalls } from "./stalls.js";
 import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
+import { Mounts } from "./mounts.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -181,6 +182,27 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const p = this.state.players.get(sid);
       if (p) this.travel(sid, p, map, spot, null);
     },
+    notifyNear: (sid, type, msg) => {
+      const p = this.state.players.get(sid);
+      if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
+    },
+  });
+  /** Mounts (docs/MOUNTS_AND_KIN.md): bought at the stable, ridden outdoors, seen by all. */
+  readonly mounts: Mounts = new Mounts({
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    sessions: () => this.clients.map((c) => c.sessionId),
+    reject: (client, reason) => this.reject(client, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    nearStable: (client) => !!this.npcs && (this.npcs.isNear(client, "innkeeper") || this.npcs.isNear(client, "host")),
+    blocked: (sid) =>
+      this.law.held(sid) ? "held" : this.combat?.isDowned(sid) ? "downed" : this.combat?.inFight(sid) ? "in a fight" : this.seated.has(sid) ? "sitting" : null,
+    cast: (sid, ms) => !!this.combat?.perform(sid, "mounting", ms),
+    ridingLevel: (sid) => this.combat?.skillLevel(sid, "riding") ?? 1,
+    practise: (sid, amount) => this.combat?.practiseSkill(sid, "riding", amount),
+    speedChanged: (sid) => this.survival?.refresh(sid),
+    lastHitAt: (sid) => this.combat?.lastHitAt(sid) ?? 0,
     notifyNear: (sid, type, msg) => {
       const p = this.state.players.get(sid);
       if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
@@ -541,6 +563,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       ate: (sid) => this.saga.deed(sid, "eat"),
       learning: (sid) => this.saga.current(sid)?.chapter === "Prologue",
       homeward: (client, item) => this.home.homeward(client, item),
+      mountSpeed: (sid) => this.mounts.speedFactor(sid),
       state: this.state,
       maps: this.maps,
       account: (sid) => this.accountBySession.get(sid),
@@ -647,7 +670,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       broadcast: (type, msg) => this.broadcast(type, msg),
       recall: (sid, npc) => this.quests.recall(sid, npc),
       met: (sid, npc) => this.quests.remember(sid, npc, "met", 3),
-      questOptions: (sid, npc) => [...this.quests.npcOptions(sid, npc), ...this.jobs.npcOptions(npc)],
+      questOptions: (sid, npc) => [
+        ...this.quests.npcOptions(sid, npc),
+        ...this.jobs.npcOptions(npc),
+        ...(npc === "innkeeper" || npc === "host" ? [{ id: "stable", label: "🐴 Show me the stable" }] : []),
+      ],
       renown: (sid) => ({ infamy: this.reps.of(sid).infamy, wanted: this.law.wanted(sid) }),
       talked: (sid, npc) => {
         this.romance.talked(sid, npc);
@@ -710,6 +737,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => this.law.update(), 500);
     this.clock.setInterval(() => this.restSeated(), 1000);
     this.clock.setInterval(() => this.waystones.update(), 1000);
+    this.clock.setInterval(() => this.mounts.update(), 200);
     this.clock.setInterval(() => void this.guildHall.update().catch(() => undefined), 1000);
     this.clock.setInterval(() => void this.romance.update().catch(() => undefined), 60_000);
     this.clock.setInterval(() => this.bonds.update(), 2000);
@@ -831,6 +859,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("orderMeal", (client, msg) => void this.service?.order(client, msg).catch(() => undefined));
     this.handle("eatDish", (client, msg) => this.service?.eat(client, msg));
     this.handle("waystoneTravel", (client, msg) => void this.waystones.travel(client, msg).catch(() => undefined));
+    this.handle("stableOpen", (client) => this.mounts.open(client));
+    this.handle("buyMount", (client, msg) => void this.mounts.buy(client, msg).catch(() => undefined));
+    this.handle("mountUp", (client, msg) => this.mounts.mountUp(client, msg));
+    this.handle("mountDown", (client) => this.mounts.mountDown(client));
     this.handle("houseBuy", (client, msg) => void this.housing.buy(client, msg).catch(() => undefined));
     this.handle("houseAccess", (client, msg) => void this.housing.access(client, msg).catch(() => undefined));
     this.handle("houseDeposit", (client, msg) => void this.housing.coins(client, msg.coins, true).catch(() => undefined));
@@ -1099,6 +1131,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.realm.join(client.sessionId);
     this.stalls.join(client);
     await this.waystones.join(client.sessionId);
+    await this.mounts.join(client.sessionId);
     this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
@@ -1150,6 +1183,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.housing.leave(client.sessionId);
     this.seated.delete(client.sessionId);
     this.waystones.leave(client.sessionId);
+    this.mounts.leave(client.sessionId);
     this.guide.leave(client.sessionId);
     this.inventory.forget(client.sessionId);
     this.home.leave(client.sessionId);
@@ -1226,12 +1260,14 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         return;
       }
       const map = this.maps[player.map] ?? this.map;
-      // Hungry, parched or freezing: shorter steps (the owner's client predicts the same).
+      // Hungry, parched or freezing: shorter steps; riding: longer (the owner's client predicts the same).
       const speed = this.survival.speed(sessionId) * (this.combat?.moveFactor(sessionId, now) ?? 1);
-      const next = applyInput(player, { x: input.x * speed, y: input.y * speed }, this.home.gridFor(sessionId, player.map) ?? map.grid);
+      const before = { x: player.x, y: player.y };
+      const next = applyScaledInput(player, input, speed, this.home.gridFor(sessionId, player.map) ?? map.grid);
       player.x = next.x;
       player.y = next.y;
       player.ack = input.seq;
+      if (player.mount) this.mounts.rode(sessionId, Math.hypot(next.x - before.x, next.y - before.y));
       // Stepped into a doorway: the server moves you to the other map (the client never picks).
       const door = doorAt(map, player.x, player.y);
       if (door) {

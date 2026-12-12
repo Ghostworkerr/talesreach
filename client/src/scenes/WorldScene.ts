@@ -47,6 +47,8 @@ import {
   hallStations,
   type GiftTaste,
   CREST_COLOURS, EMBLEM_ICONS, STAGE_SCALE, parseCrest, type HouseholdView,
+  levelFromXp,
+  type SkillId,
 } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
@@ -100,6 +102,7 @@ import { HousePanel } from "../ui/housePanel";
 import { MealPanel } from "../ui/mealPanel";
 import { Minimap } from "../ui/minimap";
 import { WaystonePanel } from "../ui/waystonePanel";
+import { StablePanel } from "../ui/stablePanel";
 import { QuestArrow } from "../ui/questArrow";
 import { FurnitureView } from "../furnitureView";
 import { HomeUi } from "../ui/buildPanel";
@@ -236,6 +239,9 @@ export class WorldScene extends Phaser.Scene {
   private furnitureView: FurnitureView | null = null;
   private homeUi: HomeUi | null = null;
   private waystonePanel: WaystonePanel | null = null;
+  private stablePanel: StablePanel | null = null;
+  /** Skill practice as last sent by the server (for numbers shown outside the skills sheet). */
+  private skillXp: Partial<Record<SkillId, number>> = {};
   private waystoneArt: Phaser.GameObjects.GameObject[] = [];
   /** Player stalls (task 4.3): what's drawn, and the latest signs from the server. */
   private stallArt: Phaser.GameObjects.GameObject[] = [];
@@ -975,6 +981,7 @@ export class WorldScene extends Phaser.Scene {
             if (this.calendar?.choose(id)) return true;
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
             else if (id.startsWith("pickpocket:")) this.lawPanel?.pickpocket(id.slice(11));
+            else if (id === "stable") this.stablePanel?.open();
             else if (id === "pray") room.send("pray", {});
             else if (id === "pardonList") room.send("mostWanted", {});
             else if (id.startsWith("job:") && (JOB_IDS as readonly string[]).includes(id.slice(4))) jobs.start(id.slice(4) as JobId);
@@ -1051,6 +1058,18 @@ export class WorldScene extends Phaser.Scene {
         room.onMessage("pickedUp", (m: { key: string }) => this.furnitureView?.pickedUp(this.furnitureView.where(m.key)));
         room.onMessage("restedGlow", (m: { id: string }) => this.waystoneGlow(m.id, 0xffd34d, 16));
         room.onMessage("homewardCast", (m: { id: string }) => this.waystoneGlow(m.id, 0x7fd8ff, 24));
+        // Mounts (owner request 2026-12-12): Marta's stable and the saddle button.
+        this.stablePanel = new StablePanel(uiRoot, room, {
+          toast: (text) => combatUi.toast(text),
+          coins: () => this.hud?.wallet.coins ?? 0,
+          mapName: () => this.world?.name ?? "",
+          riding: () => (room.state.players?.get(room.sessionId) as { mount?: string } | undefined)?.mount ?? "",
+          ridingLevel: () => this.skillLevel("riding"),
+        });
+        room.onMessage("mounting", (m: { id: string }) => this.avatars.get(m.id)?.view.crouch(500));
+        room.onMessage("skills", (m: { xp?: Partial<Record<SkillId, number>> }) => {
+          if (m.xp) this.skillXp = m.xp;
+        });
         // Waystones (owner request).
         this.waystonePanel = new WaystonePanel(uiRoot, room, {
           toast: (text) => combatUi.toast(text),
@@ -2252,6 +2271,7 @@ export class WorldScene extends Phaser.Scene {
         action: fight.actions.get(id) || ((room.state.players?.get(id) as { action?: string } | undefined)?.action ?? ""),
         actionSeq: (room.state.players?.get(id) as { actionSeq?: number } | undefined)?.actionSeq,
         weapon: (room.state.players?.get(id) as { weapon?: string } | undefined)?.weapon,
+        mount: (room.state.players?.get(id) as { mount?: string } | undefined)?.mount || undefined,
         ...this.motion3d(a.view, now),
         heading: this.poseHeading(room.state.players?.get(id) as { action?: string; faceX?: number; faceY?: number } | undefined),
         say: a.said,
@@ -2270,6 +2290,10 @@ export class WorldScene extends Phaser.Scene {
     }
     const fx = [...fight.fx, ...this.fx3dExtra.splice(0), ...takeFloats3d()];
     return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx, things: this.things3d(), lines: this.gather?.fishingLines() ?? [], critters: this.critters3d() };
+  }
+
+  private skillLevel(id: SkillId): number {
+    return levelFromXp(this.skillXp[id] ?? 0);
   }
 
   /** Sitting or lying (server pose): the way the server turned you to face, for the 3D figure. */

@@ -16,6 +16,7 @@ import { ReputationRequestMessage } from "./reputation.js";
 import { SitMessage } from "./seats.js";
 import { EatDishMessage, OrderMealMessage } from "./service.js";
 import { WaystoneTravelMessage } from "./waystones.js";
+import { BuyMountMessage, MountUpMessage } from "./mounts.js";
 import { QuestTrackMessage } from "./questGuide.js";
 import { SagaSkipMessage } from "./saga.js";
 import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePlaceMessage } from "./furniture.js";
@@ -177,6 +178,10 @@ export const ClientMessageSchemas = {
   orderMeal: OrderMealMessage,
   eatDish: EatDishMessage,
   waystoneTravel: WaystoneTravelMessage,
+  stableOpen: EmptyMessage,
+  buyMount: BuyMountMessage,
+  mountUp: MountUpMessage,
+  mountDown: EmptyMessage,
   questTrack: QuestTrackMessage,
   sagaSkip: SagaSkipMessage,
   furniturePlace: FurniturePlaceMessage,

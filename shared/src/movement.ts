@@ -20,13 +20,16 @@ export interface Vec2 {
   y: number;
 }
 
-/** Clamp a direction so its length is at most 1 (no faster diagonal, no speed hacks). */
-export function clampDirection(dir: Vec2): Vec2 {
+/** Fastest anyone can go, as a multiple of walking speed (a fast mount plus top Riding skill). */
+export const MAX_SPEED_MUL = 2.2;
+
+/** Clamp a direction so its length is at most `max` (1 = walking: no faster diagonal, no speed hacks). */
+export function clampDirection(dir: Vec2, max = 1): Vec2 {
   const x = Number.isFinite(dir.x) ? dir.x : 0;
   const y = Number.isFinite(dir.y) ? dir.y : 0;
   const len = Math.hypot(x, y);
-  if (len <= 1) return { x, y };
-  return { x: x / len, y: y / len };
+  if (len <= max) return { x, y };
+  return { x: (x / len) * max, y: (y / len) * max };
 }
 
 /**
@@ -34,8 +37,9 @@ export function clampDirection(dir: Vec2): Vec2 {
  * with a collision grid it stops at walls — sliding along them (x and y are
  * tried separately), so brushing a wall at an angle doesn't stop you dead.
  */
-export function stepMovement(pos: Vec2, dir: Vec2, dtSeconds: number, grid?: CollisionGrid): Vec2 {
-  const d = clampDirection(dir);
+export function stepMovement(pos: Vec2, dir: Vec2, dtSeconds: number, grid?: CollisionGrid, maxLen = 1): Vec2 {
+  // maxLen > 1 only for a step already scaled by a server-decided speed (riding); raw input is 1.
+  const d = clampDirection(dir, Math.min(Math.max(maxLen, 0), MAX_SPEED_MUL));
   const dt = Math.min(Math.max(dtSeconds, 0), 0.25);
   const width = grid ? grid.width * grid.tile : WORLD_WIDTH;
   const height = grid ? grid.height * grid.tile : WORLD_HEIGHT;

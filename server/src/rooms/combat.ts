@@ -188,7 +188,7 @@ export const WORLD_BOSS_SHARE = 0.02;
 /** Everyday actions (and equipping) that end by themselves when their time is up. */
 const CHORES = new Set([
   "equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting",
-  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks", "praying", "waystone",
+  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks", "praying", "waystone", "mounting",
 ]);
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */

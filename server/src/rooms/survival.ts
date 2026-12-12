@@ -56,6 +56,8 @@ export interface SurvivalHooks {
   learning?(sessionId: string): boolean;
   /** The Homeward charm (task 3.6c). */
   homeward?(client: Client, item: ItemView): void;
+  /** Riding: how much faster the mount carries you (1 on foot). */
+  mountSpeed?(sessionId: string): number;
   state: WorldState;
   maps: Record<string, GameMap>;
   account(sessionId: string): Account | undefined;
@@ -122,10 +124,15 @@ export class Survival {
     this.apply(sid, Date.now());
   }
 
-  /** Walking speed multiplier (1 = normal). */
+  /** Walking speed multiplier (1 = normal): needs slow you, a mount speeds you up. */
   speed(sid: string): number {
     const n = this.needs.get(sid);
-    return n ? needEffects(n).speed : 1;
+    return (n ? needEffects(n).speed : 1) * (this.h.mountSpeed?.(sid) ?? 1);
+  }
+
+  /** Something changed the speed (got on or off a mount): update the shared state now. */
+  refresh(sid: string) {
+    this.apply(sid, Date.now());
   }
 
   /** Everyone's needs, for the periodic save. */
@@ -176,7 +183,7 @@ export class Survival {
     const e = needEffects(n);
     this.h.combat()?.setNeedEffects(sid, e);
     p.needs = needStates(n).join(",");
-    p.speed = Math.round(e.speed * 100);
+    p.speed = Math.round(this.speed(sid) * 100);
     if (!force && now - (this.lastSent.get(sid) ?? 0) < SEND_MS) return;
     this.lastSent.set(sid, now);
     const c = this.climate(sid, p, now);

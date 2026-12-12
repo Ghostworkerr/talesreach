@@ -61,8 +61,10 @@ export class PlayerState extends Schema {
   // ---- survival (task 2.8) ----
   /** How they feel, e.g. "cold,hungry" (others see them shiver or clutch their belly). */
   @type("string") needs = "";
-  /** Walking speed in percent (hunger, thirst and cold slow you); the owner's client predicts with it. */
+  /** Walking speed in percent (hunger, thirst and cold slow you; a mount speeds you up); the owner's client predicts with it. */
   @type("uint8") speed = 100;
+  /** The mount they're riding ("" on foot; shared/mounts.ts kinds). Everyone sees it. */
+  @type("string") mount = "";
 }
 
 /** A gathering spot (herbs, berries, mushrooms, logs, ore): how much is left to pick (task 2.9). */

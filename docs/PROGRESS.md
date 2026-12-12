@@ -558,3 +558,17 @@ every spot where someone might give up:
 - **Skip button:** a tap that lands just as a scene ends no longer opens the panel underneath.
 - **Story scenes:** chat, emote and fight buttons hide while a scene plays (they covered the text).
 - **Crowded names:** a row of identical monsters ("Training dummy" ×3) shows the name once.
+
+## 2026-12-12 — Mounts (owner request)
+- **Stable:** talk to Marta (Crossroads Inn) or Rowan (Millbrook) → "🐴 Show me the stable". Dapple Pony
+  (300, +35% speed), Riding Horse (900, +60%), Grey Courser (1600, +70%). Bought in one logged
+  transaction; never tradeable or sellable.
+- **Riding:** the 🐴 button (or R) outdoors. A short hop-on; you get down if hit, if you swing or cast,
+  sit, go indoors, get downed or jailed. The new movement rule clamps the raw input first and then
+  applies the server's speed, so a client can't ask for more. The Riding skill (+0.2%/level) grows
+  with distance ridden.
+- **Seen by all:** `mount` on each player. 2D: a pixel steed drawn in code with a trot/canter leg
+  cycle, nodding head, swinging tail, grazing and tail flicks; 3D: a block steed with the same moves.
+  Grown Wildkin mounts (stag, strider, ram, lynx) are already drawable for the next step.
+- Tests: tests/mounts.test.ts (rules, prediction, buying once, riding speed, dismount reasons,
+  abuse cases). 547 tests pass.

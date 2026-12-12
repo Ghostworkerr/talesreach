@@ -1181,3 +1181,21 @@ canvas.view3d[hidden] { display: none; }
 .joy-knob { background: rgba(255, 255, 255, 0.38); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
 /* While a story scene plays, the quest helpers step aside (play-test: the marker sat on the scene). */
 body:has(.cutscene) :is(.quest-tracker, .quest-arrow, .quest-marker, .action-btn, .joy, .chat-btn, .emote-btn, .combat-pad) { visibility: hidden; }
+
+/* Mounts (docs/MOUNTS_AND_KIN.md): the stable and the saddle button. */
+.saddle-btn { position: absolute; top: auto; right: calc(10px + var(--safe-right)); bottom: calc(122px + var(--safe-bottom)); }
+.stable-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 20px)); max-height: calc(100vh - 40px); overflow-y: auto; font-size: 13px; z-index: 25; }
+.stable-panel .head { display: flex; justify-content: space-between; align-items: center; }
+.stable-panel h2 { margin: 2px 0; font: 700 18px Georgia, serif; color: #6b4a2a; }
+.stable-panel .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.stable-panel .note { color: var(--ink-soft); font-size: 12px; }
+.stable-panel .mounts { list-style: none; margin: 0; padding: 0; }
+.stable-panel .mounts li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(90,59,34,.25); min-height: 48px; }
+.stable-panel .info { flex: 1; }
+.stable-panel .info em { color: #2f7a3f; font-style: normal; font-size: 11px; }
+.stable-panel .info small { display: block; color: var(--ink-soft); font-size: 11px; }
+.stable-panel .swatch { width: 28px; height: 22px; border-radius: 6px 10px 4px 4px; background: linear-gradient(90deg, var(--mane) 0 22%, var(--coat) 22% 100%); border: 1px solid rgba(0,0,0,.35); flex: none; }
+.stable-panel .tag { font-size: 11px; color: #2f6f8f; }
+@media (max-height: 440px) {
+  .saddle-btn { right: calc(6px + var(--safe-right)); bottom: calc(102px + var(--safe-bottom)); }
+}

@@ -1,5 +1,5 @@
 /** Shared cast for the dev-only 3D and 2D galleries: the same people, monsters and things in every shot. */
-import { DEFAULT_APPEARANCE, type Appearance } from "@talesreach/shared";
+import { DEFAULT_APPEARANCE, MOUNTS, type Appearance } from "@talesreach/shared";
 import type { SnapEntity, Snapshot } from "./three/view3d";
 import scenes from "../../tools/art/scenes.json";
 
@@ -122,6 +122,13 @@ export function cast(s: Scene): SnapEntity[] {
       const out: SnapEntity[] = [me];
       PLAYERS.forEach((_, i) => i && out.push(player(i, x + (i - 4) * 1.6 + (i >= 4 ? 1.6 : 0), y - 2)));
       NPCS.forEach((_, i) => out.push(npc(i, x + ((i % 6) - 2.5) * 1.9, y + (i < 6 ? 0.6 : 2.6))));
+      return out;
+    }
+    case "riders": {
+      // Every mount with a rider, side-on, plus one on foot for size.
+      const kinds = Object.keys(MOUNTS);
+      const out: SnapEntity[] = kinds.map((k, i) => ({ ...player(i, x + ((i % 4) - 1.5) * 3, y + (i < 4 ? -1 : 2.2)), id: `r${i}`, mount: k, face: 1 }));
+      out.push(player(7, x + 6.5, y + 0.5, true));
       return out;
     }
     case "monsters-small":

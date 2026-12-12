@@ -1,4 +1,4 @@
-import { stepMovement, type Vec2 } from "./movement.js";
+import { MAX_SPEED_MUL, clampDirection, stepMovement, type Vec2 } from "./movement.js";
 import type { CollisionGrid } from "./map.js";
 import { TICK_RATE } from "./constants.js";
 
@@ -27,11 +27,23 @@ export interface PendingInput {
   seq: number;
   x: number;
   y: number;
+  /** Speed multiplier this step was predicted with (kept off the wire; the server decides its own). */
+  s?: number;
 }
 
 /** Apply one input exactly the way the server does. */
 export function applyInput(pos: Vec2, input: Vec2, grid?: CollisionGrid): Vec2 {
   return stepMovement(pos, input, MOVE_STEP_SECONDS, grid);
+}
+
+/**
+ * Apply one input at a server-decided speed (hunger slows you, a mount speeds you up). The raw
+ * input is clamped to walking length first, so a client can never ask for more than `speed`.
+ */
+export function applyScaledInput(pos: Vec2, input: Vec2, speed: number, grid?: CollisionGrid): Vec2 {
+  const s = Math.min(Math.max(Number.isFinite(speed) ? speed : 1, 0), MAX_SPEED_MUL);
+  const d = clampDirection(input);
+  return stepMovement(pos, { x: d.x * s, y: d.y * s }, MOVE_STEP_SECONDS, grid, MAX_SPEED_MUL);
 }
 
 /**
@@ -59,11 +71,11 @@ export class Predictor {
   push(dir: Vec2): PendingInput {
     const input = { seq: this.nextSeq++, x: dir.x, y: dir.y };
     // Remember the step as the server will take it (scaled by our speed); send the plain intention.
-    const step = { seq: input.seq, x: dir.x * this.speed * this.slow, y: dir.y * this.speed * this.slow };
+    const step = { seq: input.seq, x: dir.x, y: dir.y, s: this.speed * this.slow };
     this.pending.push(step);
     // Never keep more than a few seconds of unacknowledged inputs.
     if (this.pending.length > TICK_RATE * 5) this.pending.shift();
-    this.position = applyInput(this.position, step, this.grid);
+    this.position = applyScaledInput(this.position, step, step.s, this.grid);
     return input;
   }
 
@@ -71,7 +83,7 @@ export class Predictor {
   reconcile(server: Vec2, ack: number): Vec2 {
     this.pending = this.pending.filter((i) => i.seq > ack);
     let pos: Vec2 = { x: server.x, y: server.y };
-    for (const i of this.pending) pos = applyInput(pos, i, this.grid);
+    for (const i of this.pending) pos = applyScaledInput(pos, i, i.s ?? 1, this.grid);
     const correction = { x: pos.x - this.position.x, y: pos.y - this.position.y };
     this.position = pos;
     return correction;
@@ -85,7 +97,7 @@ export class Predictor {
     this.grid = grid;
     this.pending = this.pending.filter((i) => i.seq > ack);
     let p: Vec2 = { ...pos };
-    for (const i of this.pending) p = applyInput(p, i, this.grid);
+    for (const i of this.pending) p = applyScaledInput(p, i, i.s ?? 1, this.grid);
     this.position = p;
   }
 

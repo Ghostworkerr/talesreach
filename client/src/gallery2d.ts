@@ -82,7 +82,7 @@ class GalleryScene extends Phaser.Scene {
   async create() {
     const cam = this.cameras.main;
     // The game's own zoom; the moves line-up gets a closer look (whole-number zoom keeps pixels crisp).
-    const closeUp = scene.cast.startsWith("moves") ? ((scene.zoom ?? 1) < 0.6 ? 3 : 2) / WORLD_ZOOM : 1;
+    const closeUp = scene.cast === "riders" ? 3 / WORLD_ZOOM : scene.cast.startsWith("moves") ? ((scene.zoom ?? 1) < 0.6 ? 3 : 2) / WORLD_ZOOM : 1;
     cam.setZoom(WORLD_ZOOM * closeUp);
     const T = 16;
     const centre = { x: scene.x * T, y: scene.y * T };
@@ -210,6 +210,7 @@ class GalleryScene extends Phaser.Scene {
       dy = PLAYER_RADIUS + 6;
     } else return;
     view.update(e.x, e.y, 0);
+    if (e.mount) view.setMount(e.mount);
     if (e.face) view.face(e.face, 1e9);
     this.views.set(e.id, view);
     this.homes.set(view, { x: e.x, y: e.y });

@@ -512,6 +512,7 @@ export class CombatView {
     state.players.forEach((p, id) => {
       alive.add(id);
       if (p.weapon) this.host.avatar(id)?.setWeapon(p.weapon);
+      this.host.avatar(id)?.setMount((p as { mount?: string }).mount ?? "");
       let fx = this.fx.get(id);
       if (!fx) {
         fx = { seq: p.actionSeq, action: "", stars: 0 };

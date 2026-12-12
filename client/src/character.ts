@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { WORLD_ZOOM } from "./display";
+import { drawSteed, seatHeight } from "./steed";
 
 /**
  * A character drawn as paper-doll pieces cut from one 16x16 image, so it can be
@@ -123,6 +124,12 @@ export class CharacterView {
   private weapon = "unarmed";
   private readonly weaponArt: Phaser.GameObjects.Graphics;
   private readonly shieldArt: Phaser.GameObjects.Graphics;
+  /** Riding (docs/MOUNTS_AND_KIN.md): the steed drawn under you, its kind and its gait. */
+  private steed: Phaser.GameObjects.Graphics | null = null;
+  private steedKind = "";
+  private steedPhase = 0;
+  private steedFrame = "";
+  private steedSpeed = 0;
 
   /**
    * @param texture a 16x16 character image (see doll.ts), or a sheet key + frame.
@@ -185,7 +192,9 @@ export class CharacterView {
       this.stillFor += dtMs;
     }
 
-    if (this.lying) {
+    if (this.steed) {
+      this.ride(dist, dtMs, dx);
+    } else if (this.lying) {
       this.applyPose(idlePose(false));
     } else if (this.stillFor < STOP_AFTER_MS) {
       const half = this.phase < 0.5 ? 0 : 1;
@@ -207,6 +216,73 @@ export class CharacterView {
     // In bed you're drawn over the whole bed, pillow included (the pillow is on the map's
     // "in front of people" layer at depth 100 000, which would hide your head).
     this.root.setPosition(snap(x + this.actionOffset.x), snap(y + this.actionOffset.y)).setDepth(this.lyingMode === "bed" ? IN_BED_DEPTH : y);
+  }
+
+  /** Get on (kind) or off ("") a mount: a hop, a puff of dust, and the steed appears under you. */
+  setMount(kind: string) {
+    if (kind === this.steedKind) return;
+    const was = this.steedKind;
+    this.steedKind = kind;
+    if (!kind) {
+      this.steed?.destroy();
+      this.steed = null;
+      this.flipper.y = 0;
+      for (const n of ["footL", "footR"] as const) this.pieces[n].setVisible(true);
+      this.shadow.setSize(12, 5);
+      if (was) {
+        this.hop(5, 260);
+        this.dust(3);
+        this.dust(-3);
+      }
+      return;
+    }
+    if (!this.steed) {
+      this.steed = this.scene.add.graphics();
+      this.root.addAt(this.steed, 1);
+    }
+    this.steedFrame = "";
+    this.flipper.y = -seatHeight(kind) + 4;
+    // Legs astride the saddle are hidden behind the steed's flank.
+    for (const n of ["footL", "footR"] as const) this.pieces[n].setVisible(false);
+    this.shadow.setSize(20, 6);
+    this.hop(6, 300);
+    this.dust(5);
+    this.dust(-5);
+    this.drawSteedFrame(0, 0);
+  }
+
+  get mount(): string {
+    return this.steedKind;
+  }
+
+  private drawSteedFrame(moving: number, t: number) {
+    if (!this.steed) return;
+    const frame = `${this.steedKind}|${moving}|${Math.floor(this.steedPhase * 16)}|${moving ? 0 : Math.floor(t * 4)}`;
+    if (frame === this.steedFrame) return;
+    this.steedFrame = frame;
+    drawSteed(this.steed, this.steedKind, this.steedPhase, moving, t);
+  }
+
+  /** Riding: the steed's gait follows how fast you're going; the rider sits, bobbing with it. */
+  private ride(dist: number, dtMs: number, dx: number) {
+    const v = dtMs > 0 ? (dist / dtMs) * 1000 : 0;
+    this.steedSpeed += (v - this.steedSpeed) * Math.min(1, dtMs / 120);
+    const moving = this.stillFor < STOP_AFTER_MS * 2 && this.steedSpeed > 6 ? (this.steedSpeed > 120 ? 2 : 1) : 0;
+    if (moving) this.steedPhase = (this.steedPhase + dist / (moving === 2 ? 44 : 30)) % 1;
+    if (this.steed) this.steed.scaleX = this.flipper.scaleX;
+    const t = performance.now() / 1000;
+    this.drawSteedFrame(moving, t);
+    // Hooves on the ground: dust and a clop, twice a stride.
+    const half = this.steedPhase < 0.5 ? 0 : 1;
+    if (moving && half !== this.lastHalf) {
+      this.dust(half === 0 ? 5 : -5);
+      this.onStep?.();
+      this.lastHalf = half;
+    }
+    const bob = moving === 0 ? 0 : moving === 1 ? (Math.sin(this.steedPhase * Math.PI * 4) > 0.3 ? -1 : 0) : Math.round(Math.sin(this.steedPhase * Math.PI * 2));
+    const reins = moving ? 0 : 0;
+    this.applyPose({ body: [0, bob], armL: [1, bob + reins], armR: [1, bob + reins], footL: [0, 0], footR: [0, 0] });
+    void dx;
   }
 
   /** Turn to face left or right for a moment (attacks face the target, not the walking direction). */

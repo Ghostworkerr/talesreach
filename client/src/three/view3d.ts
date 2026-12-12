@@ -6,6 +6,7 @@ import type { Prefs, Quality } from "../prefs";
 import { BETA_MAPS, FURNITURE_HEIGHT, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
 import { NPC_LOOKS, VS, buildPerson, lookFromAppearance, lookFromNpcFrame, weaponExtras, type Figure3, type FramePixels } from "./characters";
 import { buildMonster } from "./monsters";
+import { animateSteed3, buildSteed3, type Steed3 } from "./steed3d";
 import { voxMesh } from "./voxelKit";
 import { buildTownscape, findTownscape, type PolyMesh, type Townscape } from "./buildings";
 import { buildProps, type PropKind } from "./props";
@@ -47,6 +48,8 @@ export interface SnapEntity {
   actionSeq?: number;
   /** Players: the weapon in hand ("sword", "bow", "staff"; "unarmed"). */
   weapon?: string;
+  /** Players: the mount they're riding (shared/mounts.ts kind), if any. */
+  mount?: string;
   /** Art gallery only: hold the action at this many seconds in (a still frame of a move). */
   actionAge?: number;
   /** Players: their chosen look (hair, beard, hat, outfit… — drawn from the same character sheet as 2D). */
@@ -179,6 +182,8 @@ interface Figure {
   shield?: THREE.Mesh;
   /** Speech bubble over the head. */
   bubble?: { text: string; sprite: THREE.Sprite };
+  /** The mount under a rider (docs/MOUNTS_AND_KIN.md). */
+  steed?: Steed3;
 }
 
 interface Floater {
@@ -1223,11 +1228,46 @@ export class View3D {
     const f = this.figures.get(id);
     if (!f) return;
     this.scene.remove(f.root);
+    if (f.steed) this.dropSteed(f);
     // Meshes share cached geometry; only the name label and health bar are this figure's own.
     f.root.traverse((c) => {
       if (c instanceof THREE.Sprite) this.disposeSprite(c);
     });
     this.figures.delete(id);
+  }
+
+  /** Riding: build (or swap, or drop) the steed, move its legs, and sit the rider in the saddle. */
+  private ride(f: Figure, e: SnapEntity) {
+    if (f.steed && f.steed.kind !== e.mount) this.dropSteed(f);
+    if (!e.mount) return;
+    if (!f.steed) {
+      const st = buildSteed3(e.mount, this.shadows);
+      if (!st) return;
+      f.steed = st;
+      f.root.add(st.group);
+    }
+    animateSteed3(f.steed, f.walk, f.speed, this.clock);
+    // Astride: thighs forward and out, hands low on the reins, rocking with the gait.
+    const rock = f.steed.body.position.y - f.steed.bodyRest;
+    f.pose.position.y = f.steed.seat - 0.32 + rock;
+    f.legL.rotation.x = -1.25;
+    f.legR.rotation.x = -1.25;
+    f.legL.rotation.z = -0.35;
+    f.legR.rotation.z = 0.35;
+    f.armL.rotation.x = -0.7;
+    f.armR.rotation.x = -0.7;
+    f.body.position.y = 0;
+  }
+
+  private dropSteed(f: Figure) {
+    if (!f.steed) return;
+    f.root.remove(f.steed.group);
+    f.steed.group.traverse((c) => {
+      if (c instanceof THREE.Mesh) c.geometry.dispose();
+    });
+    f.steed = undefined;
+    f.legL.rotation.z = 0;
+    f.legR.rotation.z = 0;
   }
 
   /** Arms, legs and body for what someone is doing: walking, swinging, guarding, rolling, lying, sitting. */
@@ -1260,6 +1300,7 @@ export class View3D {
     f.body.position.y = walking ? Math.abs(Math.sin(f.walk)) * 0.06 : 0;
     f.pose.rotation.set(0, 0, 0);
     f.pose.position.set(0, 0, 0);
+    if (e.kind === "player" && (e.mount || f.steed)) this.ride(f, e);
 
     if (e.kind === "mob") {
       if (/attack|strike|bite|charge|slam|claw|breath|cast|throw|swipe|tail/.test(action) && age < 0.6) {
