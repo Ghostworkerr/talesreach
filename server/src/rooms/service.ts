@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { DISH_MS, DISH_RANGE, EMPTY_PLATE_MS, MAX_DISHES, SERVE_TIMEOUT_MS, TABLE_MENUS, dishSpot, type ClientMessage, type GameMap } from "@talesreach/shared";
+import { ADULT_ONLY_ITEMS, ageGroup, DISH_MS, DISH_RANGE, EMPTY_PLATE_MS, MAX_DISHES, SERVE_TIMEOUT_MS, TABLE_MENUS, dishSpot, type ClientMessage, type GameMap } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { DishState, type WorldState } from "./WorldState.js";
@@ -70,6 +70,7 @@ export class TableService {
     if (!menu || !seat || (seat.type !== "seat_s" && seat.type !== "seat_n")) return this.h.reject(client, "sit at a table");
     const price = menu.dishes[msg.dish];
     if (price === undefined) return this.h.reject(client, "not on the menu");
+    if (ADULT_ONLY_ITEMS.includes(msg.dish) && ageGroup(account.dob) !== "adult") return this.h.reject(client, "adults only");
     const waiter = this.h.state.npcs.get(menu.waiter);
     if (!waiter || waiter.map !== p.map || waiter.activity === "resting" || waiter.activity === "sleeping") return this.h.reject(client, "kitchen closed");
     if (this.mine(p.pid) >= MAX_DISHES) return this.h.reject(client, "table full");

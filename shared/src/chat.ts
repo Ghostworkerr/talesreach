@@ -71,19 +71,64 @@ const HANDLE_RE = /(?:^|\s)@[\w.]{2,}/g;
 /** A social platform name plus the next few words (where the handle usually is). */
 const SOCIAL_RE = /\b(?:insta(?:gram)?|snap(?:chat)?|discord|whats\s*app|telegram|tiktok|kik|facebook|fb|twitter|youtube|twitch|signal|wechat|line\s*id)\b(?:[\s:=-]+[@\w.#-]+){0,3}/giu;
 
-/** Remove web links and email addresses (everyone). */
+/** A web address spelled out to get past the link filter: "pipkid dot com", "site (dot) gg". */
+const SPELLED_URL_RE = /\b[\p{L}\p{N}-]{2,}\s*(?:\(dot\)|\[dot\]|\bdot\b|\s\.\s)\s*(?:com|net|org|io|gg|co|uk|me|tv|xyz|app|ng)\b/giu;
+/** A chat-app tag: name#1234. */
+const TAG_RE = /\b[\p{L}\p{N}_.]{2,32}\s?#\s?\d{4}\b/gu;
+const NUMBER_WORDS: Record<string, number> = { zero: 1, oh: 1, one: 1, two: 1, three: 1, four: 1, five: 1, six: 1, seven: 1, eight: 1, nine: 1, niner: 1 };
+/** Runs of digits and number words ("five five five one two…"), counted as phone digits. */
+const NUMBER_RUN_RE = /(?:\b(?:\d+|zero|oh|one|two|three|four|five|six|seven|eight|nine|niner)\b[\s\-.,/]*){4,}/giu;
+
+/** Remove web links and email addresses (everyone), including spelled-out ones. */
 export function stripLinks(text: string): string {
-  return text.replace(EMAIL_RE, "[removed]").replace(URL_RE, "[link removed]");
+  return text.replace(EMAIL_RE, "[removed]").replace(URL_RE, "[link removed]").replace(SPELLED_URL_RE, "[link removed]");
+}
+
+/** How many phone digits a run of words and numbers spells out. */
+function digitsIn(run: string): number {
+  let n = 0;
+  for (const tok of run.toLowerCase().split(/[\s\-.,/]+/)) {
+    if (/^\d+$/.test(tok)) n += tok.length;
+    else if (NUMBER_WORDS[tok]) n += 1;
+  }
+  return n;
 }
 
 /** Remove contact details: emails, phone numbers, social handles (minor safety). */
 export function stripContactInfo(text: string): string {
   return stripLinks(text)
     .replace(PHONE_RE, (m) => (m.replace(/\D/g, "").length >= 7 ? " [removed] " : m))
+    .replace(NUMBER_RUN_RE, (m) => (digitsIn(m) >= 7 ? " [removed] " : m))
+    .replace(TAG_RE, "[removed]")
     .replace(SOCIAL_RE, "[removed]")
     .replace(HANDLE_RE, " [removed]")
     .replace(/\s{2,}/g, " ")
     .trim();
+}
+
+/**
+ * Questions adults use to groom children (age, address, school, being alone, secrets, photos,
+ * meeting up, moving to another app). Not blocked for adults talking to adults; anything like
+ * this sent to or by a minor is withheld from minors and sent to the moderators' queue.
+ */
+const GROOMING_RE = new RegExp(
+  [
+    "how\\s+old\\s+(?:are|r)\\s+(?:you|u|ya)",
+    "\\b(?:wh?at|wat)(?:'?s|\\s+is)\\s+(?:your|ur|yr)\\s+(?:address|age|school|number|phone|real\\s+name|snap|insta|discord)",
+    "where\\s+(?:do|d)\\s+(?:you|u)\\s+(?:live|go\\s+to\\s+school|stay)",
+    "(?:are|r)\\s+(?:you|u)\\s+(?:home\\s+)?alone",
+    "(?:don'?t|do\\s+not|dont)\\s+tell\\s+(?:your|ur|anyone|any1)",
+    "(?:our|a)\\s+(?:little\\s+)?secret",
+    "send\\s+(?:me\\s+)?(?:a\\s+)?(?:pic|pics|photo|picture|selfie|nudes?)",
+    "(?:meet|see)\\s+(?:me\\s+)?(?:up\\s+)?(?:irl|in\\s+real\\s+life|in\\s+person)",
+    "(?:add|text|dm|message)\\s+me\\s+(?:on|at)\\b",
+  ].join("|"),
+  "i",
+);
+
+/** Does this look like a grooming question (see GROOMING_RE)? */
+export function groomingRisk(text: string): boolean {
+  return GROOMING_RE.test(text.replace(/\s+/g, " "));
 }
 
 /** Tidy whitespace and strip control characters; empty result means "don't send". */

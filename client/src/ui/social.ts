@@ -1,5 +1,6 @@
 import type { Room } from "@colyseus/sdk";
 import { CHAT_MAX, REPORT_REASONS } from "@talesreach/shared";
+import { isMinorHere } from "../account";
 import { audio } from "../audio";
 
 /**
@@ -265,7 +266,7 @@ export class SocialUI {
     const form = el("form", "panel report") as HTMLFormElement;
     form.innerHTML = `<h1>Report ${escapeHtml(name)}</h1>
       <p>What happened? A moderator will look at their recent chat. They won't know who reported them.</p>
-      <fieldset class="reasons">${REPORT_REASONS.map(
+      <fieldset class="reasons">${REPORT_REASONS.filter((r) => r !== "voice" || !isMinorHere()).map(
         (r, i) => `<label><input type="radio" name="reason" value="${r}" ${i === 0 ? "checked" : ""}/> ${REASON_LABELS[r]}</label>`,
       ).join("")}</fieldset>
       <label class="note"><span>Anything else? (optional)</span><textarea name="note" maxlength="300" rows="2"></textarea></label>

@@ -14,8 +14,8 @@ export interface TableMenu {
 }
 
 export const TABLE_MENUS: Record<string, TableMenu> = {
-  inn: { waiter: "server", dishes: { bread: 3, apple: 2, cooked_meat: 7, baked_potato: 5, mushroom_stew: 10, ale: 4 } },
-  millbrook_inn: { waiter: "host", dishes: { bread: 2, apple: 2, cooked_fish: 6, baked_potato: 4, mushroom_stew: 9, ale: 3 } },
+  inn: { waiter: "server", dishes: { bread: 3, apple: 2, cooked_meat: 7, baked_potato: 5, mushroom_stew: 10, ale: 4, apple_juice: 2 } },
+  millbrook_inn: { waiter: "host", dishes: { bread: 2, apple: 2, cooked_fish: 6, baked_potato: 4, mushroom_stew: 9, ale: 3, apple_juice: 2 } },
 };
 /** How long a served dish stays on the table (then it's cleared away). */
 export const DISH_MS = 10 * 60_000;

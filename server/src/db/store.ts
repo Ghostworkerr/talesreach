@@ -6,7 +6,7 @@ import {
   type GuildLogLine, type GuildUpgradeId, type BondKind,
   ITEMS, LISTING_MS, MAX_LISTINGS, MAX_ORDERS, ORDER_MS, SAVE_CODE_ALPHABET, isBagPlace, listingFee, salesTax, sellerGets, STARTING_COINS, WORLD_DAY_MS, repairCost, maxDurability,
   type EquipSlot, type GuildRank, type HouseAccess, type ItemView, type MarketView, type Needs, type Wallet,
-  parseStable, type MountKind,
+  parseStable, type MountKind, type KinRecord,
 } from "@talesreach/shared";
 import { CREATE_TABLES, accounts, blocks, bonds, bounties, firsts, meta, news, economyLog, guildLog, guildMembers, guilds, houseLog, houses, itemLog, items, marketListings, marketOrders, plots, reports, sessions, treasury, treasuryLog } from "./schema.js";
 import {
@@ -190,6 +190,11 @@ export interface AccountStore {
   saveStable(accountId: string, json: string): Promise<void>;
   /** Buy a mount: coins and the new mount in one transaction, logged. */
   buyMount(accountId: string, kind: MountKind, price: number): Promise<"ok" | "poor" | "owned" | "empty">;
+  /**
+   * Offer a treat to a wild Wildkin: one of the item (which must be `def` and held) is used up and
+   * logged; if `kin` is given it joins the stable in the same transaction (unless the stable is full).
+   */
+  offerTreat(accountId: string, itemId: string, def: string, kin: KinRecord | null, max: number, reason: string): Promise<"ok" | "missing" | "full">;
   /** Where you logged out (JSON, "" = never): you come back there. */
   lastPlace(accountId: string): Promise<string>;
   saveLastPlace(accountId: string, place: string): Promise<void>;
@@ -1219,6 +1224,24 @@ export class SqlAccountStore implements AccountStore {
       const coins = a.coins - price;
       await tx.update(accounts).set({ coins, stable: JSON.stringify(st) }).where(eq(accounts.id, accountId));
       await tx.insert(economyLog).values({ accountId, coinsDelta: -price, chestDelta: 0, coinsAfter: coins, chestAfter: a.chestCoins, reason: `mount:${kind}` });
+      return "ok" as const;
+    });
+  }
+
+  async offerTreat(accountId: string, itemId: string, def: string, kin: KinRecord | null, max: number, reason: string) {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for("update");
+      const [row] = await tx.select().from(items).where(and(eq(items.id, itemId), eq(items.accountId, accountId))).for("update");
+      if (!a || !row || row.def !== def || !isHeld(row.place) || row.qty < 1) return "missing" as const;
+      const st = parseStable(a.stable);
+      if (kin && st.kin.length >= max) return "full" as const;
+      if (row.qty === 1) await tx.delete(items).where(eq(items.id, itemId));
+      else await tx.update(items).set({ qty: row.qty - 1 }).where(eq(items.id, itemId));
+      await tx.insert(itemLog).values({ accountId, itemId, def, qtyDelta: -1, reason });
+      if (kin) {
+        st.kin.push(kin);
+        await tx.update(accounts).set({ stable: JSON.stringify(st) }).where(eq(accounts.id, accountId));
+      }
       return "ok" as const;
     });
   }
@@ -2494,6 +2517,22 @@ export class MemoryAccountStore implements AccountStore {
     a.coins -= price;
     a.stable = JSON.stringify(st);
     this.addLog(a, -price, 0, `mount:${kind}`);
+    return "ok" as const;
+  }
+
+  async offerTreat(accountId: string, itemId: string, def: string, kin: KinRecord | null, max: number, reason: string) {
+    const a = this.accounts.get(accountId);
+    const row = this.items.get(itemId);
+    if (!a || !row || row.accountId !== accountId || row.def !== def || !isHeld(row.place) || row.qty < 1) return "missing" as const;
+    const st = parseStable(a.stable);
+    if (kin && st.kin.length >= max) return "full" as const;
+    if (row.qty === 1) this.items.delete(itemId);
+    else row.qty -= 1;
+    this.logItem(accountId, itemId, def, -1, reason);
+    if (kin) {
+      st.kin.push(kin);
+      a.stable = JSON.stringify(st);
+    }
     return "ok" as const;
   }
 

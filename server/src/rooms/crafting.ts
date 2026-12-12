@@ -33,6 +33,8 @@ export const ANVIL_CRAFT_RANGE = INTERACT_RANGE + 8;
 export interface CraftingHooks {
   /** Something was gathered (the main story's lessons count it). */
   gathered?(sessionId: string): void;
+  /** A foraging companion's chance of one extra find (docs/MOUNTS_AND_KIN.md). */
+  forageBonus?(sessionId: string): number;
   /** A workstation placed at home (task 3.6c). */
   homeStation?(p: PlayerState, station: string, range: number): boolean;
   state: WorldState;
@@ -199,12 +201,15 @@ export class Crafting {
       const bonus = i === 0 ? Math.floor(level / bonusPerLevels) : 0;
       found.push({ def: y.def, qty: y.qty + bonus });
     });
+    // A foraging companion sniffs out one more.
+    const helped = found.length > 0 && this.random() < (this.h.forageBonus?.(sid) ?? 0);
+    if (helped) found[0] = { ...found[0]!, qty: found[0]!.qty + 1 };
     const result = await getAccountStore().exchange(account.id, { give: found, reason: `gather:${def.kind}` });
     if (result !== "ok") return this.h.reject(client, result === "full" ? "bags full" : result);
     node.left -= 1;
     if (!def.regrowAt) def.regrowAt = Date.now() + table.regrowMs;
     this.h.combat()?.practiseSkill(sid, NODE_INFO[def.kind].skill, table.xp);
-    client.send("itemsGained", { given: found, lost: [] });
+    client.send("itemsGained", { given: found, lost: [], kin: helped });
     this.h.notifyNear(node.map, node.x, node.y, "gathered", { id: sid, node: name, kind: def.kind, left: node.left });
     this.h.gathered?.(sid);
     await this.h.refreshInventory(sid);

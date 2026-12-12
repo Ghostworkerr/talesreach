@@ -105,9 +105,13 @@ export class Hud {
   onChoice: ((id: string, speaker: string) => boolean) | null = null;
   private speaker = "";
 
+  /** Other panels can take the action button for their own targets (Wildkin): return true if handled. */
+  onUse: ((target: string) => boolean) | null = null;
+
   private useAction() {
     if (!this.actionTarget) return;
     audio.play("click", { volume: 0.5 });
+    if (this.onUse?.(this.actionTarget)) return;
     this.room.send("interact", { target: this.actionTarget });
   }
 

@@ -44,7 +44,7 @@ export const VENDOR_DEFS: Record<VendorId, VendorDef> = {
   grocer: {
     npc: "grocer",
     name: "Pell's General Store",
-    stock: { bread: 3, apple: 2, cooked_meat: 6, ale: 4, camp_kit: 18, logs: 4, worn_boots: 9, traveller_coat: 14, linen_hood: 16, candle_stand: 4, wooden_stool: 8, homeward_charm: 60, posy: 4 },
+    stock: { bread: 3, apple: 2, cooked_meat: 6, ale: 4, apple_juice: 2, camp_kit: 18, logs: 4, worn_boots: 9, traveller_coat: 14, linen_hood: 16, candle_stand: 4, wooden_stool: 8, homeward_charm: 60, posy: 4 },
     buyShare: 0.4,
   },
   miller: {
@@ -56,7 +56,7 @@ export const VENDOR_DEFS: Record<VendorId, VendorDef> = {
   host: {
     npc: "host",
     name: "The Mill Wheel Inn",
-    stock: { bread: 2, ale: 3, cooked_fish: 6, baked_potato: 4, mushroom_stew: 9, apple: 2 },
+    stock: { bread: 2, ale: 3, apple_juice: 2, cooked_fish: 6, baked_potato: 4, mushroom_stew: 9, apple: 2 },
     buyShare: 0.45,
   },
 };

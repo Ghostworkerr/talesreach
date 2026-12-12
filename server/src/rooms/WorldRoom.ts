@@ -30,8 +30,8 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, CROWN_NPC } from "@talesreach/shared";
-import { CampState, DishState, FurnitureState, MobState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
+  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, CROWN_NPC, isNight } from "@talesreach/shared";
+import { CampState, DishState, FurnitureState, MobState, WildKinState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
 import { getAccountStore, news } from "../services.js";
@@ -64,6 +64,7 @@ import { NPC_DEFS } from "../world/npcs.js";
 import { TableService } from "./service.js";
 import { Waystones } from "./waystones.js";
 import { Mounts } from "./mounts.js";
+import { Wildkin } from "./wildkin.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -203,10 +204,29 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     practise: (sid, amount) => this.combat?.practiseSkill(sid, "riding", amount),
     speedChanged: (sid) => this.survival?.refresh(sid),
     lastHitAt: (sid) => this.combat?.lastHitAt(sid) ?? 0,
+    rideableKin: (sid) => this.wildkin.rideable(sid),
     notifyNear: (sid, type, msg) => {
       const p = this.state.players.get(sid);
       if (p) this.notifyNear(p.map, p.x, p.y, type, msg);
     },
+  });
+  /** Wildkin (docs/MOUNTS_AND_KIN.md): wild creatures to befriend, the journal, companions. */
+  readonly wildkin: Wildkin = new Wildkin({
+    state: () => this.state,
+    maps: this.maps,
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    sessions: () => this.clients.map((c) => c.sessionId),
+    reject: (client, reason) => this.reject(client, reason),
+    stable: (sid) => this.mounts.stableOf(sid),
+    husbandry: (sid) => this.combat?.skillLevel(sid, "husbandry") ?? 1,
+    practise: (sid, amount) => this.combat?.practiseSkill(sid, "husbandry", amount),
+    inFight: (sid) => !!this.combat?.inFight(sid),
+    isNight: () => isNight(Date.now()),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
+    strike: (sid, damage) => this.combat?.companionStrike(sid, damage) ?? null,
+    mountsChanged: (sid) => this.mounts.sendOwned(sid),
   });
   /** The optional quest arrow (owner request). */
   /** The main story every player follows (shared/saga.ts). */
@@ -575,7 +595,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       notifyNear: (map, x, y, type, msg) => this.notifyNear(map, x, y, type, msg),
     });
     this.crafting = new Crafting({
-      gathered: (sid) => this.saga.deed(sid, "gather"),
+      gathered: (sid) => {
+        this.saga.deed(sid, "gather");
+        this.wildkin.gathered(sid);
+      },
+      forageBonus: (sid) => this.wildkin.forageBonus(sid),
       homeStation: (p, station, range) => {
         const sid = [...this.state.players.entries()].find(([, q]) => q === p)?.[0];
         return !!sid && (this.home.stationNear(p, sid, station, range) || this.guildHall.stationNear(p, sid, station, range));
@@ -690,6 +714,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
 
     this.combat = new Combat({
+      companionBlock: (sid, now) => this.wildkin.guardBlock(sid, now),
+      regenBonus: (sid) => this.wildkin.regenBonus(sid),
       trainingHit: (sid) => this.saga.deed(sid, "hit_dummy"),
       practiceBonus: (sid) => this.home.bonus(sid) * this.bonds.bonus(sid),
       eventActive: (id) => this.events.active(id as RareEventId),
@@ -712,6 +738,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       onKill: (kind, sids) => {
         this.quests.onKill(kind, sids);
         this.saga.onKill(kind, sids);
+        this.wildkin.killed(sids);
         for (const sid of sids) this.reps.deed(sid, "kill");
       },
       extraTitles: (sid) => this.reps.titles(sid),
@@ -738,6 +765,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => this.restSeated(), 1000);
     this.clock.setInterval(() => this.waystones.update(), 1000);
     this.clock.setInterval(() => this.mounts.update(), 200);
+    this.clock.setInterval(() => this.wildkin.update(), 200);
     this.clock.setInterval(() => void this.guildHall.update().catch(() => undefined), 1000);
     this.clock.setInterval(() => void this.romance.update().catch(() => undefined), 60_000);
     this.clock.setInterval(() => this.bonds.update(), 2000);
@@ -863,6 +891,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("buyMount", (client, msg) => void this.mounts.buy(client, msg).catch(() => undefined));
     this.handle("mountUp", (client, msg) => this.mounts.mountUp(client, msg));
     this.handle("mountDown", (client) => this.mounts.mountDown(client));
+    this.handle("befriend", (client, msg) => void this.wildkin.befriend(client, msg).catch(() => undefined));
+    this.handle("kinJournal", (client) => this.wildkin.journal(client));
+    this.handle("kinCompanion", (client, msg) => this.wildkin.setCompanion(client, msg));
+    this.handle("kinRename", (client, msg) => this.wildkin.rename(client, msg));
+    this.handle("kinRelease", (client, msg) => this.wildkin.release(client, msg));
     this.handle("houseBuy", (client, msg) => void this.housing.buy(client, msg).catch(() => undefined));
     this.handle("houseAccess", (client, msg) => void this.housing.access(client, msg).catch(() => undefined));
     this.handle("houseDeposit", (client, msg) => void this.housing.coins(client, msg.coins, true).catch(() => undefined));
@@ -1132,6 +1165,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.stalls.join(client);
     await this.waystones.join(client.sessionId);
     await this.mounts.join(client.sessionId);
+    this.wildkin.join(client.sessionId);
     this.home.join(client.sessionId);
     const saved = await getAccountStore().skills(account.id);
     this.combat?.loadSkills(client.sessionId, saved.xp, saved.title);
@@ -1183,7 +1217,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.housing.leave(client.sessionId);
     this.seated.delete(client.sessionId);
     this.waystones.leave(client.sessionId);
-    this.mounts.leave(client.sessionId);
+    void this.wildkin.leave(client.sessionId).finally(() => this.mounts.leave(client.sessionId));
     this.guide.leave(client.sessionId);
     this.inventory.forget(client.sessionId);
     this.home.leave(client.sessionId);
@@ -1405,7 +1439,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const d = Math.hypot(o.x - me.x, o.y - me.y);
       return view.has(o as never) ? d <= VIEW_RANGE_LEAVE * sight : d <= VIEW_RANGE * sight;
     };
-    const apply = (o: PlayerState | NpcState | MobState | CampState | NodeState | DishState | FurnitureState, visible: boolean) => {
+    const apply = (o: PlayerState | NpcState | MobState | WildKinState | CampState | NodeState | DishState | FurnitureState, visible: boolean) => {
       if (visible && !view.has(o)) view.add(o);
       else if (!visible && view.has(o)) view.remove(o);
     };
@@ -1414,6 +1448,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.state.players.forEach((p, sid) => apply(p, p === me || (sees(p) && this.whereOf(sid, p.map) === here)));
     this.state.npcs.forEach((n) => apply(n, sees(n)));
     this.state.mobs.forEach((m) => apply(m, sees(m) && (this.combat?.mobVisible(m) ?? true)));
+    this.state.wildkin.forEach((k) => apply(k, sees(k)));
     this.state.camps.forEach((c) => apply(c, sees(c)));
     this.state.nodes.forEach((n) => apply(n, sees(n)));
     this.state.plots.forEach((n) => apply(n, sees(n)));
@@ -1423,6 +1458,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
 
   /** The room is closing (server restart): save what changed. */
   override async onDispose() {
+    await this.wildkin.saveAll();
     await this.saveSkills();
     await this.saveNeeds();
     await this.quests.saveDirty();

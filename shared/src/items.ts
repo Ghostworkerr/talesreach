@@ -83,6 +83,7 @@ export const ITEMS: Record<string, ItemDef> = {
   linen: stuff("linen", "Linen", "🧵", "material", 8, "Woven flax cloth. Tailors sew it into clothes."),
   planks: stuff("planks", "Planks", "🪚", "material", 3, "Sawn and planed. Carpenters build with them."),
   ale: { ...stuff("ale", "Ale", "🍺", "food", 6, "Brown, frothy and warming. The inn's favourite."), food: { thirst: 30, warmth: 6 } },
+  apple_juice: { ...stuff("apple_juice", "Apple juice", "🧃", "food", 2, "Pressed from Crossroads apples. Sweet and cold."), food: { thirst: 30 } },
   healing_draught: { ...stuff("healing_draught", "Healing draught", "🧪", "food", 14, "Herbs and berries, steeped and strained. Closes cuts fast.", 10), food: { thirst: 5, heal: 40 } },
   stamina_tonic: { ...stuff("stamina_tonic", "Stamina tonic", "🍵", "food", 12, "Bitter mushroom tea. You feel like running.", 10), food: { thirst: 8, stamina: 60 } },
   padded_tunic: gear({ id: "padded_tunic", name: "Padded tunic", icon: "👕", kind: "armour", slot: "body", armour: 3, durability: 90, warmth: 12, value: 34, blurb: "Quilted linen over soft leather. Warm, and it turns a blade." }),
@@ -221,3 +222,6 @@ export const MoveItemMessage = z
 export const DiscardItemMessage = z.object({ id: ItemId, qty: z.number().int().min(1).max(999) }).strict();
 /** "repairItem": pay to mend an item at an anvil (the server checks you're at one). */
 export const RepairItemMessage = z.object({ id: ItemId }).strict();
+
+/** Items only adults may buy or order (play-test 2026-12-12: no ale on a 14-year-old's menu). */
+export const ADULT_ONLY_ITEMS: readonly string[] = ["ale", "ale_keg"];

@@ -1,5 +1,5 @@
 /** Shared cast for the dev-only 3D and 2D galleries: the same people, monsters and things in every shot. */
-import { DEFAULT_APPEARANCE, MOUNTS, type Appearance } from "@talesreach/shared";
+import { DEFAULT_APPEARANCE, KIN_SPECIES, MOUNTS, type Appearance } from "@talesreach/shared";
 import type { SnapEntity, Snapshot } from "./three/view3d";
 import scenes from "../../tools/art/scenes.json";
 
@@ -124,6 +124,8 @@ export function cast(s: Scene): SnapEntity[] {
       NPCS.forEach((_, i) => out.push(npc(i, x + ((i % 6) - 2.5) * 1.9, y + (i < 6 ? 0.6 : 2.6))));
       return out;
     }
+    case "wildkin":
+      return [{ ...player(0, x + 6, y, true), face: -1 }];
     case "riders": {
       // Every mount with a rider, side-on, plus one on foot for size.
       const kinds = Object.keys(MOUNTS);
@@ -154,6 +156,11 @@ export function cast(s: Scene): SnapEntity[] {
 }
 
 /** The Crossroads farm plots as the server shares them (where the map puts them), some rented and growing. */
+/** Every Wildkin in rows of six, alternating facing (the "wildkin" scene). */
+export function kinCast(s: Scene): NonNullable<Snapshot["kin"]> {
+  return KIN_SPECIES.map((sp, i) => ({ id: `wild:${sp}`, species: sp, x: (s.x + ((i % 6) - 2.5) * 1.6) * T, y: (s.y + (Math.floor(i / 6) - 1.5) * 1.5) * T, face: i % 2 ? -1 : 1 }));
+}
+
 export function farmThings(): Pick<Snapshot, "things"> {
   const at: [number, number][] = [[90.5, 54.5], [94.5, 54.5], [90.5, 57.5], [94.5, 57.5], [101.5, 54.5], [105.5, 54.5], [101.5, 57.5], [105.5, 57.5]];
   const fields = [

@@ -49,6 +49,8 @@ import {
   CREST_COLOURS, EMBLEM_ICONS, STAGE_SCALE, parseCrest, type HouseholdView,
   levelFromXp,
   type SkillId,
+  KIN,
+  isKinSpecies,
 } from "@talesreach/shared";
 import { isAuthError, joinWorld, wakeServer } from "../net";
 import { account } from "../account";
@@ -103,6 +105,8 @@ import { MealPanel } from "../ui/mealPanel";
 import { Minimap } from "../ui/minimap";
 import { WaystonePanel } from "../ui/waystonePanel";
 import { StablePanel } from "../ui/stablePanel";
+import { KinPanel } from "../ui/kinPanel";
+import { WildkinView } from "../wildkinView";
 import { QuestArrow } from "../ui/questArrow";
 import { FurnitureView } from "../furnitureView";
 import { HomeUi } from "../ui/buildPanel";
@@ -240,6 +244,8 @@ export class WorldScene extends Phaser.Scene {
   private homeUi: HomeUi | null = null;
   private waystonePanel: WaystonePanel | null = null;
   private stablePanel: StablePanel | null = null;
+  private wildkinView: WildkinView | null = null;
+  private kinPanel: KinPanel | null = null;
   /** Skill practice as last sent by the server (for numbers shown outside the skills sheet). */
   private skillXp: Partial<Record<SkillId, number>> = {};
   private waystoneArt: Phaser.GameObjects.GameObject[] = [];
@@ -1098,6 +1104,28 @@ export class WorldScene extends Phaser.Scene {
           toast: (text) => combatUi.toast(text),
         });
         this.farm = farm;
+        // Wildkin (owner request 2026-12-12): wild creatures, companions and the journal.
+        this.wildkinView = new WildkinView(this, room, {
+          mapName: () => this.world?.name ?? "",
+          avatar: (id) => {
+            const v = this.avatars.get(id)?.view;
+            return v ? { x: v.feet.x, y: v.feet.y, face: v.facing } : undefined;
+          },
+          floatText: (text, x, y, colour = "#ffffff") => {
+            const t = this.add.text(x, y, text, { fontFamily: "system-ui, sans-serif", fontSize: "9px", color: colour, stroke: "#000000", strokeThickness: 2 }).setOrigin(0.5, 1).setResolution(4).setDepth(y + 1000);
+            this.tweens.add({ targets: t, y: y - 14, alpha: 0, duration: 900, ease: "Quad.easeOut", onComplete: () => t.destroy() });
+            float3d(text, x, y, colour);
+          },
+        });
+        this.kinPanel = new KinPanel(uiRoot, room, { toast: (text) => combatUi.toast(text) });
+        if (this.hud)
+          this.hud.onUse = (target) => {
+            if (!target.startsWith("wild:")) return false;
+            const id = target.slice(5);
+            const w = (room.state as unknown as { wildkin?: Map<string, { species: string }> }).wildkin?.get(id);
+            if (w) this.kinPanel?.offerTo(id, w.species);
+            return true;
+          };
         new FarmPanel(uiRoot, room, {
           plot: (id) => farm.plot(id),
           items: () => bag.contents,
@@ -1339,6 +1367,7 @@ export class WorldScene extends Phaser.Scene {
   private frame(_time: number, deltaMs: number) {
     const room = this.room;
     if (!room) return;
+    this.wildkinView?.update(deltaMs);
     this.sync3d();
     this.streamTimer -= deltaMs;
     if (this.world && this.streamTimer <= 0) {
@@ -2289,7 +2318,7 @@ export class WorldScene extends Phaser.Scene {
       entities.push({ id: `mob:${m.id}`, kind: "mob", name: m.name, me: false, x: m.x, y: m.y, mobKind: m.kind, skin: body, outfit: body, legs: 0x3a2a1a, hair: 0, hp: m.hp, bar: m.bar, size: m.height, action: m.action, locked: locked === `mob:${m.id}` });
     }
     const fx = [...fight.fx, ...this.fx3dExtra.splice(0), ...takeFloats3d()];
-    return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx, things: this.things3d(), lines: this.gather?.fishingLines() ?? [], critters: this.critters3d() };
+    return { map: this.world.name, entities, light: this.light3d, telegraphs: fight.telegraphs, shots: fight.shots, fx, things: this.things3d(), lines: this.gather?.fishingLines() ?? [], critters: this.critters3d(), kin: this.wildkinView?.snapshot() ?? [] };
   }
 
   private skillLevel(id: SkillId): number {
@@ -2915,6 +2944,8 @@ export class WorldScene extends Phaser.Scene {
       if (plot && (!best || plot.d < best.d)) best = { name: plot.id, label: plot.label, d: plot.d };
       const node = this.gather?.nearest(me, INTERACT_RANGE + 4);
       if (node && (!best || node.d < best.d)) best = { name: node.id, label: node.label, d: node.d };
+      const wild = this.wildkinView?.nearest(me);
+      if (wild && isKinSpecies(wild.species) && (!best || wild.d < best.d)) best = { name: `wild:${wild.id}`, label: `🤝 Befriend ${KIN[wild.species].name}`, d: wild.d };
       const fire = this.survival?.fireNear(me) ? this.survival.nearestFire(me) : null;
       if (fire && (!best || fire.d + 8 < best.d)) best = { name: fire.name, label: "🔥 Cook at the fire", d: fire.d + 8 };
       this.hud.setAction(best);

@@ -284,6 +284,9 @@ export interface CombatHooks {
   onWorldBoss?(event: "awake" | "slain", name: string, map: string, heroes: string[]): void;
   /** Turn wandering monsters off (some tests). */
   noMonsters?: boolean;
+  /** Wildkin companions (docs/MOUNTS_AND_KIN.md): a guardian blocks this hit; a healer adds regen. */
+  companionBlock?(sessionId: string, now: number): boolean;
+  regenBonus?(sessionId: string): number;
 }
 
 const toHundredths = (v: number) => Math.max(-100, Math.min(100, Math.round(v * 100)));
@@ -441,6 +444,30 @@ export class Combat {
     const f = this.players.get(sessionId);
     const p = this.player(sessionId);
     return !!f && !!p && p.action === action && now < f.busyUntil;
+  }
+
+  /**
+   * A Wildkin companion nips at the nearest monster that's fighting its owner (docs/MOUNTS_AND_KIN.md).
+   * Credited to the owner like their own hit. Returns the monster's id, or null if nothing was near.
+   */
+  companionStrike(sessionId: string, damage: number, now = Date.now()): string | null {
+    const f = this.players.get(sessionId);
+    const p = this.player(sessionId);
+    if (!f || !p || f.downedUntil > 0) return null;
+    let best: MobFighter | null = null;
+    let bestD = 90;
+    for (const m of this.mobs.values()) {
+      if (!m.brain || m.state.map !== p.map || m.hp <= 0 || m.brain.mode === "dead" || m.brain.mode === "hidden") continue;
+      if (m.brain.target !== sessionId && !m.brain.threat.has(sessionId)) continue;
+      const d = Math.hypot(m.state.x - p.x, m.state.y - p.y);
+      if (d < bestD) {
+        bestD = d;
+        best = m;
+      }
+    }
+    if (!best) return null;
+    this.hurtMonster(best, damage, "pierce", f, now, null, sessionId);
+    return best.id;
   }
 
   /** Hit (or hitting) recently: no waystone travel mid-fight. */
@@ -828,7 +855,7 @@ export class Combat {
       return;
     }
     if (!f.guardOn && now - f.lastSpend >= STAMINA_REGEN_DELAY_MS) f.stamina = Math.min(MAX_STAMINA, f.stamina + STAMINA_REGEN * f.needs.stamina * dt);
-    if (now - f.lastHitAt >= OUT_OF_COMBAT_MS && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + HP_REGEN * f.needs.health * dt);
+    if (now - f.lastHitAt >= OUT_OF_COMBAT_MS && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + (HP_REGEN * f.needs.health + (this.room.regenBonus?.(sid) ?? 0)) * dt);
     // Starving, parched or freezing: health slowly drains (task 3.5 follow-up). Out in the
     // wilds that can knock you out; on safe ground it stops at SAFE_NEED_FLOOR.
     if (f.needs.drain > 0) {
@@ -1089,6 +1116,8 @@ export class Combat {
       this.room.notifyNear(tp.map, tp.x, tp.y, "dodged", { id: sid });
       return "dodged";
     }
+    // A guardian companion throws itself in the way now and then (it says so itself).
+    if (this.room.companionBlock?.(sid, now)) return "dodged";
     const base0 = WEAPONS[t.weapon].guard;
     // A shield gets better with the Shields skill (up to 40% less damage through, cheaper blocks).
     const shieldSkill = t.weapon === "sword" ? this.level(t, "shields") : 1;

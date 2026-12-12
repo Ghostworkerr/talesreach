@@ -1,3 +1,4 @@
+import { ageGroup } from "@talesreach/shared";
 import { currentRegion, serverRegions, serverUrl } from "./net";
 import type { AccountInfo, Appearance } from "@talesreach/shared";
 
@@ -148,3 +149,14 @@ export const account = {
     write(KEYS.token, r.token);
   },
 };
+
+/** Is this device's character a minor (from the date of birth given at the gate)? For hiding
+ *  adults-only things in menus; the server decides for itself either way. */
+export function isMinorHere(): boolean {
+  try {
+    const dob = localStorage.getItem("talesreach.dob");
+    return !!dob && ageGroup(dob) !== "adult";
+  } catch {
+    return false;
+  }
+}

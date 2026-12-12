@@ -6,6 +6,7 @@ import {
   ageGroup,
   maskProfanity,
   stripContactInfo,
+  groomingRisk,
   stripLinks,
   tidyChat,
   type ClientMessage,
@@ -119,12 +120,30 @@ export class Social {
       msg.channel === "party" ? this.partyMembers(client.sessionId) : msg.channel === "guild" ? (this.room.guildMates?.(client.sessionId) ?? []) : this.nearby(client.sessionId);
     if (msg.channel === "party" && recipients.length <= 1) return this.room.reject(client, "not in a party");
     if (msg.channel === "guild" && !recipients.length) return this.room.reject(client, "not in a guild");
+    // Grooming-style questions (age, address, school, alone, secrets, photos, meeting up) never
+    // reach a minor, and when a minor is involved they go to the moderators' queue on their own.
+    const risky = groomingRisk(text);
+    let minorInvolved = me.minor;
     for (const sid of recipients) {
       const r = this.players.get(sid);
       if (!r || this.hiddenBetween(me, r)) continue;
+      if (r.minor && r !== me) minorInvolved = true;
+      if (risky && r.minor && r !== me) continue;
       // Anything shown to a minor has contact details removed too.
       const shown = r.minor ? stripContactInfo(text) : text;
       r.client.send("chat", { pid: me.pid, name: me.name, channel: msg.channel, text: shown });
+    }
+    if (risky && minorInvolved) {
+      void getAccountStore()
+        .addReport({
+          reporterId: "system",
+          reportedId: me.account.id,
+          reportedName: me.name,
+          reason: "safety_auto",
+          note: "Automatic: a question of the kind used to groom children, in chat with a minor nearby.",
+          evidence: [{ who: "reported", lines: me.recent }],
+        })
+        .catch(() => undefined);
     }
   }
 

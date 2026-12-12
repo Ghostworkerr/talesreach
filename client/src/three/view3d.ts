@@ -7,6 +7,7 @@ import { BETA_MAPS, FURNITURE_HEIGHT, SHEET_LAYOUT, buildChunk, tileRect, type C
 import { NPC_LOOKS, VS, buildPerson, lookFromAppearance, lookFromNpcFrame, weaponExtras, type Figure3, type FramePixels } from "./characters";
 import { buildMonster } from "./monsters";
 import { animateSteed3, buildSteed3, type Steed3 } from "./steed3d";
+import { animateKin3, buildKin3, type Kin3 } from "./kin3d";
 import { voxMesh } from "./voxelKit";
 import { buildTownscape, findTownscape, type PolyMesh, type Townscape } from "./buildings";
 import { buildProps, type PropKind } from "./props";
@@ -93,6 +94,8 @@ export interface Snapshot {
   lines?: { id: string; x: number; y: number }[];
   /** Birds, hens and fireflies (only for looks; from the client's own ambient life). */
   critters?: AmbientCritter3d[];
+  /** Wildkin: wild ones and companions (docs/MOUNTS_AND_KIN.md), where the 2D view has them. */
+  kin?: { id: string; species: string; x: number; y: number; face: number; name?: string }[];
 }
 
 const TILE_PX = 16;
@@ -979,6 +982,7 @@ export class View3D {
       // Rebuild anyone drawn before the sheet arrived.
       for (const id of [...this.figures.keys()]) this.removeFigure(id);
       this.figureGeoms.clear();
+      for (const id of [...this.kinFigs.keys()]) this.dropKin(id);
     });
   }
 
@@ -1234,6 +1238,54 @@ export class View3D {
       if (c instanceof THREE.Sprite) this.disposeSprite(c);
     });
     this.figures.delete(id);
+  }
+
+  private readonly kinFigs = new Map<string, { k: Kin3; last: THREE.Vector2; speed: number; walk: number; heading: number; label?: THREE.Sprite }>();
+
+  /** Wildkin: build, move and animate each wild one and companion; drop those gone. */
+  private syncKin(list: NonNullable<Snapshot["kin"]>, dt: number) {
+    const seen = new Set<string>();
+    for (const e of list) {
+      seen.add(e.id);
+      let f = this.kinFigs.get(e.id);
+      if (f && f.k.species !== e.species) {
+        this.dropKin(e.id);
+        f = undefined;
+      }
+      if (!f) {
+        const k = buildKin3(e.species, this.shadows);
+        if (!k) continue;
+        this.scene.add(k.group);
+        f = { k, last: new THREE.Vector2(e.x, e.y), speed: 0, walk: 0, heading: e.face < 0 ? -Math.PI / 2 : Math.PI / 2 };
+        if (e.name) {
+          f.label = this.textSprite(e.name, "#ffe9b0", 24, 56);
+          f.label.position.y = k.height + 0.25;
+          k.group.add(f.label);
+        }
+        this.kinFigs.set(e.id, f);
+      }
+      const dx = e.x - f.last.x;
+      const dy = e.y - f.last.y;
+      const moved = Math.hypot(dx, dy);
+      f.speed += ((dt > 0 ? moved / dt : 0) - f.speed) * Math.min(1, dt * 10);
+      if (moved > 0.05) f.heading = Math.atan2(dx, dy);
+      f.last.set(e.x, e.y);
+      f.walk += dt * (f.speed > 8 ? Math.min(16, f.speed / 5) : 0);
+      let turn = f.heading - f.k.group.rotation.y;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      f.k.group.rotation.y += turn * Math.min(1, dt * 10);
+      f.k.group.position.set(e.x / TILE_PX, 0, e.y / TILE_PX);
+      animateKin3(f.k, f.walk, f.speed, this.clock);
+    }
+    for (const id of [...this.kinFigs.keys()]) if (!seen.has(id)) this.dropKin(id);
+  }
+
+  private dropKin(id: string) {
+    const f = this.kinFigs.get(id);
+    if (!f) return;
+    this.scene.remove(f.k.group);
+    if (f.label) this.disposeSprite(f.label);
+    this.kinFigs.delete(id);
   }
 
   /** Riding: build (or swap, or drop) the steed, move its legs, and sit the rider in the saddle. */
@@ -2406,6 +2458,7 @@ export class View3D {
     for (const id of [...this.figures.keys()]) if (!seen.has(id)) this.removeFigure(id);
 
     this.syncThings(snap.things ?? []);
+    this.syncKin(snap.kin ?? [], dt);
     this.drawLines(snap.lines ?? []);
     this.drawLockRing(snap.entities);
     for (const fx of snap.fx) this.float(fx.text, fx.colour, fx.x / TILE_PX, 1.9, fx.y / TILE_PX, fx.big);

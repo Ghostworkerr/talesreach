@@ -1199,3 +1199,32 @@ body:has(.cutscene) :is(.quest-tracker, .quest-arrow, .quest-marker, .action-btn
 @media (max-height: 440px) {
   .saddle-btn { right: calc(6px + var(--safe-right)); bottom: calc(102px + var(--safe-bottom)); }
 }
+
+/* Wildkin (docs/MOUNTS_AND_KIN.md): the journal, the treat picker. */
+.kin-btn { right: calc(570px + var(--safe-right)); }
+.kin-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100vw - 20px)); max-height: calc(100vh - 30px); overflow-y: auto; font-size: 13px; z-index: 25; }
+.kin-panel .head, .kin-offer .head { display: flex; justify-content: space-between; align-items: center; }
+.kin-panel h2, .kin-offer h2 { margin: 2px 0; font: 700 18px Georgia, serif; color: #6b4a2a; }
+.kin-panel .close, .kin-offer .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
+.kin-panel .note, .kin-offer .note { color: var(--ink-soft); font-size: 12px; }
+.kin-panel .tabs { display: flex; gap: 6px; margin: 4px 0 8px; }
+.kin-panel .tabs .on { background: #f3d58a; }
+.kin-panel .kin-list { list-style: none; margin: 0; padding: 0; }
+.kin-panel .kin-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed rgba(90,59,34,.25); min-height: 48px; }
+.kin-panel .kin-list li.following { background: rgba(243, 213, 138, .25); border-radius: 6px; }
+.kin-panel .info { flex: 1; min-width: 0; }
+.kin-panel .info small { display: block; color: var(--ink-soft); font-size: 11px; }
+.kin-panel .acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.kin-panel .dot, .kin-panel .page .dot { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, var(--c2) 0 30%, var(--c) 31% 100%); border: 1px solid rgba(0,0,0,.35); flex: none; display: inline-block; }
+.kin-panel .journal { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.kin-panel .page { border: 1px solid #c9a66b; border-radius: 8px; padding: 6px; background: #fff8e6; display: flex; flex-direction: column; gap: 2px; }
+.kin-panel .page small { color: var(--ink-soft); font-size: 10px; }
+.kin-panel .page.unseen { opacity: .55; }
+.kin-panel .page.friend { background: #fff1c9; border-color: #d9a740; }
+.kin-offer { position: absolute; left: 50%; bottom: calc(80px + var(--safe-bottom)); transform: translateX(-50%); width: min(380px, calc(100vw - 20px)); font-size: 13px; z-index: 26; }
+.kin-offer .treats { display: flex; flex-wrap: wrap; gap: 6px; }
+.kin-offer .treat.fav { background: #ffe9a8; }
+@media (max-height: 440px) {
+  .kin-btn { right: calc(446px + var(--safe-right)); }
+  .kin-offer { bottom: calc(60px + var(--safe-bottom)); }
+}

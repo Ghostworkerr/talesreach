@@ -7,7 +7,7 @@
  *   window.__galleryReady          true once the world around the camera has been built
  */
 import { View3D, type Snapshot } from "./three/view3d";
-import { cast, farmThings, lifeThings, pickScene } from "./galleryScenes";
+import { cast, farmThings, kinCast, lifeThings, pickScene } from "./galleryScenes";
 import { maybeRecord } from "./galleryRecord";
 
 const scene = pickScene();
@@ -21,6 +21,7 @@ const snap: Snapshot = {
   fx: [],
   ...(scene.cast === "life" ? lifeThings(scene) : {}),
   ...(scene.cast === "farms" ? farmThings() : {}),
+  ...(scene.cast === "wildkin" ? { kin: kinCast(scene) } : {}),
 };
 
 const stage = document.getElementById("stage")!;

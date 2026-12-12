@@ -23,7 +23,8 @@ import { FarmView, type PlotView } from "./farmView";
 import { GatherView, type NodeView } from "./gatherView";
 import { FurnitureView, type FurnitureState } from "./furnitureView";
 import { drawCampfire, drawCampTent } from "./monsterArt";
-import { cast, farmThings, lifeThings, pickScene, PLAYERS } from "./galleryScenes";
+import { cast, farmThings, kinCast, lifeThings, pickScene, PLAYERS } from "./galleryScenes";
+import { drawKin } from "./kinArt";
 import type { SnapEntity } from "./three/view3d";
 import { maybeRecord } from "./galleryRecord";
 import { declutterLabels } from "./labels";
@@ -82,7 +83,7 @@ class GalleryScene extends Phaser.Scene {
   async create() {
     const cam = this.cameras.main;
     // The game's own zoom; the moves line-up gets a closer look (whole-number zoom keeps pixels crisp).
-    const closeUp = scene.cast === "riders" ? 3 / WORLD_ZOOM : scene.cast.startsWith("moves") ? ((scene.zoom ?? 1) < 0.6 ? 3 : 2) / WORLD_ZOOM : 1;
+    const closeUp = scene.cast === "riders" || scene.cast === "wildkin" ? 3 / WORLD_ZOOM : scene.cast.startsWith("moves") ? ((scene.zoom ?? 1) < 0.6 ? 3 : 2) / WORLD_ZOOM : 1;
     cam.setZoom(WORLD_ZOOM * closeUp);
     const T = 16;
     const centre = { x: scene.x * T, y: scene.y * T };
@@ -98,6 +99,13 @@ class GalleryScene extends Phaser.Scene {
     const entities = cast(scene);
     const ents = new Map(entities.map((e) => [e.id, e]));
     for (const e of entities) this.addFigure(e);
+    if (scene.cast === "wildkin")
+      for (const k of kinCast(scene)) {
+        const g = this.add.graphics().setPosition(k.x, k.y).setScale(k.face, 1).setDepth(k.y);
+        let ph = 0;
+        this.time.addEvent({ delay: 60, loop: true, callback: () => drawKin(g, k.species, (ph = (ph + 0.04) % 1), k.species.length % 2 === 0, performance.now() / 1000) });
+        drawKin(g, k.species, 0, false, 0);
+      }
     this.me = this.views.get("p0")!;
     this.meX = ents.get("p0")!.x;
     this.meY = ents.get("p0")!.y;

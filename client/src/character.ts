@@ -255,6 +255,11 @@ export class CharacterView {
     return this.steedKind;
   }
 
+  /** Which way the figure faces: -1 left, 1 right. */
+  get facing(): number {
+    return this.flipper.scaleX < 0 ? -1 : 1;
+  }
+
   private drawSteedFrame(moving: number, t: number) {
     if (!this.steed) return;
     const frame = `${this.steedKind}|${moving}|${Math.floor(this.steedPhase * 16)}|${moving ? 0 : Math.floor(t * 4)}`;

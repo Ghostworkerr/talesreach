@@ -572,3 +572,30 @@ every spot where someone might give up:
   Grown Wildkin mounts (stag, strider, ram, lynx) are already drawable for the next step.
 - Tests: tests/mounts.test.ts (rules, prediction, buying once, riding speed, dismount reasons,
   abuse cases). 547 tests pass.
+
+## 2026-12-12 — Wildkin: creature collecting (owner request)
+- **24 original Wildkin** (shared/kin.ts) roam set places by day or night (server-only spawn table
+  server/src/world/kin.ts): meadows, forest edge, marsh, woods, the ancient grove, Millbrook's
+  gardens/river/Northwood, Greyspire foothills/snow/crags, Saltcove strand/dunes, the Ruins.
+- **Befriend:** walk up, stand still (rushing or riding up startles them; they bolt), and tap
+  "🤝 Befriend" to offer a food from your bag. The server rolls the chance (rarity, favourite food,
+  Animal Husbandry, calm). The treat is used up either way, in one logged transaction with the
+  new kin. Up to 30 kin.
+- **Wildkin Journal (🐾, K):** every species as unseen / seen / befriended with habitat and
+  favourite food; your kin with level, XP and trait; follow, rename (name check), release.
+- **Companions:** the one following you is synced on your player so everyone sees it trot along.
+  Traits: assist (joins fights), forage (extra finds), guard (blocks a hit), mend (faster healing),
+  sight/light. Companions level 1–20 from kills, gathering and travel; the fawn, dune calf,
+  thunder lamb and frostmane kit grow into rideable mounts at level 10.
+- Tests: tests/wildkin.test.ts (rules, abuse cases, befriending, refused treats, release/rename,
+  growing into a mount).
+
+## 2026-12-12 — Minor-safety pass from the play-test
+- Chat filter now also removes spelled-out phone numbers ("five five five one…"), chat-app tags
+  (name#1234) and spelled-out web addresses ("pipkid dot com").
+- Grooming-style questions (age, address, school, alone, secrets, photos, meeting up, "add me on")
+  never reach a minor, and when a minor is involved the server files an automatic report to the
+  moderators' queue (reason `safety_auto`) with the chat as evidence.
+- Ale (and ale kegs) are adults only: hidden from minors' menus and shops, refused by the server.
+  New Apple juice (2 coins) at both inns and the shops.
+- Minors no longer see "Something said in voice chat" as a report reason (voice is adults only).

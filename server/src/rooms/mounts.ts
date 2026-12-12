@@ -61,6 +61,16 @@ export class Mounts {
     this.mountedAt.delete(sid);
   }
 
+  /** The character's stable in memory (shared with the Wildkin module). */
+  stableOf(sid: string): StableData | undefined {
+    return this.stables.get(sid);
+  }
+
+  /** Tell the client which mounts it can ride now (a Wildkin grew up). */
+  sendOwned(sid: string) {
+    this.h.client(sid)?.send("mounts", { owned: this.owned(sid) });
+  }
+
   /** Mounts this character may ride: bought ones and grown Wildkin. */
   owned(sid: string): MountKind[] {
     const bought = this.stables.get(sid)?.mounts ?? [];

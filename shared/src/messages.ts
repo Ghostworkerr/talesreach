@@ -17,6 +17,7 @@ import { SitMessage } from "./seats.js";
 import { EatDishMessage, OrderMealMessage } from "./service.js";
 import { WaystoneTravelMessage } from "./waystones.js";
 import { BuyMountMessage, MountUpMessage } from "./mounts.js";
+import { BefriendMessage, KinCompanionMessage, KinReleaseMessage, KinRenameMessage } from "./kin.js";
 import { QuestTrackMessage } from "./questGuide.js";
 import { SagaSkipMessage } from "./saga.js";
 import { ChestPutMessage, ChestTakeMessage, FurniturePickupMessage, FurniturePlaceMessage } from "./furniture.js";
@@ -182,6 +183,11 @@ export const ClientMessageSchemas = {
   buyMount: BuyMountMessage,
   mountUp: MountUpMessage,
   mountDown: EmptyMessage,
+  befriend: BefriendMessage,
+  kinJournal: EmptyMessage,
+  kinCompanion: KinCompanionMessage,
+  kinRename: KinRenameMessage,
+  kinRelease: KinReleaseMessage,
   questTrack: QuestTrackMessage,
   sagaSkip: SagaSkipMessage,
   furniturePlace: FurniturePlaceMessage,

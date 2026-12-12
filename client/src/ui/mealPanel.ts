@@ -1,5 +1,6 @@
 import type { Room } from "@colyseus/sdk";
-import { ITEMS, TABLE_MENUS } from "@talesreach/shared";
+import { ADULT_ONLY_ITEMS, ITEMS, TABLE_MENUS } from "@talesreach/shared";
+import { isMinorHere } from "../account";
 import { audio } from "../audio";
 
 interface Host {
@@ -75,6 +76,7 @@ export class MealPanel {
     if (!menu) return;
     const coins = this.host.coins();
     const rows = Object.entries(menu.dishes)
+      .filter(([def]) => !(isMinorHere() && ADULT_ONLY_ITEMS.includes(def)))
       .map(([def, price]) => {
         const item = ITEMS[def];
         if (!item) return "";

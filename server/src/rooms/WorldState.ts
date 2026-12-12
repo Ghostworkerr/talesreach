@@ -65,6 +65,10 @@ export class PlayerState extends Schema {
   @type("uint8") speed = 100;
   /** The mount they're riding ("" on foot; shared/mounts.ts kinds). Everyone sees it. */
   @type("string") mount = "";
+  /** The Wildkin following them ("" = none; shared/kin.ts species), its level and name. */
+  @type("string") companion = "";
+  @type("uint8") companionLevel = 0;
+  @type("string") companionName = "";
 }
 
 /** A gathering spot (herbs, berries, mushrooms, logs, ore): how much is left to pick (task 2.9). */
@@ -146,6 +150,17 @@ export class MobState extends Schema {
   @type("float64") teleAt = 0;
 }
 
+/** A wild Wildkin roaming (docs/MOUNTS_AND_KIN.md). How calm it is stays on the server. */
+export class WildKinState extends Schema {
+  @type("string") species = "";
+  @type("string") map = "";
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  /** "" idle, "walk", "flee", "eat" (sniffing a treat), "joined" (just befriended), "startled". */
+  @type("string") action = "";
+  @type("int8") faceX = 100;
+}
+
 /** An NPC as every client sees it (behaviour and schedules stay on the server). */
 export class NpcState extends Schema {
   @type("string") name = "";
@@ -170,6 +185,7 @@ export class WorldState extends Schema {
   @view() @type({ map: PlayerState }) players = new MapSchema<PlayerState>();
   @view() @type({ map: NpcState }) npcs = new MapSchema<NpcState>();
   @view() @type({ map: MobState }) mobs = new MapSchema<MobState>();
+  @view() @type({ map: WildKinState }) wildkin = new MapSchema<WildKinState>();
   @view() @type({ map: CampState }) camps = new MapSchema<CampState>();
   @view() @type({ map: NodeState }) nodes = new MapSchema<NodeState>();
   @view() @type({ map: PlotState }) plots = new MapSchema<PlotState>();

@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { ITEMS, VENDOR_DAILY_CAP, isBagPlace, type ClientMessage, type ItemView, type VendorId, priceFor, standingLevel, standingOf } from "@talesreach/shared";
+import { ADULT_ONLY_ITEMS, ITEMS, VENDOR_DAILY_CAP, ageGroup, isBagPlace, type ClientMessage, type ItemView, type VendorId, priceFor, standingLevel, standingOf } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { SUPPLY_RECOVER_MS, VENDOR_DEFS, vendorBuyPrice } from "../world/vendors.js";
@@ -84,7 +84,9 @@ export class Vendors {
     client.send("shop", {
       vendor: msg.vendor,
       name: v.name,
-      stock: Object.entries(v.stock).map(([def, price]) => ({ def, price: priceFor(price, this.h.standing?.(client.sessionId, v.npc) ?? 0) })),
+      stock: Object.entries(v.stock)
+        .filter(([def]) => !(ADULT_ONLY_ITEMS.includes(def) && ageGroup(account.dob) !== "adult"))
+        .map(([def, price]) => ({ def, price: priceFor(price, this.h.standing?.(client.sessionId, v.npc) ?? 0) })),
       standing: standingOf(this.h.standing?.(client.sessionId, v.npc) ?? 0),
       offers,
       earned,
@@ -101,6 +103,7 @@ export class Vendors {
     if (this.h.allowed && !this.h.allowed(client.sessionId, msg.vendor)) return this.h.reject(client, "doesn't know you");
     const base = v.stock[msg.def];
     if (!base) return this.h.reject(client, "not sold here");
+    if (ADULT_ONLY_ITEMS.includes(msg.def) && ageGroup(account.dob) !== "adult") return this.h.reject(client, "adults only");
     const points = this.h.standing?.(sid, v.npc) ?? 0;
     if (standingLevel(points) === 0) return this.h.reject(client, "won't serve you");
     const price = priceFor(base, points);
