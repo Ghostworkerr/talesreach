@@ -625,3 +625,16 @@ every spot where someone might give up:
 - **Lantern quest:** the Old Barrow now has headstones with grave lanterns in 3D (it was open
   grass), and each lantern needs you right beside its grave (graves are 2–4 tiles apart; the old
   3-tile range lit two at once).
+
+## 2026-12-12 — Mounts & Wildkin play-test fixes
+- **Safety:** pet names can't be social apps or contact bait ("Snapchat", "Discord", "Call me"…),
+  for anyone — they show over the pet in the world (a minor test account could do it).
+- **3D fog:** fog is measured from the camera (about 19 units away), so it no longer whites out
+  you, your name and everything near you.
+- **3D look:** players wear the look they chose in the creator (the 3D view used a default).
+- **Wildkin screen:** in-game rename/release boxes (some phone browsers block pop-ups), refusals
+  explained, Escape closes, labelled buttons, a picture per species, a steady height; "it will
+  follow you" only when it does; "it bolted — you came on too fast" when you scare one; the
+  companion walks a step behind and below you.
+- **Stable:** "🪙 300 · need 280 more" instead of a grey button. How to play mentions Wildkin
+  and mounts.

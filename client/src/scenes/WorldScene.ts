@@ -3066,6 +3066,8 @@ function showHowToPlay(root: HTMLElement) {
       <li><b>Weapons:</b> borrow a sword, bow or fire staff from the rack in the training yard east of the inn. Use it to unlock its three special moves${touch ? "" : " (keys 1, 2 and 3)"}. Tap anyone to lock on${touch ? "" : " (Tab picks the next foe, Esc lets go)"}.</li>
       <li><b>Chat:</b> 💬 ${touch ? "button" : "button or Enter"}. Tap a player to invite, mute, block or report.</li>
       <li><b>Rest:</b> rent a room from Marta the innkeeper to wake up in your own bed.</li>
+      <li><b>Wildkin:</b> peaceful creatures roam the wilds. Walk up slowly, stand still and offer a treat to befriend one — it follows you and helps. Your journal is 🐾${touch ? "" : " (N)"}.</li>
+      <li><b>Mounts:</b> Marta keeps a stable (ask her). Ride outdoors with 🐴${touch ? "" : " (R)"}.</li>
     </ul>
     <button class="btn" type="button">Got it!</button>`;
   root.append(card);

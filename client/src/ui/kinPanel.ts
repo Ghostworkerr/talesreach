@@ -18,6 +18,13 @@ const REFUSALS: Record<string, string> = {
   "bad name": "Pick a different name (3–16 letters).",
 };
 
+/** A face for each body plan (the journal and the companion list). */
+const SHAPE_ICON: Record<string, string> = {
+  fox: "🦊", hare: "🐇", moth: "🦋", boar: "🐗", frog: "🐸", tortoise: "🐢", hedgehog: "🦔", otter: "🦦", owl: "🦉", lizard: "🦎",
+  crab: "🦀", seal: "🦭", goat: "🐐", bat: "🦇", wisp: "✨", deer: "🦌", strider: "🦙", ram: "🐏", lynx: "🐈", wolf: "🐺", bear: "🐻",
+  finch: "🐤", drake: "🐉",
+};
+
 const RARITY_STARS = { common: "★", uncommon: "★★", rare: "★★★", mythic: "✦✦✦✦" } as const;
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
@@ -49,6 +56,7 @@ export class KinPanel {
     this.button.className = "btn square icon-btn kin-btn";
     this.button.textContent = "🐾";
     this.button.title = "Wildkin Journal (N)";
+    this.button.setAttribute("aria-keyshortcuts", "N");
     this.button.setAttribute("aria-label", "Wildkin Journal");
     this.button.addEventListener("click", () => (this.panel.hidden ? this.open() : this.close()));
     this.panel = document.createElement("div");
@@ -77,10 +85,10 @@ export class KinPanel {
       this.seen.add(m.species);
       host.toast(`🐾 A ${KIN[m.species].name}! New page in your Wildkin Journal. Offer it a treat to befriend it.`);
     });
-    room.onMessage("kinBefriended", (m: { kin: KinRecord; favourite: boolean; first: boolean }) => {
+    room.onMessage("kinBefriended", (m: { kin: KinRecord; favourite: boolean; first: boolean; following?: boolean }) => {
       audio.play("jingleQuest", { volume: 0.6 });
       const def = isKinSpecies(m.kin.species) ? KIN[m.kin.species] : null;
-      host.toast(`💛 ${def?.name ?? "It"} trusts you!${m.favourite ? " It loved that treat." : ""} It will follow you — see your Wildkin (🐾).`);
+      host.toast(`💛 ${def?.name ?? "It"} trusts you!${m.favourite ? " It loved that treat." : ""} ${m.following ? "It will follow you." : "It's waiting in your stable — choose who follows you in 🐾 (N)."}`);
       this.closeOffer();
     });
     room.onMessage("kinRefused", (m: { species: string; favourite: boolean; chance: number }) => {
@@ -101,7 +109,16 @@ export class KinPanel {
       const t = REFUSALS[m.reason];
       if (t) host.toast(t);
     });
+    room.onMessage("kinStartled", (m: { species: string }) => {
+      const def = isKinSpecies(m.species) ? KIN[m.species] : null;
+      host.toast(`💨 The ${def?.name ?? "creature"} bolted — you came on too fast! Walk up slowly and stand still.`);
+    });
     window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && (!this.panel.hidden || !this.offer.hidden)) {
+        this.close();
+        this.closeOffer();
+        return;
+      }
       if (ev.key !== "n" && ev.key !== "N") return;
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -170,19 +187,48 @@ export class KinPanel {
         this.room.send("kinCompanion", { id: b.dataset.follow === this.companion ? "" : b.dataset.follow! });
       }),
     );
+    // In-game boxes, not the browser's prompt/confirm (some phone browsers block those).
     this.panel.querySelectorAll<HTMLButtonElement>("[data-rename]").forEach((b) =>
       b.addEventListener("click", () => {
         const k = this.kin.find((x) => x.id === b.dataset.rename);
-        const name = window.prompt("A new name (3–16 letters):", k?.name ?? "");
-        if (name && name.trim()) this.room.send("kinRename", { id: b.dataset.rename!, name: name.trim().slice(0, 16) });
+        if (!k) return;
+        this.ask(`A new name for ${k.name} (3–16 letters, no numbers):`, k.name, (name) => {
+          const n = name.trim().replace(/\s+/g, " ");
+          if (n.length < 3 || n.length > 16 || !/^[\p{L}][\p{L} '-]*$/u.test(n)) return this.host.toast(REFUSALS["bad name"]!);
+          this.room.send("kinRename", { id: k.id, name: n });
+        });
       }),
     );
     this.panel.querySelectorAll<HTMLButtonElement>("[data-release]").forEach((b) =>
       b.addEventListener("click", () => {
         const k = this.kin.find((x) => x.id === b.dataset.release);
-        if (k && window.confirm(`Release ${k.name} back to the wild? This can't be undone.`)) this.room.send("kinRelease", { id: k.id });
+        if (k) this.ask(`Release ${k.name} back to the wild? This can't be undone.`, null, () => this.room.send("kinRelease", { id: k.id }));
       }),
     );
+  }
+
+  /** A small in-panel question: a text box (if `value` isn't null) and OK / Cancel. */
+  private ask(question: string, value: string | null, ok: (text: string) => void) {
+    const box = document.createElement("div");
+    box.className = "kin-ask";
+    box.innerHTML = `<p></p>${value !== null ? '<input type="text" maxlength="16" />' : ""}<div class="row"><button type="button" class="btn small" data-no>Cancel</button><button type="button" class="btn small" data-yes>OK</button></div>`;
+    box.querySelector("p")!.textContent = question;
+    const input = box.querySelector("input");
+    if (input) input.value = value ?? "";
+    this.panel.append(box);
+    input?.focus();
+    const close = () => box.remove();
+    box.querySelector("[data-no]")!.addEventListener("click", close);
+    const yes = () => {
+      ok(input?.value ?? "");
+      close();
+    };
+    box.querySelector("[data-yes]")!.addEventListener("click", yes);
+    input?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") yes();
+      if (e.key === "Escape") close();
+      e.stopPropagation();
+    });
   }
 
   private renderMine(): string {
@@ -196,11 +242,11 @@ export class KinPanel {
         const following = k.id === this.companion;
         const next = k.level >= KIN_LEVEL_MAX ? "max level" : `${k.xp}/${kinXpToNext(k.level)} xp`;
         const grows = "mount" in def ? (k.level >= MOUNT_LEVEL ? ` · rideable as ${MOUNTS[def.mount].name}` : ` · rideable at level ${MOUNT_LEVEL}`) : "";
-        return `<li class="${following ? "following" : ""}"><span class="dot" style="--c:${hex(def.colour)};--c2:${hex(def.colour2)}"></span>
+        return `<li class="${following ? "following" : ""}"><span class="dot" style="--c:${hex(def.colour)};--c2:${hex(def.colour2)}">${SHAPE_ICON[def.shape] ?? ""}</span>
           <span class="info"><b>${k.name}</b> <small>${def.name} · Lv ${k.level} · ${next}${grows}</small><small>${traitText(def.trait, k.level)}</small></span>
           <span class="acts"><button type="button" class="btn small" data-follow="${k.id}">${following ? "Following ✓" : "Follow me"}</button>
-          <button type="button" class="btn small" data-rename="${k.id}" aria-label="Rename">✏️</button>
-          <button type="button" class="btn small" data-release="${k.id}" aria-label="Release">🕊️</button></span></li>`;
+          <button type="button" class="btn small" data-rename="${k.id}" aria-label="Rename" title="Rename">✏️ Name</button>
+          <button type="button" class="btn small" data-release="${k.id}" aria-label="Release" title="Release back to the wild">🕊️ Free</button></span></li>`;
       })
       .join("")}</ul>`;
   }
@@ -212,8 +258,8 @@ export class KinPanel {
       const def = KIN[s];
       const level = have.get(s);
       const seen = this.seen.has(s) || level !== undefined;
-      if (!seen) return `<div class="page unseen"><span class="dot" style="--c:#2b2b2b;--c2:#444"></span><b>???</b><small>${RARITY_STARS[def.rarity]}</small></div>`;
-      return `<div class="page ${level !== undefined ? "friend" : "seen"}"><span class="dot" style="--c:${hex(def.colour)};--c2:${hex(def.colour2)}"></span>
+      if (!seen) return `<div class="page unseen"><span class="dot" style="--c:#2b2b2b;--c2:#444;filter:brightness(0)">${SHAPE_ICON[def.shape] ?? ""}</span><b>???</b><small>${RARITY_STARS[def.rarity]}</small></div>`;
+      return `<div class="page ${level !== undefined ? "friend" : "seen"}"><span class="dot" style="--c:${hex(def.colour)};--c2:${hex(def.colour2)}">${SHAPE_ICON[def.shape] ?? ""}</span>
         <b>${def.name}</b><small>${RARITY_STARS[def.rarity]} · ${def.habitat}</small>
         <small>${level !== undefined ? `💛 Befriended (best Lv ${level}) · loves ${ITEMS[def.favourite]?.name ?? def.favourite}` : "Seen — not befriended yet"}</small></div>`;
     }).join("")}</div>`;

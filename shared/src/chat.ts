@@ -139,3 +139,12 @@ export function tidyChat(text: string): string {
     .trim()
     .slice(0, CHAT_MAX);
 }
+
+/**
+ * Names others will see (pets, later signs): no social apps or "call me"-style contact bait, for
+ * anyone. Play-test 2026-12-12: a minor named their Wildkin "Snapchat" and it showed over the pet.
+ */
+const CONTACT_WORDS_RE = /(insta|snapchat|snapme|discord|whats\s*app|telegram|tiktok|tik\s*tok|kik|facebook|twitter|youtube|twitch|signal|wechat|skype|roblox|call\s*me|text\s*me|dm\s*me|add\s*me|email|gmail|phone|number)/i;
+export function hasContactBait(name: string): boolean {
+  return CONTACT_WORDS_RE.test(name.replace(/[^\p{L}]/gu, ""));
+}

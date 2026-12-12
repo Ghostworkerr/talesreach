@@ -2347,9 +2347,11 @@ export class View3D {
       // The sun: warm gold by day, orange at dusk, then pale blue moonlight that still casts shadows.
       this.sun.intensity = (d < 0.6 ? 2.25 - 2.5 * d : 0.75 - 0.1 * (d - 0.6)) * (1 - 0.5 * g);
       this.sun.color.copy(d < 0.5 ? new THREE.Color(0xffd89a).lerp(new THREE.Color(0xff9a5a), d * 2) : new THREE.Color(0xff9a5a).lerp(new THREE.Color(0x9ab4ff), Math.min(1, (d - 0.5) * 3)));
-      const fogNear = light.weather === "fog" ? 6 : 26;
-      fog.near = fogNear;
-      fog.far = light.weather === "fog" ? 22 : 64;
+      // Fog is measured from the camera, which sits ~19 units from you (further zoomed out).
+      // Play-test: fog that was total by 22 units hid you, your name and everything near you.
+      const camDist = this.camera.position.distanceTo(this.camTarget) || 19;
+      fog.near = light.weather === "fog" ? camDist * 0.8 : Math.max(26, camDist + 6);
+      fog.far = light.weather === "fog" ? camDist + 16 : Math.max(64, camDist + 44);
       this.lantern.intensity = 5.5 * Math.max(0, d - 0.25);
       lampBoost = Math.max(0, d - 0.15) * 1.3;
     }

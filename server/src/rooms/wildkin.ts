@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Client } from "@colyseus/core";
 import {
-  BEFRIEND_RANGE, ITEMS, KIN, KIN_LEVEL_MAX, KIN_MAX, MOUNT_LEVEL, SEEN_RANGE, befriendChance, checkName, feetBlocked, isKinSpecies, kinXpToNext, traitPower,
+  BEFRIEND_RANGE, ITEMS, KIN, KIN_LEVEL_MAX, KIN_MAX, MOUNT_LEVEL, SEEN_RANGE, befriendChance, checkName, feetBlocked, hasContactBait, isKinSpecies, kinXpToNext, traitPower,
   type ClientMessage, type GameMap, type KinRecord, type KinSpecies, type MountKind, type StableData,
 } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
@@ -146,7 +146,7 @@ export class Wildkin {
     if (!k) return this.h.reject(client, "not your kin");
     // Names go through the same check as character names (others see them over your companion).
     const checked = checkName(msg.name);
-    if (checked.problem) return this.h.reject(client, "bad name");
+    if (checked.problem || hasContactBait(checked.name)) return this.h.reject(client, "bad name");
     k.name = checked.name.slice(0, 16);
     this.dirty.add(sid);
     this.syncCompanion(sid);
@@ -202,12 +202,13 @@ export class Wildkin {
       if (kin) {
         st.kin.push(kin);
         if (!st.seen.includes(w.species)) st.seen.push(w.species);
-        if (!st.companion) st.companion = kin.id;
+        const following = !st.companion;
+        if (following) st.companion = kin.id;
         this.syncCompanion(sid);
         this.dirty.add(sid);
         ws.action = "joined";
         this.h.notifyNear(ws.map, ws.x, ws.y, "kinJoined", { id: sid, wild: w.id, species: w.species });
-        client.send("kinBefriended", { kin, favourite, first: st.kin.filter((k) => k.species === w.species).length === 1 });
+        client.send("kinBefriended", { kin, favourite, following, first: st.kin.filter((k) => k.species === w.species).length === 1 });
         this.sendJournal(sid);
         // It goes off with its new friend: the wild one leaves, another comes in time.
         setTimeout(() => this.despawn(w.id), 900);
@@ -332,6 +333,7 @@ export class Wildkin {
     let nearest: PlayerState | null = null;
     let nd = Infinity;
     let scared = false;
+    let scarer: string | null = null;
     for (const m of movers) {
       if (m.p.map !== s.map) continue;
       const d = Math.hypot(m.p.x - s.x, m.p.y - s.y);
@@ -339,7 +341,10 @@ export class Wildkin {
         nd = d;
         nearest = m.p;
       }
-      if (d < SCARE_RANGE && m.fast) scared = true;
+      if (d < SCARE_RANGE && m.fast) {
+        scared = true;
+        scarer = m.sid;
+      }
       // Seen: the journal fills in.
       if (d <= SEEN_RANGE) {
         const st = this.h.stable(m.sid);
@@ -355,6 +360,7 @@ export class Wildkin {
     if (scared && w.calm < 0.35 && now > w.fleeUntil) {
       w.fleeUntil = now + 1800;
       s.action = "startled";
+      if (scarer) this.h.client(scarer)?.send("kinStartled", { species: w.species });
     }
     if (now < w.fleeUntil && nearest) {
       const dx = s.x - nearest.x;

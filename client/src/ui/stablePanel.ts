@@ -138,7 +138,9 @@ export class StablePanel {
       const action = have
         ? `<button type="button" class="btn small" data-ride="${k}">Ride</button>`
         : price
-          ? `<button type="button" class="btn small" data-buy="${k}" ${coins < price ? "disabled" : ""}>Buy 🪙 ${price}</button>`
+          ? coins < price
+            ? `<span class="need" title="You have ${coins} coins">🪙 ${price} · need ${price - coins} more</span>`
+            : `<button type="button" class="btn small" data-buy="${k}">Buy 🪙 ${price}</button>`
           : "";
       return `<li><span class="swatch" style="--coat:#${d.coat.toString(16).padStart(6, "0")};--mane:#${d.mane.toString(16).padStart(6, "0")}"></span>
         <span class="info"><b>${d.name}</b> <em>+${pct}% speed</em><small>${d.blurb}</small></span>${have ? '<span class="tag">Yours</span>' : ""}${action}</li>`;

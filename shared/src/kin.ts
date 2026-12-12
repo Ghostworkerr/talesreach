@@ -96,7 +96,7 @@ export function traitPower(trait: KinTrait, level: number): number {
   switch (trait) {
     case "assist": return 2 + Math.floor(l / 2); // damage per nip, every 3 s in a fight
     case "forage": return 0.15 + l * 0.0125; // chance of one extra when gathering
-    case "guard": return Math.max(12, 32 - l); // seconds between blocked hits
+    case "guard": return Math.max(10, 30 - 5 * Math.floor(l / 4)); // seconds between blocked hits (30, 25, … 10)
     case "mend": return 0.5 + l * 0.1; // extra HP per second out of combat
     default: return l;
   }

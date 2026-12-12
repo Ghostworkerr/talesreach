@@ -126,6 +126,10 @@ describe("Wildkin through the server", () => {
     a.room.send("kinRename", { id, name: "Ab" });
     await wait(150);
     expect(a.rejected()).toContain("bad name");
+    // Play-test (minor account): social-app names over a pet are contact bait. Refused for everyone.
+    for (const bad of ["Snapchat", "Discord", "Insta", "Call Me"]) a.room.send("kinRename", { id, name: bad });
+    await wait(250);
+    expect(a.me().companionName).toBe("Biscuit");
     // Released: back to the wild, nobody follows.
     a.room.send("kinRelease", { id });
     await wait(200);

@@ -129,11 +129,12 @@ export class WildkinView {
       let d = this.pets.get(id);
       if (!d || d.species !== p.companion) {
         if (d) this.drop(d);
-        d = this.make(p.companion, owner.x - owner.face * 14, owner.y + 4, p.companionName || KIN[p.companion].name);
+        d = this.make(p.companion, owner.x - owner.face * 20, owner.y + 9, p.companionName || KIN[p.companion].name);
         this.pets.set(id, d);
       }
-      const tx = owner.x - owner.face * 14;
-      const ty = owner.y + 4;
+      // Play-test: right on your feet, its name hid under yours. A step behind and below.
+      const tx = owner.x - owner.face * 20;
+      const ty = owner.y + 9;
       const dx = tx - d.x;
       const dy = ty - d.y;
       const dist = Math.hypot(dx, dy);
