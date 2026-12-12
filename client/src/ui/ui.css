@@ -1232,3 +1232,9 @@ body:has(.cutscene) :is(.quest-tracker, .quest-arrow, .quest-marker, .action-btn
 /* Play-test: while a story scene plays, panels behind it stay out of the way (they looked see-through). */
 body.in-cutscene #ui > .panel { visibility: hidden; }
 .cutscene { z-index: 35; }
+
+/* Play-test (phone): old chat lines fade out so the log doesn't cover the quest arrow; the Talk
+   button steps aside while you type (it covered the chat box). */
+.chat-log .line:not(.fresh) { opacity: 0; transition: opacity 1.2s ease; pointer-events: none; }
+.chat-log.expanded .line, body.chatting .chat-log .line { opacity: 1; pointer-events: auto; }
+body.chatting .action-btn { visibility: hidden; }

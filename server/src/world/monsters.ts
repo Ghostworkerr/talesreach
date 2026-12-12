@@ -340,7 +340,7 @@ export const SPAWNS: SpawnArea[] = [
   { id: "boars_edge", kind: "wild_boar", map: "crossroads", area: { x0: 70, y0: 34, x1: 120, y1: 45 }, count: 4, respawnMs: 60_000, when: "always" },
   { id: "boars_west", kind: "wild_boar", map: "crossroads", area: { x0: 6, y0: 40, x1: 40, y1: 52 }, count: 3, respawnMs: 60_000, when: "always" },
   // A wolf pack in the forest.
-  { id: "wolves_west", kind: "grey_wolf", map: "crossroads", area: { x0: 40, y0: 22, x1: 58, y1: 34 }, count: 3, respawnMs: 90_000, when: "always" },
+  { id: "wolves_west", kind: "grey_wolf", map: "crossroads", area: { x0: 38, y0: 12, x1: 56, y1: 24 }, count: 3, respawnMs: 90_000, when: "always" },
   { id: "wolves_east", kind: "grey_wolf", map: "crossroads", area: { x0: 104, y0: 4, x1: 122, y1: 16 }, count: 4, respawnMs: 90_000, when: "always" },
   // Goblin scouts hide by the forest road; the camp has shamans with them.
   { id: "goblins_road", kind: "goblin_scout", map: "crossroads", area: { x0: 60, y0: 10, x1: 67, y1: 38 }, count: 3, respawnMs: 80_000, when: "always" },

@@ -1,3 +1,4 @@
+import { isTouchDevice } from "../display";
 import type { Room } from "@colyseus/sdk";
 import { CHAT_MAX, REPORT_REASONS } from "@talesreach/shared";
 import { isMinorHere } from "../account";
@@ -79,8 +80,14 @@ export class SocialUI {
     this.bar.querySelectorAll<HTMLButtonElement>("[data-ch]").forEach((b) =>
       b.addEventListener("click", () => this.setChannel(b.dataset.ch as Channel)),
     );
-    this.input.addEventListener("focus", () => hooks.typing(true));
-    this.input.addEventListener("blur", () => hooks.typing(false));
+    this.input.addEventListener("focus", () => {
+      hooks.typing(true);
+      document.body.classList.add("chatting");
+    });
+    this.input.addEventListener("blur", () => {
+      hooks.typing(false);
+      document.body.classList.remove("chatting");
+    });
     this.input.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this.closeBar();
       e.stopPropagation();
@@ -175,7 +182,7 @@ export class SocialUI {
     this.room.send("chat", { channel: this.channel, text });
     this.input.value = "";
     // Phones: close the keyboard after sending; PC keeps the box open for a reply.
-    if (matchMedia("(pointer: coarse)").matches) this.closeBar();
+    if (isTouchDevice()) this.closeBar();
   }
 
   private addLine(kind: Channel, name: string, text: string) {
@@ -198,6 +205,10 @@ export class SocialUI {
     // Only the last few lines stay visible unless the log is expanded.
     [...this.log.children].forEach((c, i, all) => c.classList.toggle("old", i < all.length - SHOWN_LINES));
     this.log.scrollTop = this.log.scrollHeight;
+    // Play-test: on a phone the log sat over the quest arrow forever. Lines fade after a while
+    // (tap the log, or open chat, to see them all again).
+    line.classList.add("fresh");
+    window.setTimeout(() => line.classList.remove("fresh"), 12_000);
   }
 
   // ------------------------------------------------------------------ player menu

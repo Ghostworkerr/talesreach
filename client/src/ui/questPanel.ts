@@ -1,3 +1,4 @@
+import { isTouchDevice } from "../display";
 import type { Room } from "@colyseus/sdk";
 import { ITEMS, QUEST_BY_ID, SKILL_NAMES, isBagPlace, objectiveText, type BoardEntry, type ItemView, type QuestView, type Reward, type SagaView, type SkillId } from "@talesreach/shared";
 import { audio } from "../audio";
@@ -193,7 +194,7 @@ export class QuestPanel {
   /** The hint for this device: "PC words | phone words". */
   private hint(h: string): string {
     const [pc, phone] = h.split(" | ");
-    return (matchMedia("(pointer: coarse)").matches ? (phone ?? pc) : pc) ?? "";
+    return (isTouchDevice() ? (phone ?? pc) : pc) ?? "";
   }
 
   private renderTracker() {

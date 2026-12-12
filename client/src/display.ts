@@ -13,3 +13,13 @@ export const WORLD_ZOOM = 2 * DPR;
 export function canvasSize(): { width: number; height: number } {
   return { width: Math.round(window.innerWidth * DPR), height: Math.round(window.innerHeight * DPR) };
 }
+
+/**
+ * Is this a touch device (a phone or tablet)? "pointer: coarse" alone misses some phones and
+ * tablets that report a fine pointer; any touch screen without hover counts too.
+ */
+export function isTouchDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  const mq = (q: string) => window.matchMedia?.(q).matches === true;
+  return mq("(pointer: coarse)") || (navigator.maxTouchPoints > 0 && mq("(hover: none)"));
+}

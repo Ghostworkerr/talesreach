@@ -1,3 +1,4 @@
+import { isTouchDevice } from "../display";
 import Phaser from "phaser";
 import type { Room } from "@colyseus/sdk";
 import {
@@ -225,6 +226,9 @@ const STEP_PX = PLAYER_SPEED * MOVE_STEP_SECONDS;
 /** Draw order: map layers below characters, tree tops above, names on top of everything. */
 const DEPTH = { ground: 0, walls: 1, decor: 2, furniture: 3, above: 100_000, weather: 120_000, lighting: 150_000, flash: 160_000, labels: 200_000, marker: 2.5 } as const;
 
+/** Play-test: on a phone held sideways (short screen), 2D name tags were huge. Smaller there. */
+const LABEL_SCALE = typeof window !== "undefined" && window.innerHeight <= 440 ? 0.7 : 1;
+
 export class WorldScene extends Phaser.Scene {
   /** Crime and the law UI (task 3.4). */
   private lawPanel: LawPanel | null = null;
@@ -442,6 +446,13 @@ export class WorldScene extends Phaser.Scene {
       if (me && this.predictor) me.view.root.setPosition(this.predictor.position.x, this.predictor.position.y);
       void this.fadeWorld(false, 260);
       this.travelling = false;
+      // Play-test: after "Wake at the inn" the screen stayed black until you moved. Whatever
+      // happened in between (two moves at once, a hidden tab), make sure the world shows again.
+      setTimeout(() => {
+        if (this.travelling) return;
+        this.cameras.main.resetFX();
+        this.view3d?.fade(false, 0);
+      }, 700);
     }
   }
 
@@ -1516,7 +1527,8 @@ export class WorldScene extends Phaser.Scene {
           })
           .setOrigin(0.5, 1)
           .setDepth(DEPTH.labels)
-          .setResolution(WORLD_ZOOM);
+          .setResolution(WORLD_ZOOM)
+          .setScale(LABEL_SCALE);
         a = { view, label, interp: new Interpolator(150), name: n.name, activity: n.activity, fx: 0, frame: n.frame };
         this.npcs.set(id, a);
       }
@@ -3000,7 +3012,8 @@ export class WorldScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.labels)
-      .setResolution(WORLD_ZOOM);
+      .setResolution(WORLD_ZOOM)
+      .setScale(LABEL_SCALE);
     return { view, pid: p.pid, name: p.name, look: dollKey(p), title: "", wanted: 0, guildTag: "", spouse: "", family: "", noble: "", level: 0, label, interp: new Interpolator(100) };
   }
 }
@@ -3038,7 +3051,7 @@ function showHowToPlay(root: HTMLElement) {
   } catch {
     return;
   }
-  const touch = matchMedia("(pointer: coarse)").matches;
+  const touch = isTouchDevice();
   const card = document.createElement("div");
   card.className = "howto panel";
   card.setAttribute("role", "dialog");

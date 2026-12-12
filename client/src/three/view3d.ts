@@ -2342,17 +2342,18 @@ export class View3D {
       // Sky light: cool blue from above (so shade is blue), warm bounce from the ground; moonlit blue at night.
       this.hemi.color.copy(new THREE.Color(0xd2e0ff).lerp(new THREE.Color(0x4a62b0), d));
       this.hemi.groundColor.copy(new THREE.Color(0x7a6440).lerp(new THREE.Color(0x14182a), d));
-      this.hemi.intensity = (1.6 - 1.2 * d) * (1 - 0.25 * g);
+      // Play-test: deep night was too dark to find plants. Moonlight keeps a little more.
+      this.hemi.intensity = (1.6 - 0.95 * d) * (1 - 0.25 * g);
       // The sun: warm gold by day, orange at dusk, then pale blue moonlight that still casts shadows.
-      this.sun.intensity = (d < 0.6 ? 2.25 - 2.5 * d : 0.75 - 0.3 * (d - 0.6)) * (1 - 0.5 * g);
+      this.sun.intensity = (d < 0.6 ? 2.25 - 2.5 * d : 0.75 - 0.1 * (d - 0.6)) * (1 - 0.5 * g);
       this.sun.color.copy(d < 0.5 ? new THREE.Color(0xffd89a).lerp(new THREE.Color(0xff9a5a), d * 2) : new THREE.Color(0xff9a5a).lerp(new THREE.Color(0x9ab4ff), Math.min(1, (d - 0.5) * 3)));
       const fogNear = light.weather === "fog" ? 6 : 26;
       fog.near = fogNear;
       fog.far = light.weather === "fog" ? 22 : 64;
-      this.lantern.intensity = 4.5 * Math.max(0, d - 0.25);
+      this.lantern.intensity = 5.5 * Math.max(0, d - 0.25);
       lampBoost = Math.max(0, d - 0.15) * 1.3;
     }
-    nightUniform.value = this.indoors ? 0 : Math.min(1, Math.max(0, (light.darkness - 0.3) * 1.8));
+    nightUniform.value = this.indoors ? 0 : Math.min(0.85, Math.max(0, (light.darkness - 0.3) * 1.6));
     // Windows light up as it gets dark.
     const night = this.indoors ? 1 : Math.min(1, Math.max(0, (light.darkness - 0.3) * 2.2));
     // Glowing pools (lava, bog-light) dim at night instead of shining like daylight.

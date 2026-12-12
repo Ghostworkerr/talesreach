@@ -617,7 +617,9 @@ every spot where someone might give up:
   the Skills panel says Frost Nova is unlocked by Fire Magic but trains Frost Magic. The quest
   test now checks each quest's own logged payment (a story reward landing at the same moment made
   it flaky).
-- **Still to do from the play-test:** black screen after "Wake at the inn" until you move; phone
-  layout (Talk button over the chat box, chat log over the quest arrow, big 2D names); touch-device
-  hints instead of WASD; brighter 3D nights; wolves near the first route; the lantern quest's
-  "graveyard" text on open grass.
+- **Phone and night fixes:** 2D name tags 70% size on short screens; chat lines fade after 12 s
+  (tap the log or open chat to see them); the Talk button steps aside while you type; one better
+  touch-device check picks touch hints over keyboard keys; 3D nights a little brighter (moonlight,
+  your lantern); the western wolf pack moved deeper into the forest (Wildkin live where they
+  were); after any trip the screen is forced visible again (black screen after waking).
+- **Still to do:** the lantern quest's "graveyard" text on open grass.
