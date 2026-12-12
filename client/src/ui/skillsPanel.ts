@@ -154,7 +154,7 @@ export class SkillsPanel {
             const next = MILESTONES.find((m) => m > level);
             const moves = Object.values(WEAPONS)
               .filter((w) => w.skill === skill)
-              .flatMap((w) => w.specials.map((m) => `<span class="move ${level >= (m.unlockLevel ?? 1) ? "got" : ""}" title="${m.name}">${m.icon} ${m.name} <small>${m.unlockLevel}</small></span>`))
+              .flatMap((w) => w.specials.map((m) => `<span class="move ${level >= (m.unlockLevel ?? 1) ? "got" : ""}" title="${m.name}${m.skill && m.skill !== skill ? ` — unlocked by ${SKILL_NAMES[skill]}, trains ${SKILL_NAMES[m.skill]}` : ""}">${m.icon} ${m.name} <small>${m.unlockLevel}${m.skill && m.skill !== skill ? ` · trains ${SKILL_NAMES[m.skill]}` : ""}</small></span>`))
               .join("");
             return `<div class="skill-row ${level > 1 ? "trained" : ""}">
                 <span class="name">${SKILL_NAMES[skill]}</span>

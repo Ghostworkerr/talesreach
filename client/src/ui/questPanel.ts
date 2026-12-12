@@ -92,6 +92,9 @@ export class QuestPanel {
     });
     root.append(this.button, this.tracker, this.log, this.boardEl);
 
+    room.onMessage("rejected", (m: { reason: string }) => {
+      if (m.reason === "not finished") this.host.toast?.("Not done yet — check the quest log (📜) for what's left.");
+    });
     room.onMessage("quests", (m: QuestsMsg) => {
       this.quests = m;
       if (this.following && !m.active.some((q) => q.id === this.following)) this.follow(null, false);

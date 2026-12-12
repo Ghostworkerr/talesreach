@@ -18,8 +18,10 @@ export interface CutsceneHooks {
 
 const TYPE_MS_PER_CHAR = 28;
 
-export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: CutsceneHooks): Promise<void> {
+/** Resolves true if the player skipped (so a run of scenes can be skipped as a whole). */
+export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: CutsceneHooks): Promise<boolean> {
   return new Promise((resolve) => {
+    let skipped = false;
     const scene = document.createElement("div");
     scene.className = "cutscene";
     scene.innerHTML = `
@@ -62,7 +64,7 @@ export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: Cu
       };
       document.addEventListener("click", swallow, true);
       setTimeout(() => document.removeEventListener("click", swallow, true), 700);
-      resolve();
+      resolve(skipped);
     };
 
     const type = (el: HTMLElement, text: string) => {
@@ -131,13 +133,17 @@ export function playCutscene(root: HTMLElement, steps: CutsceneStep[], hooks: Cu
     });
     scene.querySelector(".skip")!.addEventListener("click", () => {
       audio.play("click", { volume: 0.5 });
+      skipped = true;
       finish();
     });
     document.addEventListener(
       "keydown",
       function onKey(e) {
         if (done) return document.removeEventListener("keydown", onKey);
-        if (e.key === "Escape") finish();
+        if (e.key === "Escape") {
+          skipped = true;
+          finish();
+        }
         else if (e.key === "Enter" || e.key === " ") scene.click();
       },
     );

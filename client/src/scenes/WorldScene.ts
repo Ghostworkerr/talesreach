@@ -938,6 +938,11 @@ export class WorldScene extends Phaser.Scene {
             const menu = TABLE_MENUS[this.world?.name ?? ""];
             return (menu && this.room?.state.npcs?.get(menu.waiter)?.name) || "The server";
           },
+          kitchenOpen: () => {
+            const menu = TABLE_MENUS[this.world?.name ?? ""];
+            const w = menu ? (this.room?.state.npcs?.get(menu.waiter) as { activity?: string; map?: string } | undefined) : undefined;
+            return !!w && w.map === this.world?.name && w.activity !== "resting" && w.activity !== "sleeping";
+          },
         });
         room.onMessage("houseBought", (m: { id: string; plot: number }) => this.houseBought(m.id, m.plot));
         room.onMessage("knocking", (m: { id: string }) => this.knocking(m.id));
@@ -1255,7 +1260,7 @@ export class WorldScene extends Phaser.Scene {
       { narrate: "The Crossroads Inn — a warm fire, cold ale, and more stories than tables." },
       { pan: at(53, 59), ms: 2500 },
     ];
-    await playCutscene(root, steps, { pan: (x, y, ms) => cam.pan(x, y, ms, "Sine.easeInOut") });
+    const skipped = await playCutscene(root, steps, { pan: (x, y, ms) => cam.pan(x, y, ms, "Sine.easeInOut") });
     // Through the door: fade, and you're inside.
     await this.fadeWorld(true, 300);
     audio.play("doorOpen", { volume: 0.6 });
@@ -1264,6 +1269,8 @@ export class WorldScene extends Phaser.Scene {
     cam.centerOn(hall.x, hall.y);
     void this.fadeWorld(false, 400);
     audio.setMood("tavern");
+    // Play-test: "Skip" skipped one line at a time. Skipping the first part skips the whole opening.
+    if (skipped) return;
     await playCutscene(root, [
       { pan: { x: hall.x, y: hall.y - 80 }, ms: 2500 },
       { narrate: "You arrive with a few coins, worn boots, and a name nobody here knows… yet." },

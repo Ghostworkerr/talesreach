@@ -11,6 +11,8 @@ interface Host {
   sittingOnChair(): boolean;
   /** The waiter's name on this map. */
   waiterName(): string;
+  /** Is the waiter on shift (not resting or asleep)? */
+  kitchenOpen(): boolean;
 }
 
 const REFUSALS: Record<string, string> = {
@@ -56,7 +58,8 @@ export class MealPanel {
 
   /** Every frame: show the button only while sitting at a table where there's service. */
   update() {
-    const show = this.host.sittingOnChair() && !!TABLE_MENUS[this.host.mapName()];
+    // Play-test: the menu opened at night only to say "kitchen's closed". No waiter, no menu.
+    const show = this.host.sittingOnChair() && !!TABLE_MENUS[this.host.mapName()] && this.host.kitchenOpen();
     if (show === this.shown) return;
     this.shown = show;
     this.button.hidden = !show;

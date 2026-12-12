@@ -612,3 +612,12 @@ every spot where someone might give up:
   (it used to eat the choice you were making); taps during a scene no longer walk your character;
   panels hide behind a playing scene instead of looking see-through.
 - The Wildkin Journal key is N (K is block).
+- **Small fixes:** Skip skips the whole opening; the meal menu only shows while the waiter is on
+  shift; quests you haven't finished show ⏳ instead of ✅ (and say what's left if you try);
+  the Skills panel says Frost Nova is unlocked by Fire Magic but trains Frost Magic. The quest
+  test now checks each quest's own logged payment (a story reward landing at the same moment made
+  it flaky).
+- **Still to do from the play-test:** black screen after "Wake at the inn" until you move; phone
+  layout (Talk button over the chat box, chat log over the quest arrow, big 2D names); touch-device
+  hints instead of WASD; brighter 3D nights; wolves near the first route; the lantern quest's
+  "graveyard" text on open grass.

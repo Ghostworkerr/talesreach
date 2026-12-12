@@ -212,8 +212,12 @@ describe("every quest can be finished", () => {
       a.inbox.length = 0;
       a.room.send("questTurnIn", { id: q.id });
       await wait(250);
+      // The quest's own logged payment (other rewards, like a story lesson, can land at the same time).
+      const paid = async () => (await liveStore.economyLog(accountId)).some((e) => e.reason === `quest:${q.id}` && e.coinsDelta === q.reward.coins);
+      for (let i = 0; i < 20 && j.done.includes(q.id) && !(await paid()); i++) await wait(100);
       if (!j.done.includes(q.id)) problems.push(`${q.id}: hand-in refused (${a.rejected().join(",")})`);
-      else if ((await liveStore.wallet(accountId)).coins !== before + q.reward.coins) problems.push(`${q.id}: not paid`);
+      else if (q.reward.coins > 0 && !(await paid())) problems.push(`${q.id}: not paid`);
+      void before;
       // Make room in the bags for the next one.
       const inv = await liveStore.inventory(accountId);
       const gone = inv.filter((s) => isBagPlace(s.place)).map((s) => ({ def: s.def, qty: s.qty }));

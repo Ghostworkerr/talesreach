@@ -208,7 +208,8 @@ export class Quests {
     const j = this.journals.get(sid);
     if (!j) return [];
     const out: { id: string; label: string }[] = [];
-    for (const q of j.active) if (q.giver === npc) out.push({ id: `turnin:${q.id}`, label: `✅ ${q.title}` });
+    // Play-test: ✅ showed on "Rats in the barley" at 0/5. Only finished quests get the tick.
+    for (const q of j.active) if (q.giver === npc) out.push({ id: `turnin:${q.id}`, label: `${this.tracked(q) ? "✅" : "⏳"} ${q.title}` });
     for (const q of this.offers(j, npc)) out.push({ id: `quest:${q.id}`, label: `📜 ${q.title}` });
     return out;
   }
