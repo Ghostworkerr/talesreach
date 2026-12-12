@@ -1,5 +1,5 @@
+import { mapFile } from "./mapSource";
 import Phaser from "phaser";
-import { ASSET_BASE } from "./portal";
 import { CHUNK_TILES, parseTiledMap, type GameMap } from "@talesreach/shared";
 import { SHEETS } from "./art";
 import { prefs, preloadTiles } from "./prefs";
@@ -277,9 +277,9 @@ export class StreamedMap {
 
   /** Load a map's meta file and the chunks around a starting point. */
   static async load(scene: Phaser.Scene, name: string, depths: LayerDepths, around?: { x: number; y: number }): Promise<StreamedMap> {
-    const res = await fetch(`${ASSET_BASE}maps/${name}/meta.json`);
-    if (!res.ok) throw new Error(`map ${name} missing`);
-    const m = new StreamedMap(scene, name, await res.json(), depths);
+    const meta = await mapFile(name, "meta");
+    if (!meta) throw new Error(`map ${name} missing`);
+    const m = new StreamedMap(scene, name, meta as never, depths);
     const p = around ?? { x: m.map.pixelWidth / 2, y: m.map.pixelHeight / 2 };
     const half = { w: scene.scale.width / scene.cameras.main.zoom / 2, h: scene.scale.height / scene.cameras.main.zoom / 2 };
     await m.stream(new Phaser.Geom.Rectangle(p.x - half.w, p.y - half.h, half.w * 2, half.h * 2));
@@ -320,8 +320,7 @@ export class StreamedMap {
     if (this.loaded.has(key)) return Promise.resolve();
     const busy = this.loading.get(key);
     if (busy) return busy;
-    const job = fetch(`${ASSET_BASE}maps/${this.name}/${key}.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<Chunk>) : null))
+    const job = mapFile<Chunk>(this.name, { chunk: key })
       .then((chunk) => {
         if (chunk && !this.destroyed) this.place(key, chunk);
       })

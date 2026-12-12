@@ -1,5 +1,5 @@
 /** Shared cast for the dev-only 3D and 2D galleries: the same people, monsters and things in every shot. */
-import { DEFAULT_APPEARANCE, KIN_SPECIES, MOUNTS, type Appearance } from "@talesreach/shared";
+import { DEFAULT_APPEARANCE, KIN_SPECIES, MOUNTS, npcLook, type Appearance } from "@talesreach/shared";
 import type { SnapEntity, Snapshot } from "./three/view3d";
 import scenes from "../../tools/art/scenes.json";
 
@@ -60,7 +60,8 @@ function player(i: number, x: number, y: number, me = false, action = ""): SnapE
 }
 function npc(i: number, x: number, y: number): SnapEntity {
   const n = NPCS[i % NPCS.length]!;
-  return { id: `npc:${n.id}`, kind: "npc", name: n.name, me: false, x: x * T, y: y * T, npcId: n.id, npcFrame: n.frame, skin: 0xe0b090, outfit: 0x8a6a4a, legs: 0x4a3a2a, hair: 0x4a2a1a };
+  const guard = n.id.startsWith("guard") || n.id === "captain";
+  return { appearance: npcLook(n.id, { guard }), id: `npc:${n.id}`, kind: "npc", name: n.name, me: false, x: x * T, y: y * T, npcId: n.id, npcFrame: n.frame, skin: 0xe0b090, outfit: 0x8a6a4a, legs: 0x4a3a2a, hair: 0x4a2a1a };
 }
 function mob(kind: string, x: number, y: number, id = kind): SnapEntity {
   return { id: `mob:${id}`, kind: "mob", name: NICE[kind] ?? kind, me: false, x: x * T, y: y * T, mobKind: kind, hp: 0.7, bar: 1, skin: 0x8a7a6a, outfit: 0x8a7a6a, legs: 0x3a2a1a, hair: 0 };

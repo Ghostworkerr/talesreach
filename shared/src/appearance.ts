@@ -79,3 +79,25 @@ export function randomAppearance(rand: () => number = Math.random): Appearance {
     hat: rand() < 0.3 ? 1 + pick(HAT_FRAMES.length - 1) : 0,
   };
 }
+
+/**
+ * A villager's look from their id (owner request: hundreds of NPCs that look the same in 2D and
+ * 3D). Built from the same creator parts players use, so both views draw it from one source.
+ * Deterministic: the same id always gives the same person.
+ */
+export function npcLook(id: string, hints: { old?: boolean; guard?: boolean; child?: boolean } = {}): Appearance {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+  const pick = (n: number) => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0;
+    return (h >>> 0) % n;
+  };
+  const body = pick(BODY_FRAMES.length);
+  const outfit = hints.guard ? 96 + pick(24) : pick(96);
+  const hairColour = hints.old ? 3 + pick(2) : pick(3);
+  const hairStyle = pick(5) === 0 ? 0 : 1 + pick(HAIR_STYLE_OFFSETS.length - 1);
+  const beard = !hints.child && body % 2 === 1 && pick(3) === 0 ? 1 + pick(BEARD_OFFSETS.length - 1) : 0;
+  const hat = pick(3) === 0 ? 1 + pick(HAT_FRAMES.length - 1) : 0;
+  return { body, legs: pick(LEG_FRAMES.length), outfit, hairStyle, hairColour, beard, hat };
+}

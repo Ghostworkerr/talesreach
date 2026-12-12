@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, type GameMap } from "@talesreach/shared";
+import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, type GameMap, npcLook } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { NPC_DEFS, NpcBrain } from "../world/npcs.js";
@@ -55,6 +55,7 @@ export class Npcs {
       this.mapOf.set(def.id, mapName);
       const s = new NpcState();
       Object.assign(s, { name: def.name, title: def.title, frame: def.frame, map: mapName, x: brain.x, y: brain.y, activity: brain.activity });
+      Object.assign(s, npcLook(def.id, { guard: def.title === "Watch" || def.title === "Captain", old: /elder|old|grand/i.test(def.name + def.title) }));
       room.state.npcs.set(def.id, s);
     }
   }

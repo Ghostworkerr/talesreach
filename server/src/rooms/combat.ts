@@ -1438,6 +1438,12 @@ export class Combat {
     return this.room.isNight ? this.room.isNight(now) : isNight(now);
   }
 
+  /** A generated region or dungeon was loaded: its spawn areas join the rest (server-decided kinds). */
+  addSpawns(areas: SpawnArea[]) {
+    if (this.room.noMonsters) return;
+    for (const a of areas) if (!this.areas.some((x) => x.def.id === a.id)) this.areas.push({ def: a, alive: new Set(), waits: [] });
+  }
+
   /** Is this spawn area in use right now (time of day, war, a plague)? */
   private areaActive(def: SpawnArea, night: boolean): boolean {
     if (def.when === "war") return !!this.room.atWar?.();

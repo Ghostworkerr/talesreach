@@ -71,6 +71,8 @@ export class Wildkin {
   private readonly dirty = new Set<string>();
   private readonly busy = new Set<string>();
   private lastSave = Date.now();
+  /** Hand-made spawns plus those of generated regions loaded since. */
+  private readonly spawns: KinSpawn[] = [...KIN_SPAWNS];
   private lastTick = 0;
 
   constructor(private readonly h: WildkinHooks) {}
@@ -282,6 +284,11 @@ export class Wildkin {
     return true;
   }
 
+  /** A generated region was loaded: its Wildkin areas join the rest. */
+  addSpawns(list: KinSpawn[]) {
+    for (const s of list) if (!this.spawns.some((x) => x.id === s.id)) this.spawns.push(s);
+  }
+
   // ---------- the world ----------
   update(now = Date.now()) {
     if (now - this.lastTick < TICK_MS) return;
@@ -414,7 +421,7 @@ export class Wildkin {
 
   private spawnAll(now: number) {
     const night = this.h.isNight();
-    for (const sp of KIN_SPAWNS) {
+    for (const sp of this.spawns) {
       const map = this.h.maps[sp.map];
       if (!map) continue;
       const active = sp.when === "always" || (sp.when === "night") === night;

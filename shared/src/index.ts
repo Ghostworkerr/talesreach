@@ -46,3 +46,4 @@ export * from "./voice.js";
 export * from "./terrain.js";
 export * from "./mounts.js";
 export * from "./kin.js";
+export * from "./kingdoms.js";

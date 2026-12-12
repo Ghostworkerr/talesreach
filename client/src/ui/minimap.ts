@@ -1,5 +1,5 @@
+import { mapFile } from "../mapSource";
 import { MAP_TITLES, type MapPoint, type MapZone } from "@talesreach/shared";
-import { ASSET_BASE } from "../portal";
 import { audio } from "../audio";
 
 export interface MinimapHost {
@@ -95,9 +95,9 @@ export class Minimap {
     if (p === "loading") return null;
     if (p) return p;
     this.pictures.set(name, "loading");
-    void fetch(`${ASSET_BASE}maps/${name}/minimap.json`)
-      .then((r) => r.json() as Promise<{ w: number; h: number; px: string }>)
+    void mapFile<{ w: number; h: number; px: string }>(name, "minimap")
       .then((m) => {
+        if (!m) throw new Error("no picture");
         const canvas = document.createElement("canvas");
         canvas.width = m.w;
         canvas.height = m.h;

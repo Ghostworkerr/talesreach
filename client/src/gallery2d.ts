@@ -212,7 +212,9 @@ class GalleryScene extends Phaser.Scene {
       style = { fontFamily: "system-ui, sans-serif", fontSize: "10px", color: "#f3e6c8", stroke: "#000000", strokeThickness: 3, align: "center" };
       dy = PLAYER_RADIUS + 4;
     } else if (e.kind === "npc") {
-      view = new CharacterView(this, { key: SHEETS.chars.key, frame: e.npcFrame }, e.x, e.y, false);
+      const look = e.appearance as Appearance | undefined;
+      view = look ? new CharacterView(this, dollTexture(this, look), e.x, e.y, false) : new CharacterView(this, { key: SHEETS.chars.key, frame: e.npcFrame }, e.x, e.y, false);
+      if (look) view.setTexture(dollTexture(this, look), dollBackTexture(this, look));
       text = `${e.name} · ${TITLES[e.npcId ?? ""] ?? ""}`;
       style = { fontFamily: "system-ui, sans-serif", fontSize: "9px", color: "#ffe3a3", stroke: "#000000", strokeThickness: 3 };
       dy = PLAYER_RADIUS + 6;

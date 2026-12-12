@@ -638,3 +638,13 @@ every spot where someone might give up:
   companion walks a step behind and below you.
 - **Stable:** "🪙 300 · need 280 more" instead of a grey button. How to play mentions Wildkin
   and mounts.
+
+## 2026-12-12 — Villagers look the same in 2D and 3D; groundwork for seeded worlds
+- Every villager's look is now built from the character-creator parts (8 bodies × 20 legs ×
+  120 outfits × hair, beards, hats: millions of combinations, all from the one Kenney pack the
+  style rules allow). The server sends it; 2D and 3D draw it from the same parts, so they match,
+  and generated towns can have hundreds of different townsfolk. (`npcLook(id)` in shared.)
+- Players' chosen look shows in 3D (it fell back to a default).
+- Groundwork: docs/WORLDS_AND_KINGDOMS.md; the seven kingdoms (shared/kingdoms.ts); one client
+  map source (client/mapSource.ts) so generated maps can stand in for files; server-side spawn
+  rules for generated land (server/world/regionSpawns.ts); combat and Wildkin accept new spawn areas.

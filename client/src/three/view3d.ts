@@ -1,3 +1,4 @@
+import { mapFile } from "../mapSource";
 import { buildSites, DOOR_SIGNS, SITE_TYPES, type SitePoint } from "./sites";
 import * as THREE from "three";
 import { CHAR_COLS, CHUNK_TILES, INDOOR_MAPS, JUMP, NO_COLOUR, WEAPONS, type Move, type WeaponId, kindAt, parseTerrain, parseTiledMap, rgb24, type Appearance, type Terrain } from "@talesreach/shared";
@@ -783,9 +784,9 @@ export class View3D {
     this.mapName = name;
     this.indoors = INDOOR_MAPS.includes(name);
     this.clearWorld();
-    const [res] = await Promise.all([fetch(`${ASSET_BASE}maps/${name}/terrain.json`), this.loadAtlas()]);
-    if (!res.ok || this.mapName !== name) return;
-    const t = parseTerrain(await res.json());
+    const [raw] = await Promise.all([mapFile(name, "terrain"), this.loadAtlas()]);
+    if (!raw || this.mapName !== name) return;
+    const t = parseTerrain(raw as never);
     if (this.mapName !== name) return;
     this.terrain = t;
     setShore(t, this.indoors);
@@ -827,9 +828,9 @@ export class View3D {
    * signs…), which the 2D view draws in code from the map's points: built here from the same points.
    */
   private async addSites(name: string) {
-    const res = await fetch(`${ASSET_BASE}maps/${name}/meta.json`).catch(() => null);
-    if (!res?.ok || this.mapName !== name) return;
-    const map = parseTiledMap(await res.json());
+    const meta = await mapFile(name, "meta").catch(() => null);
+    if (!meta || this.mapName !== name) return;
+    const map = parseTiledMap(meta as never);
     if (this.mapName !== name || !this.mats) return;
     const points: SitePoint[] = map.points.filter((p) => SITE_TYPES.has(p.type)).map((p) => ({ type: p.type, x: p.x, y: p.y }));
     for (const z of map.zones) {
@@ -890,8 +891,7 @@ export class View3D {
   private loadChunk(key: string) {
     const map = this.mapName;
     this.chunks.set(key, "loading");
-    void fetch(`${ASSET_BASE}maps/${map}/${key}.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<ChunkData>) : null))
+    void mapFile<ChunkData>(map, { chunk: key })
       .then((chunk) => {
         if (!chunk || map !== this.mapName || !this.terrain || !this.mats || this.chunks.get(key) !== "loading") {
           if (this.chunks.get(key) === "loading") this.chunks.delete(key);
@@ -994,8 +994,9 @@ export class View3D {
       key = `mob|${e.mobKind ?? e.name}`;
       build = () => buildMonster(e.mobKind ?? "", 1);
     } else if (e.kind === "npc") {
-      key = `npc|${e.npcId ?? e.name}|${this.sheet ? 1 : 0}`;
-      build = () => buildPerson(lookFromNpcFrame(e.npcId ?? e.name, e.npcFrame, this.pixels), 2);
+      const a = e.appearance;
+      key = a ? `npc|${Object.values(a).join(",")}|${this.sheet ? 1 : 0}` : `npc|${e.npcId ?? e.name}|${this.sheet ? 1 : 0}`;
+      build = () => buildPerson(a ? lookFromAppearance(a, this.pixels) : lookFromNpcFrame(e.npcId ?? e.name, e.npcFrame, this.pixels), 2);
     } else {
       const a = e.appearance;
       const held = weaponExtras(e.weapon);

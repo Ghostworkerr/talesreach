@@ -229,6 +229,11 @@ const DEPTH = { ground: 0, walls: 1, decor: 2, furniture: 3, above: 100_000, wea
 /** Play-test: on a phone held sideways (short screen), 2D name tags were huge. Smaller there. */
 const LABEL_SCALE = typeof window !== "undefined" && window.innerHeight <= 440 ? 0.7 : 1;
 
+/** A villager's look as the server sent it (the same creator parts players use). */
+function npcAppearance(n: { body?: number; legs?: number; outfit?: number; hairStyle?: number; hairColour?: number; beard?: number; hat?: number }): Appearance {
+  return { body: n.body ?? 0, legs: n.legs ?? 0, outfit: n.outfit ?? 0, hairStyle: n.hairStyle ?? 0, hairColour: n.hairColour ?? 0, beard: n.beard ?? 0, hat: n.hat ?? 0 };
+}
+
 export class WorldScene extends Phaser.Scene {
   /** Crime and the law UI (task 3.4). */
   private lawPanel: LawPanel | null = null;
@@ -1516,7 +1521,10 @@ export class WorldScene extends Phaser.Scene {
     state.npcs?.forEach((n, id) => {
       let a = this.npcs.get(id);
       if (!a) {
-        const view = new CharacterView(this, { key: SHEETS.chars.key, frame: n.frame }, n.x, n.y, false);
+        // Owner request: villagers look the same in 2D and 3D — both draw them from creator parts.
+        const look = npcAppearance(n as unknown as Parameters<typeof npcAppearance>[0]);
+        const view = new CharacterView(this, dollTexture(this, look), n.x, n.y, false);
+        view.setTexture(dollTexture(this, look), dollBackTexture(this, look));
         const label = this.add
           .text(snap(n.x), snap(n.y - PLAYER_RADIUS - 6), `${n.name} · ${n.title}`, {
             fontFamily: "system-ui, sans-serif",
@@ -2332,7 +2340,8 @@ export class WorldScene extends Phaser.Scene {
     }
     for (const [id, n] of this.npcs) {
       const colour = this.frameColour(n.frame, 0x8a6a4a);
-      entities.push({ id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.activity === "sleeping" ? "lying" : "", ...this.motion3d(n.view, now), heading: n.activity === "sleeping" ? 0 : undefined, locked: locked === `npc:${id}` });
+      const ns = room.state.npcs?.get(id) as Parameters<typeof npcAppearance>[0] | undefined;
+      entities.push({ appearance: ns ? npcAppearance(ns) : undefined, id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.activity === "sleeping" ? "lying" : "", ...this.motion3d(n.view, now), heading: n.activity === "sleeping" ? 0 : undefined, locked: locked === `npc:${id}` });
     }
     for (const m of this.combat?.mobSnapshot() ?? []) {
       let h = 0;

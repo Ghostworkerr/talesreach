@@ -171,6 +171,14 @@ export class NpcState extends Schema {
   @type("float32") y = 0;
   /** What they're doing: working, serving, resting, performing, wandering, sleeping. */
   @type("string") activity = "";
+  /** Their look, from the same creator parts as players (drawn the same in 2D and 3D). */
+  @type("uint8") body = 0;
+  @type("uint8") legs = 0;
+  @type("uint8") outfit = 0;
+  @type("uint8") hairStyle = 0;
+  @type("uint8") hairColour = 0;
+  @type("uint8") beard = 0;
+  @type("uint8") hat = 0;
 }
 
 /** State the server shares with every client in the world room. */
