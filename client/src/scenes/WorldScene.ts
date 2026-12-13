@@ -106,6 +106,7 @@ import { Minimap } from "../ui/minimap";
 import { WaystonePanel } from "../ui/waystonePanel";
 import { StablePanel } from "../ui/stablePanel";
 import { KinPanel } from "../ui/kinPanel";
+import { AiTalkBox } from "../ui/aiTalkBox";
 import { WildkinView } from "../wildkinView";
 import { QuestArrow } from "../ui/questArrow";
 import { FurnitureView } from "../furnitureView";
@@ -254,6 +255,7 @@ export class WorldScene extends Phaser.Scene {
   private stablePanel: StablePanel | null = null;
   private wildkinView: WildkinView | null = null;
   private kinPanel: KinPanel | null = null;
+  private aiTalkBox: AiTalkBox | null = null;
   /** Skill practice as last sent by the server (for numbers shown outside the skills sheet). */
   private skillXp: Partial<Record<SkillId, number>> = {};
   private waystoneArt: Phaser.GameObjects.GameObject[] = [];
@@ -1009,6 +1011,7 @@ export class WorldScene extends Phaser.Scene {
             if (id.startsWith("quest:")) quests.offer(id.slice(6), speaker);
             else if (id.startsWith("pickpocket:")) this.lawPanel?.pickpocket(id.slice(11));
             else if (id === "stable") this.stablePanel?.open();
+            else if (id.startsWith("ask:")) this.aiTalkBox?.open(id.slice(4), speaker);
             else if (id === "pray") room.send("pray", {});
             else if (id === "pardonList") room.send("mostWanted", {});
             else if (id.startsWith("job:") && (JOB_IDS as readonly string[]).includes(id.slice(4))) jobs.start(id.slice(4) as JobId);
@@ -1147,6 +1150,13 @@ export class WorldScene extends Phaser.Scene {
           },
         });
         this.kinPanel = new KinPanel(uiRoot, room, { toast: (text) => combatUi.toast(text) });
+        this.aiTalkBox = new AiTalkBox(uiRoot, room, {
+          toast: (text) => combatUi.toast(text),
+          typing: (on) => {
+            const ui = this.scene.get("ui") as UIScene;
+            if (ui.moveInput) ui.moveInput.typing = on;
+          },
+        });
         if (this.hud)
           this.hud.onUse = (target) => {
             if (!target.startsWith("wild:")) return false;

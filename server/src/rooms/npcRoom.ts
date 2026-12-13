@@ -33,6 +33,8 @@ interface RoomHooks {
   rumour?(sessionId: string, npc: string): string | null;
   hello?(sessionId: string, npc: string): string;
   romanceOptions?(sessionId: string, npc: string): DialogOption[];
+  /** Villagers who can answer in their own words (a language model is configured). */
+  freeTalk?(): boolean;
 }
 
 /** The inn staff: their routines run here; everyone sees them through the room state. */
@@ -163,6 +165,7 @@ export class Npcs {
       if (rumour) dialog.text = rumour;
     }
     const quests = [...(this.room.questOptions?.(client.sessionId, id) ?? []), ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
+    if (this.room.freeTalk?.()) quests.push({ id: `ask:${id}`, label: "💬 Talk freely" });
     if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
     // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.
     if (npc.def.title !== "Watch" && id !== "fence" && id !== "captain" && id !== "priestess") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });

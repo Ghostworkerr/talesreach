@@ -29,7 +29,7 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ClientMessageType,
-  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, crownKingdomOf, isNight, isGeneratedMap, worldMap, isIndoorMap, capitalAt } from "@talesreach/shared";
+  type PendingInput, JOB_RANGE, feetBlocked, GUILD_HALL_MAP, OFFICIANT, crownKingdomOf, isNight, isGeneratedMap, worldMap, isIndoorMap, capitalAt, mapTitle, landName } from "@talesreach/shared";
 import { CampState, DishState, FurnitureState, MobState, WildKinState, NodeState, NpcState, PlayerState, WorldState } from "./WorldState.js";
 import { loadMap } from "../world/maps.js";
 import { WeatherSystem } from "../world/weather.js";
@@ -68,6 +68,7 @@ import { kinSpawnsFor, monsterSpawnsFor } from "../world/regionSpawns.js";
 import { capitalTownsfolk } from "../world/townsfolk.js";
 import { Chests } from "./chests.js";
 import { KingdomLaws } from "./kingdomLaws.js";
+import { AiTalk } from "./aiTalk.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -232,6 +233,27 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     mountsChanged: (sid) => this.mounts.sendOwned(sid),
     befriendBonus: (sid) => this.laws.befriendBonus(sid),
   });
+  /** Villagers who answer in their own words (a language model, when the host configures one). */
+  readonly aiTalk: AiTalk = new AiTalk({
+    account: (sid) => this.accountBySession.get(sid),
+    reject: (client, reason) => this.reject(client, reason),
+    nearNpc: (client, npc) => !!this.npcs?.isNear(client, npc),
+    persona: (npc) => {
+      const s = this.state?.npcs.get(npc);
+      if (!s) return null;
+      return { name: s.name, title: s.title || "villager", place: `${mapTitle(s.map)}, ${landName(s.map)}`, about: this.npcAbout(npc) };
+    },
+    fallback: (npc) => `${this.state?.npcs.get(npc)?.name ?? "They"} thinks for a moment, then just smiles and nods.`,
+    hold: (npc) => this.npcs?.hold(npc, 45_000),
+  });
+
+  /** What the society simulation knows about a villager, for the language model (when it's there). */
+  private npcAbout(npc: string): string | undefined {
+    const society = (this as unknown as { society?: { persona?(id: string): unknown } }).society;
+    const p = society?.persona?.(npc);
+    return typeof p === "string" ? p : p ? JSON.stringify(p).slice(0, 600) : undefined;
+  }
+
   /** The kingdoms' own laws at work in their lands (bounties, the sanctuary). */
   readonly laws: KingdomLaws = new KingdomLaws({
     player: (sid) => this.state?.players.get(sid),
@@ -728,6 +750,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       },
       hello: (sid, npc) => this.romance.hello(sid, npc),
       rumour: (sid, npc) => this.quests.rumour(sid, npc),
+      freeTalk: () => this.aiTalk.enabled,
       romanceOptions: (sid, npc) => [
         ...this.romance.options(sid, npc),
         ...(npc === OFFICIANT ? [{ id: "orphanage:open", label: "🧸 Visit the orphanage" }, { id: "legacy:open", label: "🕯️ The family register" }] : []),
@@ -916,6 +939,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("mountUp", (client, msg) => this.mounts.mountUp(client, msg));
     this.handle("mountDown", (client) => this.mounts.mountDown(client));
     this.handle("befriend", (client, msg) => void this.wildkin.befriend(client, msg).catch(() => undefined));
+    this.handle("npcAsk", (client, msg) => void this.aiTalk.ask(client, msg).catch(() => undefined));
     this.handle("kinJournal", (client) => this.wildkin.journal(client));
     this.handle("kinCompanion", (client, msg) => this.wildkin.setCompanion(client, msg));
     this.handle("kinRename", (client, msg) => this.wildkin.rename(client, msg));

@@ -17,3 +17,11 @@ services:
       # Optional (task 3.8): post Herald news to a Discord channel. See docs/DISCORD.md.
       - key: DISCORD_WEBHOOK_URL
         sync: false
+      # Optional: villagers who answer in their own words (docs/AI_TALK.md). Any OpenAI-compatible
+      # chat API, e.g. Groq's free tier with an open-source Llama model. Leave unset to keep it off.
+      - key: AI_API_URL
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        sync: false

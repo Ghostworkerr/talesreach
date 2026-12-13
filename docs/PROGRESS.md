@@ -703,3 +703,16 @@ every spot where someone might give up:
   Saltmere's harbour fee (Gullhaven pays half again for fish, minus the harbour's cut).
 - Not yet: inn rooms in the capitals; raiders in other kingdoms' wars.
 - Tests: tests/kingdoms-realm.test.ts, tests/laws.test.ts.
+
+## 2026-12-13 — Villagers who talk for themselves (AI talk)
+- "💬 Talk freely" in villagers' conversations: a language model answers in their own words, as
+  them, where they live (server/rooms/aiTalk.ts, client/ui/aiTalkBox.ts). Any OpenAI-compatible
+  API (e.g. Groq's free tier with open-source Llama), set with AI_API_URL / AI_API_KEY / AI_MODEL
+  on the host — off until the owner sets them (docs/AI_TALK.md).
+- Safety: the model only writes words (no items, coins or moves); under-18 players can only pick
+  preset questions; questions and replies are filtered (links, numbers, handles, blocked words,
+  grooming-style questions) and unsafe or out-of-character replies fall back to written lines;
+  40 questions a day per player, one every 4 s, short replies.
+- Tests: tests/aiTalk.test.ts (schema abuse, minors presets only, filtering, limits, off mode).
+- Next: the villagers' life simulation (needs, jobs, friendships, gossip, news, catch-up while
+  the server sleeps), which also feeds what they talk about.
