@@ -101,3 +101,13 @@ describe("talking freely with villagers", () => {
     expect(t.prompts.length).toBe(AI_DAILY_LIMIT);
   });
 });
+
+describe("replies cut off by the model", () => {
+  it("end at the last whole sentence instead of mid-word", async () => {
+    const { wholeSentences } = await import("../server/src/rooms/aiTalk");
+    expect(wholeSentences("The tournament still hums. The fields are gold-k", 320)).toBe("The tournament still hums.");
+    expect(wholeSentences("A fine day for it!", 320)).toBe("A fine day for it!");
+    expect(wholeSentences("Sorry, I can't part with gold or", 320)).toBe("Sorry, I can't part with gold…");
+    expect(wholeSentences("One. ".repeat(100), 40).length).toBeLessThanOrEqual(40);
+  });
+});

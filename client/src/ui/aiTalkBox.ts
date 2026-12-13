@@ -48,7 +48,8 @@ export class AiTalkBox {
       if (!t) return;
       this.waiting = false;
       this.box.querySelector(".thinking")?.remove();
-      host.toast(t);
+      if (this.npc && m.reason === "not that") this.line("", t, "note");
+      else host.toast(t);
     });
   }
 
@@ -96,9 +97,12 @@ export class AiTalkBox {
     const log = this.box.querySelector(".log")!;
     const p = document.createElement("p");
     p.className = cls;
-    const b = document.createElement("b");
-    b.textContent = `${who}: `;
-    p.append(b, document.createTextNode(text));
+    if (who) {
+      const b = document.createElement("b");
+      b.textContent = `${who}: `;
+      p.append(b);
+    } else p.style.opacity = "0.75";
+    p.append(document.createTextNode(text));
     log.append(p);
     log.scrollTop = log.scrollHeight;
   }

@@ -50,6 +50,21 @@ export interface AiTalkHooks {
 
 const MAX_REPLY = 320;
 
+/**
+ * Keep a reply to whole sentences within `max` letters: a reply cut off mid-sentence (the model ran
+ * out of room) ends at its last full stop instead of in the middle of a word.
+ */
+export function wholeSentences(text: string, max: number): string {
+  let t = text.trim();
+  if (t.length > max) t = t.slice(0, max);
+  if (/[.!?…]["”’)]*$/.test(t)) return t;
+  const ends = [...t.matchAll(/[.!?…]["”’)]*(?=\s)/g)];
+  const last = ends.at(-1);
+  if (last && last.index! + last[0].length >= 12) return t.slice(0, last.index! + last[0].length);
+  // No full sentence to keep: end at the last whole word.
+  return `${t.replace(/\s+\S*$/, "").replace(/[,;:\s-]+$/, "")}…`;
+}
+
 export class AiTalk {
   private readonly lastAsk = new Map<string, number>();
   private readonly daily = new Map<string, { day: number; n: number }>();
@@ -133,7 +148,7 @@ export class AiTalk {
   /** The reply as players will see it (null: unusable, use the written line). */
   clean(reply: string): string | null {
     let t = tidyChat(String(reply ?? "")).replace(/^["“]|["”]$/g, "");
-    if (t.length > MAX_REPLY) t = `${t.slice(0, MAX_REPLY - 1).replace(/\s+\S*$/, "")}…`;
+    t = wholeSentences(t, MAX_REPLY);
     t = stripContactInfo(stripLinks(maskProfanity(t)));
     if (!t || t.length < 2 || containsBlockedWord(t) || groomingRisk(t) || /\b(as an ai|language model|chatgpt|openai)\b/i.test(t)) return null;
     return t;
@@ -146,8 +161,16 @@ export class AiTalk {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${e.AI_API_KEY!.trim()}` },
-      body: JSON.stringify({ model: e.AI_MODEL!.trim(), messages, max_tokens: 140, temperature: 0.8 }),
-      signal: AbortSignal.timeout(9_000),
+      body: JSON.stringify({
+        model: e.AI_MODEL!.trim(),
+        messages,
+        // "Thinking" models (gpt-oss, o-series) spend part of this on reasoning before they answer:
+        // ask them to think briefly and leave room for the reply itself.
+        max_tokens: 700,
+        temperature: 0.8,
+        ...(/gpt-oss|(^|\/)o\d/i.test(e.AI_MODEL!) ? { reasoning_effort: "low" } : {}),
+      }),
+      signal: AbortSignal.timeout(12_000),
     });
     if (!res.ok) throw new Error(`model ${res.status}`);
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
