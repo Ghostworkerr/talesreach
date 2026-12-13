@@ -54,6 +54,8 @@ export class ShopPanel {
     });
     room.onMessage("rejected", (m: { reason: string }) => {
       if (this.panel.hidden) return;
+      // "won't deal with you" is explained by the shared refusal toast (gatherView); just close the stall.
+      if (m.reason === "won't deal with you") return this.close();
       const t = m.reason === "too far" ? "Step closer to the shopkeeper to trade." : m.reason === "busy" ? "One moment — still counting your coins." : m.reason === "adults only" ? "That's for grown-ups only." : null;
       if (t) host.toast(t);
     });

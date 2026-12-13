@@ -36,6 +36,8 @@ export interface LawHooks {
   downed(sessionId: string): boolean;
   nearBoard(sessionId: string): boolean;
   remember(sessionId: string, npc: string, event: "robbed", weight: number, note: string): void;
+  /** Townsfolk saw a crime (the town thinks less of them, world/society.ts). */
+  crimeSeen?(sessionId: string): void;
   findPeer(sessionId: string, pid: string): { sessionId: string; name: string; pid: string } | null;
   notifyNear(sessionId: string, type: string, msg: unknown): void;
   /** Move a player to a spot (jail, release). */
@@ -212,6 +214,7 @@ export class Law {
     this.dirty.add(sid);
     this.publish(sid);
     this.h.reps.apply(sid, effect, "crime");
+    this.h.crimeSeen?.(sid);
     this.h.client(sid)?.send("wanted", { stars: r.stars, fine: fineFor(r.stars), crime: true });
   }
 

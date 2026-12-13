@@ -2,7 +2,7 @@ import type { Room } from "@colyseus/sdk";
 import { whenClear } from "./whenClear";
 import {
   BOND_ICONS, BOND_NAMES, MARRY_FRIEND_DAYS, PLAYER_WEDDING_FEE, type BondKind, type FriendsView,
-  COURT_HEARTS, ITEMS, MAX_HEARTS, PROPOSE_HEARTS, WEDDING_FEE, isBagPlace, isVillager,
+  COURT_HEARTS, ITEMS, MAX_HEARTS, PROPOSE_HEARTS, WEDDING_FEE, isBagPlace, isGiftableId, isSuitorId,
   type GiftTaste, type HeartsView, type ItemView, type RomanceAct, type VillagerHearts,
 } from "@talesreach/shared";
 import { audio } from "../audio";
@@ -28,6 +28,9 @@ const REFUSALS: Record<string, string> = {
   "not engaged": "You're not engaged to them.",
   "not courting": "You need to be courting them first.",
   "not married": "You're not married to them.",
+  "not courtable": "They're not someone you can court — but you can still be friends.",
+  "spoken for": "They're already spoken for — walking out with (or married to) someone else.",
+  "can't give that": "They can't take a gift from you.",
   // Friends and bonds between players (task 3.7b).
   "already friends": "You're already friends.",
   "friends full": "Your friends list is full.",
@@ -147,6 +150,12 @@ export class HeartsPanel {
       this.banner(title, m.text, m.kind === "divorce" ? "sad" : "");
       audio.play(m.kind === "divorce" ? "close" : "jingleQuest", { volume: 0.5 });
     });
+    // A friend pressed a little gift on you (society opinions: they like you).
+    room.onMessage("friendGift", (m: { npc: string; name: string; def: string; text: string }) => {
+      const it = ITEMS[m.def];
+      host.toast(`🎁 ${m.name}: “${m.text}” — you got ${it?.icon ?? ""} ${it?.name ?? m.def}.`);
+      audio.play("jingleQuest", { volume: 0.4 });
+    });
     room.onMessage("spouseNote", (m: { name: string; text: string; gift: string }) => this.note(m));
     room.onMessage("rejected", (m: { reason: string }) => {
       const t = REFUSALS[m.reason];
@@ -192,7 +201,10 @@ export class HeartsPanel {
   }
 
   private nameOf(npc: string) {
-    return this.view?.villagers.find((v) => v.id === npc)?.name ?? "They";
+    const known = this.view?.villagers.find((v) => v.id === npc)?.name;
+    if (known) return known;
+    const npcs = (this.room.state as { npcs?: { get(id: string): { name?: string } | undefined } } | undefined)?.npcs;
+    return npcs?.get(npc)?.name ?? "They";
   }
 
   /** A dialog choice: `gift:<npc>` or `romance:<act>:<npc>`. True if it was ours. */
@@ -200,14 +212,14 @@ export class HeartsPanel {
     if (this.family.choose(id)) return true;
     if (id.startsWith("gift:")) {
       const npc = id.slice(5);
-      if (isVillager(npc)) this.openPicker(npc);
+      if (isGiftableId(npc)) this.openPicker(npc);
       return true;
     }
     const m = /^romance:(court|propose|wed|divorce):([a-z_0-9]+)$/.exec(id);
     if (!m) return false;
     const act = m[1] as RomanceAct;
     const npc = m[2]!;
-    if (!isVillager(npc)) return true;
+    if (!isSuitorId(npc)) return true;
     const name = this.nameOf(npc);
     if (act === "propose" && !confirm(`Kneel and offer ${name} your silver ring?`)) return true;
     if (act === "wed" && !confirm(`Hold the wedding with ${name}? Sister Ama asks ${WEDDING_FEE} coins for the chapel and the bells.`)) return true;

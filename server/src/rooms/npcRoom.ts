@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { AGE_CHILD, AGE_ELDER, BARD_SONGS, INTERACT_RANGE, SONG_PRICE, VIEW_RANGE_LEAVE, worldTime, type AgeBand, type ClientMessage, type GameMap, npcLook } from "@talesreach/shared";
+import { AGE_CHILD, AGE_ELDER, BARD_SONGS, INTERACT_RANGE, SONG_PRICE, VIEW_RANGE_LEAVE, worldTime, type AgeBand, type ClientMessage, type Feeling, type GameMap, npcLook } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { NPC_DEFS, NpcBrain, ageBandOf, type NpcDef } from "../world/npcs.js";
@@ -37,6 +37,10 @@ interface RoomHooks {
   freeTalk?(): boolean;
   /** A sentence from the villager's own life (the society simulation), or null. */
   lifeLine?(sessionId: string, npc: string, talks: number): string | null;
+  /** How they feel about you (the society's opinion): a greeting line and the feeling word. */
+  mood?(sessionId: string, npc: string, title: string): { feel: Feeling; hello: string; watch: string };
+  /** After a chat: a friend may have a small gift for you. */
+  afterTalk?(sessionId: string, npc: string): void;
 }
 
 /**
@@ -218,6 +222,13 @@ export class Npcs {
       const line = memoryLine(id, memory, Date.now());
       if (line) dialog.text = `${line} ${dialog.text}`;
     }
+    // How they feel about you shows in how they greet you (world/society.ts opinions).
+    const mood = this.room.mood?.(client.sessionId, id, npc.def.title);
+    if (mood) {
+      dialog.feel = mood.feel;
+      if (mood.hello) dialog.text = `${mood.hello} ${dialog.text}`;
+      if (mood.watch) dialog.text = `${dialog.text} ${mood.watch}`;
+    }
     const hello = this.room.hello?.(client.sessionId, id);
     if (hello) dialog.text = `${hello} ${dialog.text}`;
     this.room.talked?.(client.sessionId, id);
@@ -248,6 +259,7 @@ export class Npcs {
     // to stays put a while, so their shop or their questions don't walk away from you.
     this.hold(id, 45_000);
     client.send("dialog", dialog);
+    this.room.afterTalk?.(client.sessionId, id);
   }
 
   /** Tip the bard to play a song: costs a coin, changes the inn's music for everyone. */

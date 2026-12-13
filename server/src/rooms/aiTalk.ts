@@ -28,6 +28,8 @@ export interface AiPersona {
   /** How old they are: a child speaks as a child (population.ts families). */
   age?: "child" | "adult" | "elder";
   years?: number;
+  /** How this villager feels about the traveller they're talking to, and why (society opinions). */
+  towards?: string;
 }
 
 export interface AiTalkHooks {
@@ -120,6 +122,7 @@ export class AiTalk {
       "You cannot give items, coins, quests or favours, change prices or move anyone; if asked, say kindly that you can't.",
       minor ? "The traveller is young: be especially kind, simple and encouraging." : "",
       `The traveller you're talking to is called ${playerName || "a traveller"}.`,
+      p.towards ? `How you feel about ${playerName || "this traveller"}: ${p.towards}` : "",
     ].filter(Boolean);
     return [
       { role: "system", content: rules.join("\n") },

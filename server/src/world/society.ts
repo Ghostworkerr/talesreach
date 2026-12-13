@@ -1,5 +1,5 @@
 import {
-  KIN, KINGDOMS, POLICIES, WORLD_DAY_MS, WORLD_EPOCH_MS, ageGroup, containsBlockedWord, festivalAt, FESTIVALS, isVillager, policyDef, policyFor, territoryOf,
+  FRIEND_OPINION, KIN, KINGDOMS, POLICIES, WORLD_DAY_MS, WORLD_EPOCH_MS, ageGroup, containsBlockedWord, festivalAt, FESTIVALS, isVillager, policyDef, policyFor, territoryOf,
   type AnyPolicyId, type KingdomId,
 } from "@talesreach/shared";
 import { NPC_DEFS, type NpcDef } from "./npcs.js";
@@ -121,6 +121,9 @@ export interface Mind {
   memories: Memory[];
   partner?: string;
   tie?: "courting" | "betrothed" | "spouse";
+  /** Courting, engaged to or married to a player (an adult account): no villager courtship then. */
+  playerPartner?: string;
+  playerTie?: "courting" | "betrothed" | "spouse";
   tieDay?: number;
   pet?: string;
   stall?: boolean;
@@ -213,6 +216,8 @@ const FAMILY_DAYS: Record<string, string[]> = {
   build: ["a fort out of crates", "a raft of sticks for the pond", "a snow giant", "a den under the hedge", "a kite from old sacking"],
 };
 const CLERGY = /priest|sister|brother|pilgrim|hermit/i;
+/** The Watch and the crown's people keep to their duties (never courted by players). */
+const GUARDISH = /watch|guard|captain|steward|regent|merchant|knight/i;
 const MOBILE = /travelling|tinker|pilgrim/i;
 const NEW_TRADES = ["Potter", "Weaver", "Brewer", "Herbalist", "Carpenter", "Chandler", "Fisher", "Baker", "Cobbler", "Scribe"];
 const PET_NAMES = ["Button", "Bramble", "Clover", "Pebble", "Biscuit", "Sprout", "Tumble", "Fig", "Nutmeg", "Puddle", "Thimble", "Pip"];
@@ -481,6 +486,12 @@ export class Society {
         if (nv === 0 && id !== m.partner && !m.kin?.has(id)) m.opinions.delete(id);
         else m.opinions.set(id, nv);
       }
+      // What they think of players fades too: grudges a little faster than fondness (amends are possible).
+      for (const [id, v] of m.players) {
+        const nv = v > 0 ? v - 1 : v < 0 ? Math.min(0, v + 2) : 0;
+        if (nv === 0 && m.playerPartner !== id) m.players.delete(id);
+        else m.players.set(id, nv);
+      }
     }
   }
 
@@ -696,7 +707,7 @@ export class Society {
       }
       return;
     }
-    if (m.canWed && o.canWed && !m.partner && !o.partner && a >= 60 && b >= 60 && rng() < 0.05) {
+    if (m.canWed && o.canWed && !m.partner && !o.partner && !m.playerPartner && !o.playerPartner && a >= 60 && b >= 60 && rng() < 0.05) {
       this.tie(m.id, o.id, "courting", day);
       this.remember(m, { d: day, k: "court", t: `started walking out with ${o.name}`, w: 3, v: 1, a: o.id });
       this.remember(o, { d: day, k: "court", t: `started walking out with ${m.name}`, w: 3, v: 1, a: m.id });
@@ -717,16 +728,17 @@ export class Society {
     const o = this.companion(m, rng);
     m.needs.company = clamp(m.needs.company + 15, 0, 100);
     if (!story || !o || story.a === o.id) return;
-    const t = story.k === "gossip" ? story.t : story.k === "player" ? `heard that ${story.t}` : `heard that ${m.name} ${story.t}`;
-    if (o.memories.some((x) => x.t === t)) return;
-    this.remember(o, { d: day, k: "gossip", t, w: Math.max(1, story.w - 1), v: story.v, a: story.a });
+    const acct = story.a?.startsWith("p:") ? story.a.slice(2) : undefined;
+    const said = acct ? (m.players.get(acct) ?? 0) : 0;
+    // A friend of the player won't pass on bad talk about them without standing up for them.
+    const defends = !!acct && story.v < 0 && said >= FRIEND_OPINION;
+    const base = story.k === "gossip" ? story.t : story.k === "player" ? `heard that ${story.t}` : `heard that ${m.name} ${story.t}`;
+    const t = defends ? `${base.slice(0, 60)}, but ${m.name} stood up for {p}` : base;
+    if (o.memories.some((x) => x.t === t || x.t === base)) return;
+    this.remember(o, { d: day, k: "gossip", t, w: Math.max(1, story.w - 1), v: defends ? 0 : story.v, a: story.a });
     this.shift(o, m.id, 2);
     // What folk say about a player spreads (a little).
-    if (story.a?.startsWith("p:")) {
-      const acct = story.a.slice(2);
-      const said = m.players.get(acct) ?? 0;
-      this.playerShift(o, acct, said * 0.25);
-    }
+    if (acct) this.playerShift(o, acct, defends ? 3 : said * 0.25);
   }
 
   private trade(m: Mind, rng: () => number, day: number, hour: number) {
@@ -911,6 +923,137 @@ export class Society {
     }
   }
 
+  /**
+   * Word travels: the family, sweetheart and good friends of someone a player helped (or wronged)
+   * think a little better (or worse) of that player too.
+   */
+  private spread(m: Mind, accountId: string, delta: number) {
+    if (!delta) return;
+    for (const [id, v] of m.opinions) {
+      const o = this.minds.get(id);
+      if (!o || o === m) continue;
+      const close = m.kin?.has(id) || m.partner === id ? 0.5 : v >= 45 ? 0.35 : 0;
+      if (close) this.playerShift(o, accountId, delta * close);
+    }
+  }
+
+  /** A small change in how a villager feels about a player, at most once a world day per `key` (trades, shifts of work). */
+  warm(npcId: string, accountId: string, delta: number, key: string): boolean {
+    const m = this.minds.get(npcId);
+    if (!m) return false;
+    const day = Math.floor(Math.max(0, this.hour) / 24) + 1;
+    const k = `${key}:${accountId}:${npcId}`;
+    if (this.chatDay.get(k) === day) return false;
+    if (this.chatDay.size > 5000) this.chatDay.clear();
+    this.chatDay.set(k, day);
+    this.playerShift(m, accountId, delta);
+    return true;
+  }
+
+  /** At most once a world day per key (so a town isn't told the same thing all day). */
+  once(key: string): boolean {
+    const day = Math.floor(Math.max(0, this.hour) / 24) + 1;
+    if (this.chatDay.get(`once:${key}`) === day) return false;
+    if (this.chatDay.size > 5000) this.chatDay.clear();
+    this.chatDay.set(`once:${key}`, day);
+    return true;
+  }
+
+  /** How a town feels about a player on the whole: the average of those who have an opinion (0 if nobody does). */
+  townOpinion(town: string, accountId: string): number {
+    let sum = 0;
+    let n = 0;
+    for (const m of this.towns.get(town) ?? []) {
+      const v = m.players.get(accountId);
+      if (v === undefined) continue;
+      sum += v;
+      n++;
+    }
+    return n ? Math.round(sum / n) : 0;
+  }
+
+  /** The town a villager lives in. */
+  townOf(npcId: string): string | undefined {
+    return this.minds.get(npcId)?.town;
+  }
+
+  /** Why a villager feels as they do about a player, in a few words ("they helped with …"), or "". */
+  reasonOf(npcId: string, accountId: string): string {
+    const m = this.minds.get(npcId);
+    const x = m ? [...m.memories].reverse().find((y) => y.a === `p:${accountId}`) : undefined;
+    if (!x) return "";
+    return x.t.replaceAll("{p}", "they").replace(/^heard that /, "you heard that ").slice(0, 120);
+  }
+
+  // ---------------------------------------------------------------------------- players as sweethearts
+  /**
+   * May this player court this villager? Only grown-up townsfolk who are single — not children,
+   * not elders, not the Watch, clergy, stewards or merchants, nobody walking out with a villager or
+   * another player. (The twelve named villagers have their own rules in rooms/romance.ts.)
+   */
+  courtable(npcId: string, accountId: string): "ok" | "not courtable" | "spoken for" {
+    const m = this.minds.get(npcId);
+    if (!m || !m.dynamic || m.young || !m.canWed || (m.years !== undefined && m.years < 18) || GUARDISH.test(m.title)) return "not courtable";
+    if (m.partner || (m.playerPartner && m.playerPartner !== accountId)) return "spoken for";
+    return "ok";
+  }
+
+  /** Who (which player account) a villager is walking out with, engaged or married to. */
+  playerPartnerOf(npcId: string): { accountId: string; tie: NonNullable<Mind["playerTie"]> } | undefined {
+    const m = this.minds.get(npcId);
+    return m?.playerPartner && m.playerTie ? { accountId: m.playerPartner, tie: m.playerTie } : undefined;
+  }
+
+  /** A player (an adult account) courts, gets engaged to or marries a villager: the society knows. */
+  tiePlayer(npcId: string, accountId: string, tie: NonNullable<Mind["playerTie"]>, who?: { name: string; dob: string }): boolean {
+    const m = this.minds.get(npcId);
+    if (!m || this.courtable(npcId, accountId) !== "ok") return false;
+    this.knowPlayer(accountId, who);
+    // Safety: only an adult account is ever anyone's sweetheart.
+    if (this.players.get(accountId)?.adult !== true) return false;
+    const before = m.playerTie;
+    m.playerPartner = accountId;
+    m.playerTie = tie;
+    if (before === tie) return true;
+    this.playerShift(m, accountId, 10);
+    const day = Math.floor(Math.max(0, this.hour) / 24) + 1;
+    const hour = Math.max(0, this.hour);
+    const text = tie === "spouse" ? "married {p} at the chapel" : tie === "betrothed" ? "promised to wed {p}" : "started walking out with {p}";
+    this.remember(m, { d: day, k: tie === "spouse" ? "wed" : tie === "betrothed" ? "betroth" : "court", t: text, w: tie === "courting" ? 3 : 5, v: 1, a: `p:${accountId}` });
+    this.event(m, hour, tie === "spouse" ? `💐 ${m.name} of ${townName(m.town)} married {p} at the chapel.` : tie === "betrothed" ? `${m.name} of ${townName(m.town)} is to wed {p}!` : `${m.name} has been seen walking out with {p} in ${townName(m.town)}.`, tie === "courting" ? 3 : 4, [m.id], accountId);
+    return true;
+  }
+
+  /** The player and the villager part (a divorce, or the player is no longer an adult account's sweetheart). */
+  untiePlayer(npcId: string, accountId: string) {
+    const m = this.minds.get(npcId);
+    if (!m || m.playerPartner !== accountId) return;
+    const was = m.playerTie;
+    m.playerPartner = undefined;
+    m.playerTie = undefined;
+    const day = Math.floor(Math.max(0, this.hour) / 24) + 1;
+    this.remember(m, { d: day, k: "part", t: was === "spouse" ? "parted from {p}" : "stopped walking out with {p}", w: 3, v: -1, a: `p:${accountId}` });
+    this.playerShift(m, accountId, -15);
+  }
+
+  /**
+   * News about players the whole town talks about (a wedding between two players, sworn friends):
+   * names come from publicName, so an under-18 is never named.
+   */
+  playerTale(town: string, players: { id: string; name: string; dob: string }[], make: (names: string[]) => string, weight = 3) {
+    if (!players.length) return;
+    for (const p of players) this.knowPlayer(p.id, p);
+    const text = make(players.map((p) => this.publicName(p.id))).replace(/[\r\n{}]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+    if (!text || containsBlockedWord(text)) return;
+    const folk = (this.towns.get(town) ?? []).filter((m) => !m.young);
+    if (!folk.length) return;
+    const day = Math.floor(Math.max(0, this.hour) / 24) + 1;
+    const r = hash(`${text}:${day}`);
+    const tellers = [folk[r % folk.length]!, folk[(r >>> 8) % folk.length]!].filter((m, i, all) => all.indexOf(m) === i);
+    for (const m of tellers) this.remember(m, { d: day, k: "gossip", t: `heard that ${text}`.slice(0, 100), w: Math.min(5, weight), v: 1 });
+    this.event(tellers[0]!, Math.max(0, this.hour), `${cap(text)}.`, weight, tellers.map((m) => m.id));
+  }
+
   /** Remember who a player is (for naming them — or, if under 18, never naming them in public). */
   knowPlayer(accountId: string, who?: { name: string; dob: string }) {
     if (!who) return;
@@ -949,6 +1092,7 @@ export class Society {
     for (const m of witnesses) {
       this.remember(m, { d: day, k: "player", t: `{p} ${clean}`, w, v, a: `p:${accountId}` });
       this.playerShift(m, accountId, v * 5 * w);
+      this.spread(m, accountId, v * 5 * w);
     }
     const first = witnesses[0];
     if (first && w >= 3) this.event(first, Math.max(0, this.hour), `Folk in ${townName(first.town)} say {p} ${clean}.`, w, witnesses.map((x) => x.id), accountId);
@@ -1023,6 +1167,8 @@ export class Society {
     ];
     if (p.kin.length) parts.push(`Family: ${p.kin.slice(0, 6).map((k) => `${k.rel} ${k.name}`).join(", ")}.`);
     if (p.partner) parts.push(`${p.partner.tie === "spouse" ? "Married to" : p.partner.tie === "betrothed" ? "Engaged to" : "Walking out with"} ${p.partner.name}.`);
+    const pp = this.minds.get(id);
+    if (pp?.playerPartner && pp.playerTie) parts.push(`${pp.playerTie === "spouse" ? "Married to" : pp.playerTie === "betrothed" ? "Engaged to" : "Walking out with"} the traveller ${this.publicName(pp.playerPartner)}.`);
     if (p.friends.length) parts.push(`Friends: ${p.friends.slice(0, 3).join(", ")}.`);
     if (p.rivals.length) parts.push(`Doesn't get on with ${p.rivals.slice(0, 2).join(", ")}.`);
     if (p.pet) parts.push(`Keeps a pet: ${p.pet}.`);
@@ -1233,6 +1379,7 @@ export class Society {
       ...(m.players.size ? { p: Object.fromEntries(m.players) } : {}),
       M: m.memories.slice(-keep).map((x) => [x.d, x.k, x.t, x.w, x.v, ...(x.a ? [x.a] : [])]),
       ...(m.partner ? { pt: m.partner, ty: m.tie, td: m.tieDay } : {}),
+      ...(m.playerPartner ? { pp: m.playerPartner, pk: m.playerTie } : {}),
       ...(m.pet ? { pet: m.pet } : {}),
       ...(m.stall ? { st: 1 } : {}),
       ...(m.newTrade ? { nt: m.newTrade } : {}),
@@ -1285,6 +1432,10 @@ export class Society {
       m.partner = c.pt;
       m.tie = c.ty === "spouse" || c.ty === "betrothed" ? c.ty : "courting";
       m.tieDay = typeof c.td === "number" ? c.td : 0;
+    }
+    if (typeof c.pp === "string" && c.pp.length <= 64 && m.dynamic && !m.young && m.canWed) {
+      m.playerPartner = c.pp;
+      m.playerTie = c.pk === "spouse" || c.pk === "betrothed" ? c.pk : "courting";
     }
     if (typeof c.pet === "string") m.pet = c.pet;
     if (c.st) m.stall = true;

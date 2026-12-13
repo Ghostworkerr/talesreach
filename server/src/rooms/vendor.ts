@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { ADULT_ONLY_ITEMS, ITEMS, VENDOR_DAILY_CAP, ageGroup, policyFor, isBagPlace, type ClientMessage, type ItemView, type VendorId, priceFor, standingLevel, standingOf } from "@talesreach/shared";
+import { ADULT_ONLY_ITEMS, ITEMS, VENDOR_DAILY_CAP, WONT_DEAL, ageGroup, policyFor, isBagPlace, type ClientMessage, type ItemView, type VendorId, priceFor, standingLevel, standingOf } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { SUPPLY_RECOVER_MS, VENDOR_DEFS, vendorBuyPrice } from "../world/vendors.js";
@@ -23,6 +23,8 @@ export interface VendorHooks {
   standing?(sessionId: string, npc: string): number;
   /** Will this vendor deal with them at all? (The fence only knows the infamous, task 3.4.) */
   allowed?(sessionId: string, vendor: string): boolean;
+  /** Does the shopkeeper dislike them too much to deal with them at all (society opinions)? */
+  refuses?(sessionId: string, npc: string): boolean;
 }
 
 /** Start of today (UTC) — the daily selling cap resets then. */
@@ -106,6 +108,7 @@ export class Vendors {
     if (!account || !v) return;
     if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
     if (this.h.allowed && !this.h.allowed(client.sessionId, msg.vendor)) return this.h.reject(client, "doesn't know you");
+    if (this.h.refuses?.(client.sessionId, v.npc)) return this.h.reject(client, WONT_DEAL);
     const now = Date.now();
     const bag = items ?? (await getAccountStore().inventory(account.id));
     const earned = await getAccountStore().vendorEarnings(account.id, dayStart(now));
@@ -131,6 +134,7 @@ export class Vendors {
     if (!account || !v) return;
     if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
     if (this.h.allowed && !this.h.allowed(client.sessionId, msg.vendor)) return this.h.reject(client, "doesn't know you");
+    if (this.h.refuses?.(client.sessionId, v.npc)) return this.h.reject(client, WONT_DEAL);
     const base = v.stock[msg.def];
     if (!base) return this.h.reject(client, "not sold here");
     if (ADULT_ONLY_ITEMS.includes(msg.def) && ageGroup(account.dob) !== "adult") return this.h.reject(client, "adults only");
@@ -161,6 +165,7 @@ export class Vendors {
     if (!account || !v) return;
     if (!this.h.nearNpc(client, v.npc)) return this.h.reject(client, "too far");
     if (this.h.allowed && !this.h.allowed(client.sessionId, msg.vendor)) return this.h.reject(client, "doesn't know you");
+    if (this.h.refuses?.(client.sessionId, v.npc)) return this.h.reject(client, WONT_DEAL);
     if (this.inFlight.has(sid)) return this.h.reject(client, "busy");
     this.inFlight.add(sid);
     try {

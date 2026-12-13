@@ -745,3 +745,17 @@ every spot where someone might give up:
 - Society registers every family (couples married, kin bonds, family events in town news).
 - Speed: 384 NPCs ≈ 0.5 ms per tick on average; far-off villagers update every 10th tick.
 - Tests: tests/population.test.ts. 615 tests pass.
+
+## 2026-12-13 — Villagers' feelings about you matter; more villagers to court (adults only)
+- Every conversation opens warm, neutral, cold or hostile by what that villager thinks of you, with
+  a mark by their name (😊 likes you / 😒 wary / 😠 dislikes you). Young players are never greeted
+  unkindly. AI talk is told how the villager feels and why.
+- Friends sometimes give a small gift (once per villager per world day, 3 a day in all, logged).
+  A shopkeeper who strongly dislikes you won't trade until you make amends; guards watch you.
+- Word spreads through family and friends; grudges and fondness fade slowly. More deeds count:
+  gifts, trades, protecting a town from monsters, crimes seen, job shifts.
+- Single adult townsfolk and family adults can be courted and married (same hearts → courting →
+  proposal → chapel wedding flow) by 18+ accounts only; never children, elders, guards, clergy,
+  stewards or merchants, never someone spoken for. Player weddings and friendships become gossip
+  (minors never named).
+- Tests: tests/opinions.test.ts, tests/romance.test.ts. 626 tests pass.

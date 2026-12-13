@@ -43,6 +43,7 @@ const REFUSALS: Record<string, string> = {
   "not enough coins": "You don't have enough coins.",
   "not sold here": "They don't sell that here.",
   "won't serve you": "They won't serve you here — mend your standing first (see 🏅 Standing in Skills).",
+  "won't deal with you": "They won't deal with you — they've heard too much bad about you. Make amends: bring them a gift, help with their quests (or their family's and friends'), and in time they'll come round.",
   "vendor cap": "Bram can't buy any more from you today — come back tomorrow.",
   worthless: "Nobody would pay for that.",
   "too many": "You don't have that many.",

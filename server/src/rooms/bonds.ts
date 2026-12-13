@@ -28,6 +28,8 @@ export interface BondHooks {
   broadcast(type: string, msg: unknown): void;
   /** Bonds changed (a wedding or a divorce): family names may follow (task 3.7c). */
   changed?(sid: string): Promise<unknown>;
+  /** The town hears of it (villagers gossip about weddings and sworn friendships; minors are never named). */
+  celebrate?(kind: BondKind, a: Account, b: Account): void;
   now?(): number;
 }
 
@@ -219,6 +221,7 @@ export class Bonds {
     const r = await getAccountStore().setBond(peer.account.id, me.id, kind, this.now(), kind === "married" ? { payer: peer.account.id, coins: PLAYER_WEDDING_FEE } : undefined);
     if (r !== "ok") return this.h.reject(client, r === "poor" ? "not enough coins" : r === "taken" ? "already married" : r === "has bond" ? "has bond" : "player not found");
     await this.reload(sid, peer.sessionId);
+    this.h.celebrate?.(kind, peer.account, me);
     if (kind === "married") {
       const pc = this.h.client(peer.sessionId);
       if (pc) await this.h.sendWallet(pc);

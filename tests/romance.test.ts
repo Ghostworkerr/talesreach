@@ -64,6 +64,10 @@ describe("friendship rules", () => {
     for (const bad of [{ npc: "bard", act: "elope" }, { npc: "priestess", act: "court" }, { npc: "bard", act: "court", hearts: 10 }, { npc: "bard", act: "wed", partner: "someone" }, { act: "court" }]) {
       expect(parseClientMessage("romance", bad).ok, JSON.stringify(bad)).toBe(false);
     }
+    // Grown-up townsfolk beyond the twelve can be courted; a child or an elder never (refused by the schema).
+    expect(parseClientMessage("romance", { npc: "hh_cr_2_a1", act: "court" }).ok).toBe(true);
+    for (const npc of ["hh_cr_2_c1", "hh_cr_2_e2", "cap_verdance_merchant"]) expect(parseClientMessage("romance", { npc, act: "propose" }).ok, npc).toBe(false);
+    expect(parseClientMessage("npcGift", { npc: "hh_cr_2_c1", item: UUID }).ok).toBe(false);
     expect(parseClientMessage("heartsInfo", {}).ok).toBe(true);
     expect(parseClientMessage("heartsInfo", { npc: "bard" }).ok).toBe(false);
   });

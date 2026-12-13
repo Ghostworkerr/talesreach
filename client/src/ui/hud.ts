@@ -1,5 +1,5 @@
 import type { Room } from "@colyseus/sdk";
-import type { WorldTime, Wallet } from "@talesreach/shared";
+import { FEELING_MARK, type Feeling, type WorldTime, type Wallet } from "@talesreach/shared";
 import { audio, type SfxName } from "../audio";
 
 /** Sounds the server asks for that are made from other effects. */
@@ -14,6 +14,8 @@ interface DialogMsg {
   point: string;
   text: string;
   options: { id: string; label: string }[];
+  /** How they feel about you (the server's word for it). */
+  feel?: Feeling;
 }
 
 const PART_ICON: Record<string, string> = {
@@ -124,6 +126,13 @@ export class Hud {
     box.setAttribute("aria-label", d.speaker);
     const name = el("span", "speaker");
     name.textContent = d.speaker;
+    const mark = d.feel ? FEELING_MARK[d.feel] : "";
+    if (mark) {
+      const m = el("span", `feel feel-${d.feel}`);
+      m.textContent = ` ${mark}`;
+      m.style.cssText = "font-size:0.8em;opacity:0.85;margin-left:6px;font-weight:normal";
+      name.append(m);
+    }
     const text = el("p", "line");
     text.textContent = d.text;
     const opts = el("div", "options");

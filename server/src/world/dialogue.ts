@@ -1,4 +1,4 @@
-import { policy, SONG_PRICE, BARD_SONGS, type WorldTime } from "@talesreach/shared";
+import { policy, SONG_PRICE, BARD_SONGS, type Feeling, type WorldTime } from "@talesreach/shared";
 import type { Routine } from "./npcs.js";
 import type { Recall } from "./memory.js";
 
@@ -16,6 +16,8 @@ export interface Dialog {
   point: string;
   text: string;
   options: DialogOption[];
+  /** How this villager feels about you (the society's opinion), for a small mark by their name. */
+  feel?: Feeling;
 }
 
 export interface TalkContext {

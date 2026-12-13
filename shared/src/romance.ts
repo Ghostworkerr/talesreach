@@ -35,6 +35,20 @@ export const SPOUSE_NOTE_MS = FRIEND_DAY_MS;
 export const VILLAGERS = ["innkeeper", "server", "bard", "trader", "guard_1", "guard_2", "fence", "smith", "grocer", "captain", "miller", "host"] as const;
 export type VillagerId = (typeof VILLAGERS)[number];
 export const isVillager = (id: string): id is VillagerId => (VILLAGERS as readonly string[]).includes(id);
+
+/**
+ * Beyond the twelve: grown-up townsfolk you can befriend with gifts — the towns' family adults and
+ * elders (`hh_<town>_<home>_a1`, `…_e1`) and the capitals' townsfolk, steward and merchant. Never a
+ * child (`…_c1`). The server checks again (age, role) whatever the id says.
+ */
+const GIFTABLE_RE = /^(?:hh_[a-z0-9]{1,8}_[a-z0-9]{1,16}_[ae]\d{1,2}|cap_[a-z]{1,12}_(?:t\d{1,3}|merchant|regent))$/;
+/**
+ * Who an adult may court beyond the twelve: single grown-up family members (not elders) and the
+ * capitals' townsfolk (not the steward or the merchant). The server also checks they're single.
+ */
+const SUITOR_RE = /^(?:hh_[a-z0-9]{1,8}_[a-z0-9]{1,16}_a\d{1,2}|cap_[a-z]{1,12}_t\d{1,3})$/;
+export const isGiftableId = (id: string): boolean => isVillager(id) || GIFTABLE_RE.test(id);
+export const isSuitorId = (id: string): boolean => isVillager(id) || SUITOR_RE.test(id);
 /** The NPC who holds weddings. */
 export const OFFICIANT = "priestess";
 
@@ -43,7 +57,8 @@ export const clampFriendship = (points: number) => Math.max(0, Math.min(MAX_FRIE
 
 export type RomanceStatus = "friend" | "courting" | "engaged" | "spouse";
 export interface VillagerHearts {
-  id: VillagerId;
+  /** One of the twelve, or another grown-up villager you've befriended. */
+  id: string;
   name: string;
   title: string;
   hearts: number;
@@ -61,13 +76,14 @@ export interface VillagerHearts {
 export interface HeartsView {
   adult: boolean;
   villagers: VillagerHearts[];
-  spouse: { id: VillagerId; name: string; since: number } | null;
+  spouse: { id: string; name: string; since: number } | null;
 }
 
 // --------------------------------------------------------------------------- messages
-const Villager = z.enum(VILLAGERS);
+const Giftable = z.string().max(48).refine(isGiftableId, "not a villager you can give to");
+const Suitor = z.string().max(48).refine(isSuitorId, "not a villager");
 /** "npcGift": give one of an item from your bags to a villager you're standing beside. */
-export const NpcGiftMessage = z.object({ npc: Villager, item: z.string().uuid() }).strict();
+export const NpcGiftMessage = z.object({ npc: Giftable, item: z.string().uuid() }).strict();
 /** "romance": court, propose, wed (at the chapel) or end a marriage. The server checks everything. */
-export const RomanceMessage = z.object({ npc: Villager, act: z.enum(["court", "propose", "wed", "divorce"]) }).strict();
+export const RomanceMessage = z.object({ npc: Suitor, act: z.enum(["court", "propose", "wed", "divorce"]) }).strict();
 export type RomanceAct = z.infer<typeof RomanceMessage>["act"];

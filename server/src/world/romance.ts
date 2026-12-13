@@ -1,4 +1,4 @@
-import type { GiftTaste, VillagerId } from "@talesreach/shared";
+import { isVillager, type GiftTaste, type VillagerId } from "@talesreach/shared";
 
 /**
  * What each villager loves, likes and dislikes (server-only: players learn it by giving gifts),
@@ -80,8 +80,20 @@ export const TASTES: Record<VillagerId, Tastes> = {
   },
 };
 
-export function tasteOf(npc: VillagerId, def: string): GiftTaste {
-  const t = TASTES[npc];
+/** Everyone else (the towns' families and the capitals' folk): homely tastes, warm words. */
+export const FOLK_TASTES: Tastes = {
+  loves: [POSY, "mushroom_stew"], likes: ["bread", "apple", "berries", "cooked_fish", "ale", "apple_juice", "herbs"], dislikes: ["bone_dust", "venom_sac", "troll_hide", "stolen_goods", "rusty_sword"],
+  say: { loved: "Oh, how lovely! You shouldn't have — but I'm so glad you did.", liked: "That's very kind of you. Thank you!", neutral: "Oh — thank you. I'm sure I'll find a use for it.", disliked: "Ah. Well... it's the thought that counts, I suppose." },
+  spouseGift: "bread",
+};
+
+/** The tastes of any villager (the twelve have their own). */
+export function tastesFor(npc: string): Tastes {
+  return isVillager(npc) ? TASTES[npc] : FOLK_TASTES;
+}
+
+export function tasteOf(npc: string, def: string): GiftTaste {
+  const t = tastesFor(npc);
   if (t.loves.includes(def)) return "loved";
   if (t.likes.includes(def)) return "liked";
   if (t.dislikes.includes(def)) return "disliked";

@@ -34,6 +34,7 @@ export * from "./questGuide.js";
 export * from "./furniture.js";
 export * from "./guildHall.js";
 export * from "./romance.js";
+export * from "./opinions.js";
 export * from "./bonds.js";
 export * from "./family.js";
 export * from "./realm.js";

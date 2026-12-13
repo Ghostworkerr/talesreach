@@ -2,6 +2,8 @@ import { Room, ServerError, type Client, type Deferred } from "@colyseus/core";
 import { StateView } from "@colyseus/schema";
 import {
   type SkillId,
+  JOBS,
+  type JobId,
   LEGACY_MIN_MS,
   MAP_TITLES,
   SNOWY_MAPS,
@@ -66,11 +68,12 @@ import { Mounts } from "./mounts.js";
 import { Wildkin } from "./wildkin.js";
 import { kinSpawnsFor, monsterSpawnsFor } from "../world/regionSpawns.js";
 import { capitalTownsfolk } from "../world/townsfolk.js";
-import { townPopulation, type TownPopulation } from "../world/population.js";
+import { townOfMap, townPopulation, type TownPopulation } from "../world/population.js";
 import { Chests } from "./chests.js";
 import { KingdomLaws } from "./kingdomLaws.js";
 import { AiTalk } from "./aiTalk.js";
 import { Society } from "../world/society.js";
+import { Opinions } from "./opinions.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -240,11 +243,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     account: (sid) => this.accountBySession.get(sid),
     reject: (client, reason) => this.reject(client, reason),
     nearNpc: (client, npc) => !!this.npcs?.isNear(client, npc),
-    persona: (npc) => {
+    persona: (npc, sid) => {
       const s = this.state?.npcs.get(npc);
       if (!s) return null;
       const age = this.npcs?.ageOf(npc);
-      return { name: s.name, title: s.title || "villager", place: `${mapTitle(s.map)}, ${landName(s.map)}`, about: this.npcAbout(npc), ...(age ? { age: age.band === 1 ? "child" as const : age.band === 2 ? "elder" as const : "adult" as const, years: age.years } : {}) };
+      const towards = this.opinions.towards(sid, npc, ageGroup(this.accountBySession.get(sid)?.dob ?? "") !== "adult");
+      return { name: s.name, title: s.title || "villager", place: `${mapTitle(s.map)}, ${landName(s.map)}`, about: this.npcAbout(npc), ...(towards ? { towards } : {}), ...(age ? { age: age.band === 1 ? "child" as const : age.band === 2 ? "elder" as const : "adult" as const, years: age.years } : {}) };
     },
     fallback: (npc) => `${this.state?.npcs.get(npc)?.name ?? "They"} thinks for a moment, then just smiles and nods.`,
     hold: (npc) => this.npcs?.hold(npc, 45_000),
@@ -265,6 +269,28 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   private societyDeed(sid: string, target: string, text: string, valence: number, weight: number) {
     const a = this.accountBySession.get(sid);
     if (a) this.society.recordPlayerDeed(target, a.id, text, { valence, weight, who: { name: a.name, dob: a.dob } });
+  }
+
+  /** Feelings about players at work: greetings, friends' gifts, shops that won't deal, the Watch's eye. */
+  readonly opinions: Opinions = new Opinions({
+    society: this.society,
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    refreshInventory: (sid) => this.inventory.refresh(sid),
+    npc: (id) => this.state?.npcs.get(id),
+    isChild: (npc) => !!this.npcs?.isChild(npc),
+  });
+
+  /** A deed the society hears of at most once a world day per key (trades, shifts, guarding a town). */
+  private societyDeedOnce(sid: string, key: string, target: string, text: string, valence: number, weight: number) {
+    const a = this.accountBySession.get(sid);
+    if (a && this.society.once(`${key}:${a.id}:${target}`)) this.societyDeed(sid, target, text, valence, weight);
+  }
+
+  /** The town a map belongs to (for deeds the townsfolk see), if any. */
+  private townOfMapName(map: string): string | undefined {
+    if (map === "inn" || map === "crossroads" || map === "chapel") return "crossroads";
+    return townOfMap(map)?.town;
   }
 
   /** What the society simulation knows about a villager, for the language model (when it's there). */
@@ -348,6 +374,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     },
     broadcast: (type, msg) => this.broadcast(type, msg),
     changed: (sid) => this.family.bondsChanged(sid),
+    celebrate: (kind, a, b) => {
+      const pair = [{ id: a.id, name: a.name, dob: a.dob }, { id: b.id, name: b.name, dob: b.dob }];
+      if (kind === "married") this.society.playerTale("crossroads", pair, ([x, y]) => `${x} and ${y} were married at the chapel — and danced till dawn`, 4);
+      else this.society.playerTale("crossroads", pair, ([x, y]) => kind === "best" ? `${x} and ${y} are best friends now, and never seen apart` : `${x} and ${y} swore to be as close as family`, 2);
+    },
   });
   /** The Kingdom of the Vale: offices, policies, knights (task 4.1). */
   readonly realm: Realm = new Realm({
@@ -491,7 +522,27 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     near: (client, npc) => !!this.npcs?.isNear(client, npc),
     npc: (id) => {
       const d = NPC_DEFS.find((n) => n.id === id);
-      return d ? { name: d.name, title: d.title, frame: d.frame } : undefined;
+      if (d) return { name: d.name, title: d.title, frame: d.frame };
+      const s = this.state?.npcs.get(id);
+      return s ? { name: s.name, title: s.title, frame: s.frame } : undefined;
+    },
+    suitor: (sid, npc) => {
+      const a = this.accountBySession.get(sid);
+      if (!a || this.npcs?.isChild(npc) !== false) return "not courtable";
+      return this.society.courtable(npc, a.id);
+    },
+    giftable: (npc) => this.npcs?.isChild(npc) === false && this.society.has(npc),
+    tie: (sid, npc, kind) => {
+      const a = this.accountBySession.get(sid);
+      if (a) this.society.tiePlayer(npc, a.id, kind, { name: a.name, dob: a.dob });
+    },
+    untie: (sid, npc) => {
+      const a = this.accountBySession.get(sid);
+      if (a) this.society.untiePlayer(npc, a.id);
+    },
+    gave: (sid, npc, taste) => {
+      const words = { loved: "brought me just the gift I'd hoped for", liked: "brought me a kind gift", neutral: "brought me a little gift", disliked: "gave me a gift I didn't care for" } as const;
+      this.societyDeed(sid, npc, words[taste], taste === "disliked" ? -1 : 1, taste === "loved" ? 3 : taste === "liked" ? 2 : 1);
     },
     ownsHouse: async (accountId) => (await getAccountStore().houses()).some((h) => h.ownerId === accountId),
     sendWallet: (client) => this.inn.sendWallet(client),
@@ -589,9 +640,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     refreshInventory: (sid) => this.inventory.refresh(sid),
     traded: (sid, npc) => {
       this.quests.remember(sid, npc, "traded", 1);
+      const a = this.accountBySession.get(sid);
+      if (a) this.society.warm(npc, a.id, 3, "trade");
       if (npc === "fence") this.reps.apply(sid, { standing: { thieves: 2 } }, "fence");
     },
     allowed: (sid, vendor) => vendor !== "fence" || this.law.knownToFence(sid),
+    refuses: (sid, npc) => this.opinions.refuses(sid, npc),
     standing: (sid, npc) => (VENDOR_FACTION[npc] ? this.reps.points(sid, VENDOR_FACTION[npc]) : 0),
   });
   /** Standing, Fame and Infamy (task 3.3). */
@@ -624,6 +678,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     remember: (sid, npc, event, weight, note) => {
       this.quests.remember(sid, npc, event, weight, note);
       if (event === "robbed") this.societyDeed(sid, npc, "was caught with a hand in a purse", -1, 3);
+    },
+    crimeSeen: (sid) => {
+      const town = this.townOfMapName(this.state.players.get(sid)?.map ?? "") ?? "crossroads";
+      this.societyDeed(sid, town, "was seen breaking the law", -1, 3);
     },
     findPeer: (sid, pid) => this.social.findPeer(sid, pid),
     notifyNear: (sid, type, msg) => {
@@ -712,7 +770,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       reject: (client, reason) => this.reject(client, reason),
       nearNpc: (client, npc) => this.npcs?.isNear(client, npc, JOB_RANGE) ?? false,
       holdNpc: (npc, ms) => this.npcs?.hold(npc, ms),
-      deed: (sid, deed) => this.reps.deed(sid, deed),
+      deed: (sid, deed) => {
+        this.reps.deed(sid, deed);
+        const npc = JOBS[deed.slice(4) as JobId]?.npc;
+        if (npc) this.societyDeedOnce(sid, "job", npc, "worked a hard shift at my side", 1, 2);
+      },
       practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill as SkillId, amount),
       sendWallet: (client) => this.inn.sendWallet(client),
       busy: (sid) => (this.combat?.isDowned(sid) ?? false) || this.market.isTrading(sid) || this.law.held(sid),
@@ -779,6 +841,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         this.saga.deed(sid, `talk:${npc}`);
       },
       hello: (sid, npc) => this.romance.hello(sid, npc),
+      mood: (sid, npc, title) => ({ feel: this.opinions.feeling(sid, npc), hello: this.opinions.greeting(sid, npc), watch: this.opinions.watchLine(sid, npc, title) }),
+      afterTalk: (sid, npc) => void this.opinions.maybeGift(sid, npc).catch(() => undefined),
       rumour: (sid, npc) => this.quests.rumour(sid, npc),
       lifeLine: (sid, npc, talks) => {
         const a = this.accountBySession.get(sid);
@@ -822,7 +886,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         this.saga.onKill(kind, sids);
         this.wildkin.killed(sids);
         void this.laws.onKill(kind, sids).catch(() => undefined);
-        for (const sid of sids) this.reps.deed(sid, "kill");
+        for (const sid of sids) {
+          this.reps.deed(sid, "kill");
+          // Keeping the monsters away from a town: its folk think the better of you.
+          const town = this.townOfMapName(this.state.players.get(sid)?.map ?? "");
+          if (town) this.societyDeedOnce(sid, "protect", town, "kept the monsters away from town", 1, 2);
+        }
       },
       extraTitles: (sid) => this.reps.titles(sid),
       wanted: (sid) => this.law.wanted(sid),
