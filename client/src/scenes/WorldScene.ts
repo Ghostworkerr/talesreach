@@ -115,7 +115,7 @@ import { DishesView } from "../dishView";
 import { legacyPlaying } from "../ui/familyTab";
 import { TargetLock, type LockInfo, type LockKind } from "../targetLock";
 import { float3d, takeFloats3d } from "../fx3d";
-import { levelBand, isPose, questScene, SAGA_BY_ID, QUEST_BY_ID, type QuestMoment, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
+import { levelBand, isPose, questScene, seatSpot, SAGA_BY_ID, QUEST_BY_ID, type QuestMoment, FIRE_SIT_RANGE, SEAT_TYPES, SIT_RANGE, TABLE_MENUS, WAYSTONES, WAYSTONE_RANGE, type QuestTarget, type WardSign } from "@talesreach/shared";
 
 /** Shape of the state the server sends (kept loose: the server owns it). */
 interface PlayerView extends Appearance {
@@ -183,6 +183,8 @@ interface NpcAvatar {
   age: number;
   /** Sitting on a bench (elders by the well). */
   sitting: boolean;
+  /** Asleep in a bed near their sleeping spot (drawn lying in it, in 2D and 3D). */
+  inBed: boolean;
 }
 
 interface Avatar {
@@ -1563,7 +1565,7 @@ export class WorldScene extends Phaser.Scene {
           .setDepth(DEPTH.labels)
           .setResolution(WORLD_ZOOM)
           .setScale(LABEL_SCALE);
-        a = { view, label, interp: new Interpolator(150), name: n.name, activity: n.activity, fx: 0, frame: n.frame, age, sitting: false };
+        a = { view, label, interp: new Interpolator(150), name: n.name, activity: n.activity, fx: 0, frame: n.frame, age, sitting: false, inBed: false };
         this.npcs.set(id, a);
       }
       a.activity = n.activity;
@@ -1585,8 +1587,15 @@ export class WorldScene extends Phaser.Scene {
     for (const a of this.npcs.values()) {
       const pos = a.interp.sample(now);
       if (!pos) continue;
-      a.view.update(pos.x, pos.y, deltaMs);
-      a.label.setPosition(snap(pos.x), snap(pos.y - PLAYER_RADIUS - 6 + (a.age === 1 ? 3 : 0)));
+      // Asleep: lie down in the nearest free bed instead of dozing on your feet.
+      const bed = a.activity === "sleeping" ? this.npcBed(pos, a) : null;
+      const at = bed ?? pos;
+      if (!!bed !== a.inBed) {
+        a.inBed = !!bed;
+        a.view.setLying(a.inBed, true);
+      }
+      a.view.update(at.x, at.y, deltaMs);
+      a.label.setPosition(snap(at.x), snap(at.y - PLAYER_RADIUS - 6 + (a.age === 1 ? 3 : 0)));
       // Elders sit down on a bench by the well (and get up to walk home).
       const sit = a.activity === "sitting";
       if (sit !== a.sitting) {
@@ -1600,7 +1609,7 @@ export class WorldScene extends Phaser.Scene {
         this.floatSymbol(pos.x + (Math.random() - 0.5) * 10, pos.y - 14, Math.random() < 0.5 ? "♪" : "♫", "#ffe3a3");
       } else if (a.activity === "sleeping") {
         a.fx = 1400;
-        this.floatSymbol(pos.x + 5, pos.y - 14, "z", "#cfe0ff");
+        this.floatSymbol(at.x + 5, at.y - 14, "z", "#cfe0ff");
       } else if (a.activity === "playing") {
         // Children at play: a skip and a hop (tag, hopscotch).
         a.fx = 700 + Math.random() * 1800;
@@ -1610,6 +1619,30 @@ export class WorldScene extends Phaser.Scene {
         this.floatSymbol(pos.x + 4, pos.y - 12, Math.random() < 0.5 ? "A" : "b", "#fff6d8");
       }
     }
+  }
+
+  /**
+   * The bed a sleeping villager lies in: the nearest bed within a few tiles of where they sleep that
+   * nobody else (player or villager) is lying in. Only how they're drawn — the server keeps them on
+   * their spot.
+   */
+  private npcBed(near: { x: number; y: number }, self: NpcAvatar): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bestD = 80;
+    for (const pt of this.map.points) {
+      if (pt.type !== "bed") continue;
+      const d = Math.hypot(pt.x - near.x, pt.y - near.y);
+      if (d >= bestD) continue;
+      const spot = seatSpot("bed", pt.x, pt.y);
+      const taken = (v: { feet: { x: number; y: number } }) => Math.hypot(v.feet.x - spot.x, v.feet.y - spot.y) < 6;
+      const me = this.predictor?.position;
+      if (me && Math.hypot(me.x - spot.x, me.y - spot.y) < 6) continue;
+      if ([...this.avatars.values()].some((o) => taken(o.view))) continue;
+      if ([...this.npcs.values()].some((o) => o !== self && o.inBed && taken(o.view))) continue;
+      best = { x: spot.x, y: spot.y };
+      bestD = d;
+    }
+    return best;
   }
 
   /** A small symbol that drifts up and fades (music notes, sleep). */
@@ -2380,7 +2413,7 @@ export class WorldScene extends Phaser.Scene {
     for (const [id, n] of this.npcs) {
       const colour = this.frameColour(n.frame, 0x8a6a4a);
       const ns = room.state.npcs?.get(id) as Parameters<typeof npcAppearance>[0] | undefined;
-      entities.push({ appearance: ns ? npcAppearance(ns) : undefined, id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.activity === "sleeping" ? "lying" : n.activity === "sitting" ? "sitting" : "", age: n.age, ...this.motion3d(n.view, now), heading: n.activity === "sleeping" || n.activity === "sitting" ? 0 : undefined, locked: locked === `npc:${id}` });
+      entities.push({ appearance: ns ? npcAppearance(ns) : undefined, id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.inBed ? "lying" : n.activity === "sitting" ? "sitting" : "", age: n.age, ...this.motion3d(n.view, now), heading: n.inBed || n.activity === "sitting" ? 0 : undefined, locked: locked === `npc:${id}` });
     }
     for (const m of this.combat?.mobSnapshot() ?? []) {
       let h = 0;
