@@ -5,7 +5,7 @@ import { CHAR_COLS, CHUNK_TILES, JUMP, NO_COLOUR, WEAPONS, type Move, type Weapo
 import { ASSET_BASE } from "../portal";
 import type { Prefs, Quality } from "../prefs";
 import { BETA_MAPS, FURNITURE_HEIGHT, SHEET_LAYOUT, buildChunk, tileRect, type ChunkData, type MeshArrays } from "./voxels";
-import { NPC_LOOKS, VS, buildPerson, lookFromAppearance, lookFromNpcFrame, weaponExtras, type Figure3, type FramePixels } from "./characters";
+import { NPC_LOOKS, VS, buildPerson, lookAtAge, lookFromAppearance, lookFromNpcFrame, weaponExtras, type Figure3, type FramePixels } from "./characters";
 import { buildMonster } from "./monsters";
 import { animateSteed3, buildSteed3, type Steed3 } from "./steed3d";
 import { animateKin3, buildKin3, type Kin3 } from "./kin3d";
@@ -56,6 +56,8 @@ export interface SnapEntity {
   actionAge?: number;
   /** Players: their chosen look (hair, beard, hat, outfit… — drawn from the same character sheet as 2D). */
   appearance?: Appearance;
+  /** Villagers: age band (shared AGE_*; children are drawn smaller, elders stoop a touch). */
+  age?: number;
   /** Villagers: who they are (for their own look) and their 2D sprite. */
   npcId?: string;
   npcFrame?: number;
@@ -995,8 +997,8 @@ export class View3D {
       build = () => buildMonster(e.mobKind ?? "", 1);
     } else if (e.kind === "npc") {
       const a = e.appearance;
-      key = a ? `npc|${Object.values(a).join(",")}|${this.sheet ? 1 : 0}` : `npc|${e.npcId ?? e.name}|${this.sheet ? 1 : 0}`;
-      build = () => buildPerson(a ? lookFromAppearance(a, this.pixels) : lookFromNpcFrame(e.npcId ?? e.name, e.npcFrame, this.pixels), 2);
+      key = a ? `npc|${Object.values(a).join(",")}|${e.age ?? 0}|${this.sheet ? 1 : 0}` : `npc|${e.npcId ?? e.name}|${e.age ?? 0}|${this.sheet ? 1 : 0}`;
+      build = () => buildPerson(lookAtAge(a ? lookFromAppearance(a, this.pixels) : lookFromNpcFrame(e.npcId ?? e.name, e.npcFrame, this.pixels), e.age), 2);
     } else {
       const a = e.appearance;
       const held = weaponExtras(e.weapon);

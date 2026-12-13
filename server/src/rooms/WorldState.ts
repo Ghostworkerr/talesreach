@@ -179,6 +179,8 @@ export class NpcState extends Schema {
   @type("uint8") hairColour = 0;
   @type("uint8") beard = 0;
   @type("uint8") hat = 0;
+  /** Age band (shared AGE_*): 0 grown-up, 1 child (drawn smaller), 2 elder. */
+  @type("uint8") age = 0;
 }
 
 /** State the server shares with every client in the world room. */

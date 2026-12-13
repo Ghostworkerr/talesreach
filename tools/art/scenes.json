@@ -1,4 +1,5 @@
 [
+  { "id": "homes", "label": "New cottages and the shanty row, south Crossroads", "map": "crossroads", "x": 78, "y": 94, "cast": "solo", "zoom": 0.7 },
   { "id": "capital-thornmarch", "label": "Briarhold, capital of Thornmarch", "map": "r_-5_0", "x": 48, "y": 46, "cast": "solo", "zoom": 0.7 },
   { "id": "capital-frosthold", "label": "Hammerfast, capital of Frosthold", "map": "r_0_-5", "x": 48, "y": 46, "cast": "solo", "zoom": 0.7 },
   { "id": "capital-sunreach", "label": "Qasr Amber, capital of Sunreach", "map": "r_0_5", "x": 48, "y": 46, "cast": "solo", "zoom": 0.7 },

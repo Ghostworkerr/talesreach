@@ -730,3 +730,18 @@ every spot where someone might give up:
   become memories and gossip; the biggest moments reach the Herald (minors never named).
 - AI talk is switched on (Groq): villagers answer in their own words, and the society's
   `persona(npc)` tells the model who they are and what's happened to them lately.
+
+## 2026-12-13 — Families in every town, and homes for them
+- server/world/population.ts: households in the Crossroads (59 villagers), Millbrook (39) and each
+  capital (45): parents, children (5–14), grandparents, a family name and a home. Adults work and
+  come home at dusk; children have morning lessons, play by the well and square; elders stroll and
+  sit. Everyone sleeps at home overnight.
+- Homes: tools/maps/add-homes.mjs stamps cottages, huts and a shanty row onto the Crossroads (16)
+  and Millbrook (10); each capital gains 15–17 homes incl. a poorer quarter, in its style.
+- Children look smaller (3D scale, 2D whole-pixel trimmed figure), elders grey; NPCs carry an age
+  band. Lines by age and family ("My mum bakes the best bread in town!").
+- Safety: children never courted, pickpocketed (also refused server-side), or offered trades/jobs;
+  in AI talk they speak as children under the same safety rules.
+- Society registers every family (couples married, kin bonds, family events in town news).
+- Speed: 384 NPCs ≈ 0.5 ms per tick on average; far-off villagers update every 10th tick.
+- Tests: tests/population.test.ts. 615 tests pass.

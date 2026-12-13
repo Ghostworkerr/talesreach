@@ -101,3 +101,16 @@ export function npcLook(id: string, hints: { old?: boolean; guard?: boolean; chi
   const hat = pick(3) === 0 ? 1 + pick(HAT_FRAMES.length - 1) : 0;
   return { body, legs: pick(LEG_FRAMES.length), outfit, hairStyle, hairColour, beard, hat };
 }
+
+/**
+ * A villager's age band, synced with their look (NpcState.age) so both views draw them their
+ * age: 0 grown-up, 1 child (drawn smaller), 2 elder (grey or white hair, a slower step).
+ */
+export const AGE_ADULT = 0;
+export const AGE_CHILD = 1;
+export const AGE_ELDER = 2;
+export type AgeBand = typeof AGE_ADULT | typeof AGE_CHILD | typeof AGE_ELDER;
+/** How big a child is next to a grown-up in the 3D view. */
+export const CHILD_SCALE_3D = 0.74;
+/** An elder stoops a touch. */
+export const ELDER_SCALE_3D = 0.96;

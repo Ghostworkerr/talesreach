@@ -8,7 +8,9 @@
  *
  * Points (tile centres): "well" (type well), "quest_board" (quest_board), `market_<kingdom>`
  * (market, on the first stall), "throne" (throne) and "regent_spot" (npc_spot) before the throne
- * hall, "merchant_spot" (npc_spot) by the stalls, `townsfolk_<i>` (npc_spot), `waystone_<kingdom>`
+ * hall, "merchant_spot" (npc_spot) by the stalls, `townsfolk_<i>` (npc_spot), `home_<i>` (npc_spot,
+ * property kind cottage | hut | shack: the tile before a family home's door — nine cottages, a few
+ * huts in the gardens and a poorer quarter's lane of shacks), `waystone_<kingdom>`
  * (waystone, solid) with `waystone_<kingdom>_arrive` (arrival) two tiles below it, harbour banks
  * `water_<900+i>` (water). Zone: the town itself (type "zone", named after the capital,
  * mood "town", danger "safe").
@@ -252,10 +254,14 @@ export function stampTown(m: MapBuilder, spec: CapitalSpec, r: Rng, x0: number, 
   building(34, 22, 8, 3, [3], [1, 6]);
   put("furniture", 33, 26, rpg(T.crate), true);
   put("furniture", 42, 26, rpg(T.crate2), true);
-  // Houses.
-  const spots: [number, number][] = [[3, 11], [9, 11], [43, 3], [43, 10], [17, 3], [3, 28], [8, 28], [13, 28], [28, 28], [33, 28], [38, 28], [43, 28]];
-  const houses = shuffled(r, spots).slice(0, randInt(r, 6, 10));
-  for (const [hx, hy] of houses) cottage(hx, hy);
+  // Houses: the townsfolk's family homes (owner request: real homes for the households). Each
+  // home's spot is the tile before its painted door (server/src/world/population.ts uses them).
+  const homes: { lx: number; ly: number; kind: "cottage" | "hut" | "shack" }[] = [];
+  const spots: [number, number][] = [[3, 11], [9, 11], [43, 3], [43, 10], [17, 3], [28, 28], [33, 28], [38, 28], [43, 28]];
+  for (const [hx, hy] of shuffled(r, spots)) {
+    cottage(hx, hy);
+    homes.push({ lx: hx + 1, ly: hy + 5, kind: "cottage" });
+  }
 
   // ---- the square: well, quest board, stalls, waystone ----
   const point = (name: string, type: string, lx: number, ly: number) => m.point(name, type, x0 + lx, y0 + ly);
@@ -291,10 +297,63 @@ export function stampTown(m: MapBuilder, spec: CapitalSpec, r: Rng, x0: number, 
   // Lamps around the square and along the streets.
   for (const [lx, ly] of [[13, 12], [33, 12], [13, 25], [33, 25], [21, 6], [26, 6], [21, 31], [26, 31], [7, 17], [40, 17], [7, 22], [40, 22]] as const) put("decor", lx, ly, rpg(T.torch));
 
+  // ---- huts and the poorer quarter (owner request: "houses, huts or slums") ----
+  // Small huts in the gardens, then a lane of shacks with crates and barrels in the alleys. Each
+  // stands on open ground with a free ring round it and two free tiles before its door.
+  const homeSpot = (lx: number, ly: number) => homes.some((h) => Math.abs(h.lx - lx) <= 1 && Math.abs(h.ly - ly) <= 1);
+  const fixedSpot = (lx: number, ly: number) => [[19, 15], [29, 14], [15, 13], [15, 15], [16, 24], [33, hallY + 1], [34, hallY + 2], [15, 23]].some(([a, b]) => Math.abs(a! - lx) <= 1 && Math.abs(b! - ly) <= 1);
+  const openAt = (lx: number, ly: number) => {
+    if (lx < 1 || ly < 3 || lx > W - 2 || ly > H - 3) return false;
+    const [x, y] = at(lx, ly);
+    return !m.isSolid(x, y) && !m.get("walls", x, y) && !m.get("furniture", x, y) && !inWater(lx, ly) && !fixedSpot(lx, ly) && !homeSpot(lx, ly);
+  };
+  const HUT_W = 3;
+  const HUT_H = 4;
+  const fitsHut = (lx: number, ly: number) => {
+    for (let ty = ly - 1; ty <= ly + HUT_H; ty++) for (let tx = lx - 1; tx <= lx + HUT_W; tx++) {
+      const body = tx >= lx && tx < lx + HUT_W && ty >= ly && ty < ly + HUT_H;
+      if (body && (!openAt(tx, ty) || inStreet(tx, ty) || inSquare(tx, ty))) return false;
+      if (!body && !openAt(tx, ty)) return false;
+    }
+    // Its door opens onto two free tiles.
+    return openAt(lx + 1, ly + HUT_H) && openAt(lx + 1, ly + HUT_H + 1);
+  };
+  const hut = (lx: number, ly: number, kind: "hut" | "shack") => {
+    for (let ty = ly; ty < ly + HUT_H; ty++) for (let tx = lx; tx < lx + HUT_W; tx++) put("decor", tx, ty, 0);
+    building(lx, ly, HUT_W, 2, [1], kind === "hut" ? [2] : []);
+    if (kind === "shack") put("ground", lx + 1, ly + HUT_H, rpg(T.planks));
+    homes.push({ lx: lx + 1, ly: ly + HUT_H, kind });
+  };
+  // The poorer quarter: the longest run of shacks (3 to 5) that fits along one row.
+  let lane: { lx: number; ly: number; n: number } | null = null;
+  for (let ly = H - 3 - HUT_H; ly >= 3 && (!lane || lane.n < 5); ly--) {
+    for (let lx = 1; lx < W; lx++) {
+      let n = 0;
+      while (n < 5 && fitsHut(lx + n * (HUT_W + 1), ly)) n++;
+      if (n >= 3 && (!lane || n > lane.n)) lane = { lx, ly, n };
+    }
+  }
+  if (lane) {
+    for (let i = 0; i < lane.n; i++) hut(lane.lx + i * (HUT_W + 1), lane.ly, "shack");
+    for (let i = 0; i < lane.n - 1; i++) put("furniture", lane.lx + i * (HUT_W + 1) + HUT_W, lane.ly + 1, rpg(i % 2 ? T.barrel : T.crate), true);
+  }
+  // Huts in what garden room is left.
+  let huts = 0;
+  for (const [lx, ly] of shuffled(r, Array.from({ length: W * H }, (_, i) => [i % W, Math.floor(i / W)] as [number, number]))) {
+    if (huts >= 4) break;
+    if (!fitsHut(lx, ly)) continue;
+    hut(lx, ly, "hut");
+    huts++;
+  }
+  homes.forEach((h, i) => {
+    m.point(`home_${i + 1}`, "npc_spot", x0 + h.lx, y0 + h.ly, "point", h.kind);
+    required.push(at(h.lx, h.ly));
+  });
+
   // ---- trees and flowers in the gardens ----
   const free = (lx: number, ly: number) => {
     const [x, y] = at(lx, ly);
-    return !m.isSolid(x, y) && !m.get("walls", x, y) && !m.get("furniture", x, y) && !m.get("decor", x, y) && !inStreet(lx, ly) && !inSquare(lx, ly) && !inWater(lx, ly) && ly > 2 && ly < H - 2 && lx > 1 && lx < W - 2;
+    return !m.isSolid(x, y) && !m.get("walls", x, y) && !m.get("furniture", x, y) && !m.get("decor", x, y) && !inStreet(lx, ly) && !inSquare(lx, ly) && !inWater(lx, ly) && !homeSpot(lx, ly) && ly > 2 && ly < H - 2 && lx > 1 && lx < W - 2;
   };
   for (let ly = 3; ly < H - 2; ly++) for (let lx = 2; lx < W - 2; lx++) {
     if (!free(lx, ly)) continue;

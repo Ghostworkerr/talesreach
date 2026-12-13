@@ -23,7 +23,7 @@ export function chunkMap(tmj) {
     ...tmj,
     // Visible layers are left out (they come in chunks); collision and objects stay.
     layers: tmj.layers.filter((l) => !VISIBLE_LAYERS.includes(l.name)),
-    properties: [...(tmj.properties ?? []).filter((p) => p.name !== "chunks"), { name: "chunks", type: "string", value: `${CHUNK_TILES}:${cols}x${rows}` }],
+    properties: [...(tmj.properties ?? []).filter((p) => p.name !== "chunks" && p.name !== "homesUndo"), { name: "chunks", type: "string", value: `${CHUNK_TILES}:${cols}x${rows}` }],
   };
   const chunks = new Map();
   for (let cy = 0; cy < rows; cy++) {

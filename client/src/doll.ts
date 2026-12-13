@@ -79,3 +79,43 @@ export function dollBackTexture(scene: Phaser.Scene, a: Appearance): { key: stri
   canvas.refresh();
   return { key };
 }
+
+/**
+ * A child’s figure from a grown-up one (owner request: children visibly smaller, pixel art kept
+ * crisp). Whole art rows and columns are taken out — the lower chest and hips (rows 9–11), and
+ * one column at each shoulder (3 and 12) — and the rest closes up around the feet and the middle,
+ * so the figure is 13 pixels tall and 2 narrower with the same face: it reads as a child at a
+ * glance, and nothing is scaled. Cached per look.
+ */
+export const CHILD_DROP_ROWS: readonly number[] = [9, 10, 11];
+export const CHILD_DROP_COLS: readonly number[] = [3, 12];
+export function childTexture(scene: Phaser.Scene, base: { key: string }): { key: string } {
+  const key = `kid:${base.key}`;
+  if (scene.textures.exists(key)) return { key };
+  const src = scene.textures.get(base.key).getSourceImage() as CanvasImageSource;
+  // Rows first (closing up towards the feet), into a scratch canvas.
+  const tall = document.createElement("canvas");
+  tall.width = tall.height = TILE;
+  const t = tall.getContext("2d")!;
+  t.imageSmoothingEnabled = false;
+  for (let r = TILE - 1, y = TILE - 1; r >= 0; r--) {
+    if (CHILD_DROP_ROWS.includes(r)) continue;
+    t.drawImage(src, 0, r, TILE, 1, 0, y--, TILE, 1);
+  }
+  const canvas = scene.textures.createCanvas(key, TILE, TILE);
+  if (!canvas) return base;
+  const ctx = canvas.getContext();
+  ctx.imageSmoothingEnabled = false;
+  // Then columns, each half closing up towards the middle.
+  const mid = TILE / 2;
+  for (let c = mid - 1, x = mid - 1; c >= 0; c--) {
+    if (CHILD_DROP_COLS.includes(c)) continue;
+    ctx.drawImage(tall, c, 0, 1, TILE, x--, 0, 1, TILE);
+  }
+  for (let c = mid, x = mid; c < TILE; c++) {
+    if (CHILD_DROP_COLS.includes(c)) continue;
+    ctx.drawImage(tall, c, 0, 1, TILE, x++, 0, 1, TILE);
+  }
+  canvas.refresh();
+  return { key };
+}

@@ -66,6 +66,7 @@ import { Mounts } from "./mounts.js";
 import { Wildkin } from "./wildkin.js";
 import { kinSpawnsFor, monsterSpawnsFor } from "../world/regionSpawns.js";
 import { capitalTownsfolk } from "../world/townsfolk.js";
+import { townPopulation, type TownPopulation } from "../world/population.js";
 import { Chests } from "./chests.js";
 import { KingdomLaws } from "./kingdomLaws.js";
 import { AiTalk } from "./aiTalk.js";
@@ -242,7 +243,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     persona: (npc) => {
       const s = this.state?.npcs.get(npc);
       if (!s) return null;
-      return { name: s.name, title: s.title || "villager", place: `${mapTitle(s.map)}, ${landName(s.map)}`, about: this.npcAbout(npc) };
+      const age = this.npcs?.ageOf(npc);
+      return { name: s.name, title: s.title || "villager", place: `${mapTitle(s.map)}, ${landName(s.map)}`, about: this.npcAbout(npc), ...(age ? { age: age.band === 1 ? "child" as const : age.band === 2 ? "elder" as const : "adult" as const, years: age.years } : {}) };
     },
     fallback: (npc) => `${this.state?.npcs.get(npc)?.name ?? "They"} thinks for a moment, then just smiles and nods.`,
     hold: (npc) => this.npcs?.hold(npc, 45_000),
@@ -699,6 +701,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     void this.farming.load().catch(() => undefined);
     void this.housing.load().catch(() => undefined);
     // The society reads the realm (rulers, wars, laws), so it wakes up after it.
+    // The Crossroads' and Millbrook's families join the society before it wakes (their saved lives load onto them).
+    for (const name of ["crossroads", "millbrook"]) if (this.maps[name]) this.registerPopulation(name, this.maps[name]);
     void this.realm.load().catch(() => undefined).then(() => this.society.load()).catch(() => undefined);
     void this.stalls.load().catch(() => undefined);
     void this.events.load().catch(() => undefined);
@@ -787,6 +791,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         ...(crownKingdomOf(npc) ? [{ id: "realm:open", label: "👑 Matters of the realm" }] : []),
       ],
     });
+
+    for (const pop of this.populations.values()) this.npcs.addTownsfolk(pop.map, this.maps[pop.map]!, pop.villagers);
 
     this.combat = new Combat({
       companionBlock: (sid, now) => this.wildkin.guardBlock(sid, now),
@@ -1504,8 +1510,24 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const folk = capitalTownsfolk(mapName, map, capital);
       this.npcs?.addTownsfolk(mapName, map, folk);
       for (const p of folk) this.society.register(p.def, capital);
+      // And the families who live in its homes.
+      const pop = this.registerPopulation(mapName, map);
+      if (pop) this.npcs?.addTownsfolk(mapName, map, pop.villagers);
     }
     return map;
+  }
+
+  /** The towns' households (world/population.ts), by map: who they are, and their ties in the society. */
+  private readonly populations = new Map<string, TownPopulation>();
+
+  private registerPopulation(mapName: string, map: GameMap): TownPopulation | null {
+    if (this.populations.has(mapName)) return this.populations.get(mapName)!;
+    const pop = townPopulation(mapName, map);
+    if (!pop) return null;
+    for (const v of pop.villagers) this.society.register(v.def, pop.kingdom, pop.town, { years: v.years, family: v.family, child: v.role === "child", elder: v.role === "elder" });
+    this.society.registerFamily(pop.villagers.map((v) => ({ id: v.def.id, kin: v.kin })));
+    this.populations.set(mapName, pop);
+    return pop;
   }
 
   private travel(sessionId: string, player: PlayerState, mapName: string, spotName: string, sound: string | null = "doorOpen") {
@@ -1559,7 +1581,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // Players in a house interior only see the others in the same house.
     const here = this.whereOf(client.sessionId, me.map);
     this.state.players.forEach((p, sid) => apply(p, p === me || (sees(p) && this.whereOf(sid, p.map) === here)));
-    this.state.npcs.forEach((n) => apply(n, sees(n)));
+    // Villagers indoors for the night are out of sight.
+    this.state.npcs.forEach((n) => apply(n, sees(n) && n.activity !== "home"));
     this.state.mobs.forEach((m) => apply(m, sees(m) && (this.combat?.mobVisible(m) ?? true)));
     this.state.wildkin.forEach((k) => apply(k, sees(k)));
     this.state.camps.forEach((c) => apply(c, sees(c)));

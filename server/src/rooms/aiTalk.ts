@@ -25,6 +25,9 @@ export interface AiPersona {
   place: string;
   /** Who they are, how they feel today, what's happened lately (from the society simulation). */
   about?: string;
+  /** How old they are: a child speaks as a child (population.ts families). */
+  age?: "child" | "adult" | "elder";
+  years?: number;
 }
 
 export interface AiTalkHooks {
@@ -106,6 +109,11 @@ export class AiTalk {
     const rules = [
       `You are ${p.name}, ${p.title.toLowerCase()} in ${p.place}, in the medieval fantasy world of Talesreach. Stay in character always.`,
       p.about ? `About you: ${p.about}` : "",
+      p.age === "child"
+        ? `You are a child${p.years ? ` of ${p.years}` : ""}: speak simply and cheerfully, like a child that age — about games, family, lessons and small adventures. You don't know grown-up matters, you never flirt, trade, hire or bargain, and you'd ask a grown-up about anything serious.`
+        : p.age === "elder"
+          ? `You are an elder${p.years ? ` of ${p.years}` : ""}: unhurried, fond of the old days and your family.`
+          : "",
       "Answer in 1 to 3 short sentences (at most 60 words), in plain words, warmly and with a little personality.",
       "Only talk about this world: its towns, kingdoms, people, work, weather, monsters and adventures. Never mention the real world, the internet, apps, AI or being a character.",
       "Keep everything wholesome: no romance, flirting, sexual content, cruelty, swearing or scary detail. Never ask the traveller personal questions (age, home, school, contact details) and never share any.",

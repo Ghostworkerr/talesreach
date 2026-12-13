@@ -68,7 +68,7 @@ import { WeatherView } from "../weather";
 import { Hud } from "../ui/hud";
 import { WORLD_ZOOM } from "../display";
 import { SHEETS, loadArt } from "../art";
-import { dollBackTexture, dollKey, dollTexture } from "../doll";
+import { childTexture, dollBackTexture, dollKey, dollTexture } from "../doll";
 import type { UIScene } from "./UIScene";
 import { CharacterView, snap } from "../character";
 import { audio, type AmbienceLayer, type Mood, type Surface } from "../audio";
@@ -179,6 +179,10 @@ interface NpcAvatar {
   fx: number;
   /** Sprite frame (the 3D view takes its colours from it). */
   frame: number;
+  /** Age band (shared AGE_*): children are drawn shorter (doll.ts childTexture). */
+  age: number;
+  /** Sitting on a bench (elders by the well). */
+  sitting: boolean;
 }
 
 interface Avatar {
@@ -1541,10 +1545,14 @@ export class WorldScene extends Phaser.Scene {
       if (!a) {
         // Owner request: villagers look the same in 2D and 3D — both draw them from creator parts.
         const look = npcAppearance(n as unknown as Parameters<typeof npcAppearance>[0]);
-        const view = new CharacterView(this, dollTexture(this, look), n.x, n.y, false);
-        view.setTexture(dollTexture(this, look), dollBackTexture(this, look));
+        const age = (n as { age?: number }).age ?? 0;
+        // Children: the same look, a shorter figure (whole art rows, so it stays crisp).
+        const kid = age === 1;
+        const front = kid ? childTexture(this, dollTexture(this, look)) : dollTexture(this, look);
+        const view = new CharacterView(this, front, n.x, n.y, false);
+        view.setTexture(front, kid ? childTexture(this, dollBackTexture(this, look)) : dollBackTexture(this, look));
         const label = this.add
-          .text(snap(n.x), snap(n.y - PLAYER_RADIUS - 6), `${n.name} · ${n.title}`, {
+          .text(snap(n.x), snap(n.y - PLAYER_RADIUS - 6 + (kid ? 3 : 0)), `${n.name} · ${n.title}`, {
             fontFamily: "system-ui, sans-serif",
             fontSize: "9px",
             color: "#ffe3a3",
@@ -1555,7 +1563,7 @@ export class WorldScene extends Phaser.Scene {
           .setDepth(DEPTH.labels)
           .setResolution(WORLD_ZOOM)
           .setScale(LABEL_SCALE);
-        a = { view, label, interp: new Interpolator(150), name: n.name, activity: n.activity, fx: 0, frame: n.frame };
+        a = { view, label, interp: new Interpolator(150), name: n.name, activity: n.activity, fx: 0, frame: n.frame, age, sitting: false };
         this.npcs.set(id, a);
       }
       a.activity = n.activity;
@@ -1578,7 +1586,13 @@ export class WorldScene extends Phaser.Scene {
       const pos = a.interp.sample(now);
       if (!pos) continue;
       a.view.update(pos.x, pos.y, deltaMs);
-      a.label.setPosition(snap(pos.x), snap(pos.y - PLAYER_RADIUS - 6));
+      a.label.setPosition(snap(pos.x), snap(pos.y - PLAYER_RADIUS - 6 + (a.age === 1 ? 3 : 0)));
+      // Elders sit down on a bench by the well (and get up to walk home).
+      const sit = a.activity === "sitting";
+      if (sit !== a.sitting) {
+        a.sitting = sit;
+        a.view.setSitting(sit);
+      }
       a.fx -= deltaMs;
       if (a.fx > 0) continue;
       if (a.activity === "performing") {
@@ -1587,6 +1601,13 @@ export class WorldScene extends Phaser.Scene {
       } else if (a.activity === "sleeping") {
         a.fx = 1400;
         this.floatSymbol(pos.x + 5, pos.y - 14, "z", "#cfe0ff");
+      } else if (a.activity === "playing") {
+        // Children at play: a skip and a hop (tag, hopscotch).
+        a.fx = 700 + Math.random() * 1800;
+        a.view.hop(3, 260);
+      } else if (a.activity === "learning") {
+        a.fx = 2600 + Math.random() * 1600;
+        this.floatSymbol(pos.x + 4, pos.y - 12, Math.random() < 0.5 ? "A" : "b", "#fff6d8");
       }
     }
   }
@@ -2359,7 +2380,7 @@ export class WorldScene extends Phaser.Scene {
     for (const [id, n] of this.npcs) {
       const colour = this.frameColour(n.frame, 0x8a6a4a);
       const ns = room.state.npcs?.get(id) as Parameters<typeof npcAppearance>[0] | undefined;
-      entities.push({ appearance: ns ? npcAppearance(ns) : undefined, id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.activity === "sleeping" ? "lying" : "", ...this.motion3d(n.view, now), heading: n.activity === "sleeping" ? 0 : undefined, locked: locked === `npc:${id}` });
+      entities.push({ appearance: ns ? npcAppearance(ns) : undefined, id: `npc:${id}`, kind: "npc", name: n.name, me: false, x: n.view.feet.x, y: n.view.feet.y, skin: 0xe0b090, outfit: colour, legs: 0x4a3a2a, hair: 0x4a2a1a, action: n.activity === "sleeping" ? "lying" : n.activity === "sitting" ? "sitting" : "", age: n.age, ...this.motion3d(n.view, now), heading: n.activity === "sleeping" || n.activity === "sitting" ? 0 : undefined, locked: locked === `npc:${id}` });
     }
     for (const m of this.combat?.mobSnapshot() ?? []) {
       let h = 0;

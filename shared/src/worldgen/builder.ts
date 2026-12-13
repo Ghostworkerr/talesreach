@@ -126,8 +126,8 @@ export class MapBuilder {
     this.collision[i] = 0;
   }
 
-  point(name: string, type: string, tx: number, ty: number, group: ObjectGroup = "point") {
-    this.groups[group].push({ name, type, point: true, x: tx * 16 + 8, y: ty * 16 + 8, width: 0, height: 0, rotation: 0, visible: true });
+  point(name: string, type: string, tx: number, ty: number, group: ObjectGroup = "point", kind?: string) {
+    this.groups[group].push({ name, type, point: true, x: tx * 16 + 8, y: ty * 16 + 8, width: 0, height: 0, rotation: 0, visible: true, ...(kind ? { properties: [{ name: "kind", type: "string", value: kind }] } : {}) });
   }
   zone(name: string, type: string, tx: number, ty: number, tw: number, th: number, props: Record<string, PropValue>, group: ObjectGroup = "area") {
     this.groups[group].push({ name, type, x: tx * 16, y: ty * 16, width: tw * 16, height: th * 16, rotation: 0, visible: true, properties: propsOf(props) });

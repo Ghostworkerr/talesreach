@@ -1,4 +1,4 @@
-import { findPath, worldTime, type GameMap, type MapPoint } from "@talesreach/shared";
+import { AGE_ADULT, AGE_CHILD, AGE_ELDER, findPath, isBlockedTile, worldTime, type AgeBand, type GameMap, type MapPoint } from "@talesreach/shared";
 
 /**
  * Inn staff with daily routines (server-only data). Each routine covers a span
@@ -8,7 +8,11 @@ export interface Routine {
   /** World hours [from, to); `to` may be smaller than `from` to wrap past midnight. */
   from: number;
   to: number;
-  activity: "working" | "serving" | "resting" | "performing" | "wandering" | "sleeping" | "patrolling" | "chasing" | "lurking";
+  /**
+   * "playing" (children's games), "learning" (morning lessons), "sitting" (elders on a bench) and
+   * "home" (indoors for the night: hidden from view once they're through the door).
+   */
+  activity: "working" | "serving" | "resting" | "performing" | "wandering" | "sleeping" | "patrolling" | "chasing" | "lurking" | "playing" | "learning" | "sitting" | "home";
   spots: string[];
   /** Seconds to linger at each spot (min, max). */
   pause: [number, number];
@@ -24,6 +28,12 @@ export interface NpcDef {
   map?: string;
   start: string;
   routines: Routine[];
+  /** Age band (shared AGE_*); left out, it's read from the name and title (ageBandOf). */
+  age?: AgeBand;
+  /** Walking speed (pixels a second; default NPC_SPEED): children run, elders amble. */
+  speed?: number;
+  /** Stand anywhere within this many tiles of a spot (so a crowd doesn't stack on one point). */
+  scatter?: number;
 }
 
 export const NPC_DEFS: NpcDef[] = [
@@ -460,6 +470,17 @@ export const NPC_DEFS: NpcDef[] = [
 /** Guards of the Watch (they chase criminals). */
 export const GUARD_IDS = NPC_DEFS.filter((d) => d.title === "Watch").map((d) => d.id);
 
+/** How old someone looks: children by their title ("Village lad"), elders by name or trade ("Old Tam", "Retired shepherd"). */
+export function ageBandOf(def: Pick<NpcDef, "id" | "name" | "title" | "age">): AgeBand {
+  if (def.age !== undefined) return def.age;
+  if (/^kid_/.test(def.id) || /\blad\b|\blass\b|girl|seeker|child/i.test(def.title)) return AGE_CHILD;
+  if (/^(old|mother|grand|granny|gran)\b/i.test(def.name) || /retired|hermit|old sailor|storyteller|elder/i.test(def.title)) return AGE_ELDER;
+  return AGE_ADULT;
+}
+
+/** Activities shown only once they've arrived (walking there, they're just walking). */
+const ON_ARRIVAL = new Set<Routine["activity"]>(["sitting", "home"]);
+
 /** NPCs stroll a little slower than players. */
 export const NPC_SPEED = 38;
 
@@ -481,13 +502,15 @@ export class NpcBrain {
   private chaseTarget: { x: number; y: number } | null = null;
   private chaseSpeed = NPC_SPEED;
   private replanIn = 0;
+  private readonly speed: number;
 
   constructor(
     readonly def: NpcDef,
     private readonly map: GameMap,
     private readonly rand: () => number = Math.random,
   ) {
-    const start = this.spot(def.start) ?? { x: map.pixelWidth / 2, y: map.pixelHeight / 2 };
+    this.speed = def.speed ?? NPC_SPEED;
+    const start = this.target(def.start) ?? { x: map.pixelWidth / 2, y: map.pixelHeight / 2 };
     this.x = start.x;
     this.y = start.y;
     this.activity = def.routines[0]!.activity;
@@ -495,6 +518,29 @@ export class NpcBrain {
 
   private spot(name: string): MapPoint | undefined {
     return this.map.points.find((p) => p.name === name);
+  }
+
+  /**
+   * Where exactly to stand at a spot: the spot itself, or (with `scatter`) an open tile near it
+   * picked by who they are, so the same person always stands in the same place.
+   */
+  target(name: string): { x: number; y: number } | undefined {
+    const p = this.spot(name);
+    const r = this.def.scatter ?? 0;
+    if (!p || r <= 0) return p;
+    const t = this.map.grid.tile;
+    const tx = Math.floor(p.x / t);
+    const ty = Math.floor(p.y / t);
+    let h = 2166136261;
+    for (const ch of `${this.def.id}@${name}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    const side = r * 2 + 1;
+    for (let k = 0; k < side * side; k++) {
+      const i = (h + k * 7) % (side * side);
+      const x = tx + (i % side) - r;
+      const y = ty + Math.floor(i / side) - r;
+      if (!isBlockedTile(this.map.grid, x, y)) return { x: x * t + t / 2, y: y * t + t / 2 };
+    }
+    return p;
   }
 
   /** Run after someone (null: give up and go back to the routine). */
@@ -526,14 +572,28 @@ export class NpcBrain {
       this.walk(this.chaseSpeed * dt, null);
       return;
     }
+    this.live(dt, nowMs);
+    // Sitting down or going indoors happens on arrival; on the way they're simply walking.
+    if (this.routine && ON_ARRIVAL.has(this.routine.activity)) this.activity = this.path.length ? "wandering" : this.routine.activity;
+  }
+
+  private live(dt: number, nowMs: number) {
     const routine = routineAt(this.def, worldTime(nowMs).hour);
     if (routine !== this.routine) {
       // New part of the day: head for the first spot of the new routine straight away.
       this.routine = routine;
       this.activity = routine.activity;
-      this.spotIndex = 0;
-      this.pauseLeft = 0;
-      this.planTo(routine.spots[0]!);
+      if (this.def.scatter) {
+        // A crowd (the towns' families) doesn't all set off on the same instant: each finishes
+        // what they're doing first (also spreads the path-finding over a few seconds).
+        this.path = [];
+        this.spotIndex = routine.spots.length - 1;
+        this.pauseLeft = this.rand() * 6;
+      } else {
+        this.spotIndex = 0;
+        this.pauseLeft = 0;
+        this.planTo(routine.spots[0]!);
+      }
     }
     if (this.path.length === 0) {
       this.pauseLeft -= dt;
@@ -543,7 +603,7 @@ export class NpcBrain {
       if (this.path.length === 0) this.linger(routine); // already there
       return;
     }
-    this.walk(NPC_SPEED * dt, routine);
+    this.walk(this.speed * dt, routine);
   }
 
   private walk(budget: number, routine: Routine | null) {
@@ -567,7 +627,7 @@ export class NpcBrain {
   }
 
   private planTo(spotName: string) {
-    const target = this.spot(spotName);
+    const target = this.target(spotName);
     if (!target) {
       this.path = [];
       return;

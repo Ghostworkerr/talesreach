@@ -9,6 +9,8 @@ export interface MapPoint {
   type: string;
   x: number;
   y: number;
+  /** A point's "kind" property, if it has one (homes: cottage, hut or shack). */
+  kind?: string;
 }
 
 export interface MapZone {
@@ -85,7 +87,10 @@ export function parseTiledMap(json: unknown): GameMap {
     for (const o of layer.objects) {
       const type = o.type ?? o.class ?? "";
       const name = o.name ?? "";
-      if (o.point) points.push({ name, type, x: o.x, y: o.y });
+      if (o.point) {
+        const kind = o.properties?.find((p) => p.name === "kind")?.value;
+        points.push({ name, type, x: o.x, y: o.y, ...(typeof kind === "string" ? { kind } : {}) });
+      }
       else if (o.width && o.height) {
         const props: MapZone["props"] = {};
         for (const p of o.properties ?? []) props[p.name] = p.value;

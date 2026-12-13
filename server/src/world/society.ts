@@ -108,6 +108,10 @@ export interface Mind {
   job: Job;
   young: boolean;
   canWed: boolean;
+  /** Townsfolk families (population.ts): age in years, family name, and kin (id -> what they call them). Not saved: rebuilt on registering. */
+  years?: number;
+  family?: string;
+  kin?: Map<string, string>;
   mobile: boolean;
   traits: Traits;
   needs: Needs;
@@ -194,7 +198,20 @@ export function jobOf(title: string, young = false): Job {
   return JOBS.find(([re]) => re.test(title))?.[1] ?? ODD_JOBS;
 }
 
-const YOUNG = /\blad\b|girl|seeker/i;
+const YOUNG = /\blad\b|\blass\b|girl|seeker/i;
+/** Ids of the towns' family members (population.ts): `_c<k>` a child, `_e<k>` an elder. */
+const FAMILY_CHILD = /^hh_[a-z0-9]+_\d+_c\d+$/;
+const FAMILY_ELDER = /^hh_[a-z0-9]+_\d+_e\d+$/;
+/** How warmly family think of each other at least (kin opinions drift back up to this). */
+export const KIN_FLOOR = 40;
+/** Minds per saved row (a big kingdom's minds spill into `society:<k>_<n>` rows). */
+const MINDS_PER_ROW = 45;
+const MAX_ROWS = 6;
+const FAMILY_DAYS: Record<string, string[]> = {
+  teach: ["whittle a wooden spoon", "bake oat cakes", "tie a fisher's knot", "read the old signposts", "name the stars", "plant beans in rows", "mend a torn sleeve"],
+  tale: ["the dragon who loved apples", "the first king of the Vale", "the winter the river froze solid", "the clever goose and the fox", "the lantern in the old mill"],
+  build: ["a fort out of crates", "a raft of sticks for the pond", "a snow giant", "a den under the hedge", "a kite from old sacking"],
+};
 const CLERGY = /priest|sister|brother|pilgrim|hermit/i;
 const MOBILE = /travelling|tinker|pilgrim/i;
 const NEW_TRADES = ["Potter", "Weaver", "Brewer", "Herbalist", "Carpenter", "Chandler", "Fisher", "Baker", "Cobbler", "Scribe"];
@@ -272,6 +289,8 @@ export class Society {
   private newsDay = 0;
   private newsFrom = 0;
   private loaded = false;
+  /** How many rows each kingdom's minds took at the last save (to empty ones no longer used). */
+  private readonly rowsSaved = new Map<KingdomId, number>();
 
   constructor(private readonly h: SocietyHooks = {}) {
     for (const def of NPC_DEFS) this.add(def, "vale", valeTownOf(def.map), false);
@@ -284,25 +303,53 @@ export class Society {
   }
 
   // ---------------------------------------------------------------------------- registering
-  /** A villager added after start-up (the kingdoms' capital townsfolk). */
-  register(def: Pick<NpcDef, "id" | "name" | "title" | "start">, kingdom: KingdomId, town = kingdom === "vale" ? "crossroads" : `cap_${kingdom}`) {
-    const m = this.minds.get(def.id);
-    if (m) {
-      m.name = def.name;
-      m.title = def.title;
-      return m;
+  /** A villager added after start-up (the kingdoms' capital townsfolk, the towns' families). */
+  register(def: Pick<NpcDef, "id" | "name" | "title" | "start">, kingdom: KingdomId, town = kingdom === "vale" ? "crossroads" : `cap_${kingdom}`, family?: { years: number; family: string; child: boolean; elder: boolean }) {
+    const m = this.minds.get(def.id) ?? this.add(def, kingdom, town, true);
+    m.name = def.name;
+    m.title = def.title;
+    if (family) {
+      m.years = family.years;
+      m.family = family.family;
+      if (family.child) {
+        // Children only ever play: no trade, no courting, no moving away.
+        m.young = true;
+        m.job = jobOf(m.title, true);
+        m.mobile = false;
+      }
+      if (family.child || family.elder) m.canWed = false;
     }
-    return this.add(def, kingdom, town, true);
+    return m;
+  }
+
+  /**
+   * A household moves in (population.ts): partners are already wed, and family think warmly of
+   * one another for good (kin opinions never fade below KIN_FLOOR). Births aren't simulated.
+   */
+  registerFamily(members: { id: string; kin: { id: string; rel: string }[] }[]) {
+    for (const x of members) {
+      const m = this.minds.get(x.id);
+      if (!m) continue;
+      m.kin = new Map(x.kin.filter((k) => this.minds.has(k.id)).map((k) => [k.id, k.rel]));
+      for (const [id] of m.kin) if ((m.opinions.get(id) ?? 0) < KIN_FLOOR + 20) m.opinions.set(id, KIN_FLOOR + 20);
+    }
+    for (const x of members) {
+      const m = this.minds.get(x.id);
+      const p = x.kin.find((k) => k.rel === "wife" || k.rel === "husband");
+      const o = p ? this.minds.get(p.id) : undefined;
+      if (!m || !o || m.partner || o.partner) continue;
+      this.tie(m.id, o.id, "spouse", 0);
+    }
   }
 
   private add(def: Pick<NpcDef, "id" | "name" | "title" | "start">, kingdom: KingdomId, town: string, dynamic: boolean): Mind {
-    const young = /^kid_/.test(def.id) || YOUNG.test(def.title);
+    const young = /^kid_/.test(def.id) || FAMILY_CHILD.test(def.id) || YOUNG.test(def.title);
     const traits = traitsOf(def.id);
     const r = hash(`${def.id}:start`);
     const m: Mind = {
       id: def.id, name: def.name, title: def.title, kingdom, town, home: def.start, dynamic,
       job: jobOf(def.title, young), young,
-      canWed: !young && !isVillager(def.id) && !CLERGY.test(def.title) && !/regent|merchant/.test(def.id),
+      canWed: !young && !FAMILY_ELDER.test(def.id) && !isVillager(def.id) && !CLERGY.test(def.title) && !/regent|merchant/.test(def.id),
       mobile: !young && MOBILE.test(def.title),
       traits,
       needs: { food: 60 + (r % 30), rest: 60 + ((r >>> 5) % 30), coin: 50 + ((r >>> 10) % 30), company: 50 + ((r >>> 15) % 40), purpose: 50 + ((r >>> 20) % 40) },
@@ -429,8 +476,9 @@ export class Society {
       if (!m.young) m.wealth = Math.max(0, m.wealth - Math.ceil(m.job.wage * 3 + (m.stall ? 4 : 0) + m.wealth * 0.03));
       m.memories = m.memories.filter((x) => day - x.d <= ({ 1: 2, 2: 5, 3: 12, 4: 30 } as Record<number, number>)[x.w]! || x.w >= 5);
       for (const [id, v] of m.opinions) {
-        const nv = v > 0 ? v - 1 : v < 0 ? v + 1 : 0;
-        if (nv === 0 && id !== m.partner) m.opinions.delete(id);
+        // Family fall out and make up, but always drift back to fondness.
+        const nv = m.kin?.has(id) ? (v < KIN_FLOOR ? v + 2 : v > KIN_FLOOR + 20 ? v - 1 : v) : v > 0 ? v - 1 : v < 0 ? v + 1 : 0;
+        if (nv === 0 && id !== m.partner && !m.kin?.has(id)) m.opinions.delete(id);
         else m.opinions.set(id, nv);
       }
     }
@@ -545,7 +593,7 @@ export class Society {
     m.opinions.set(other, clamp(Math.round((m.opinions.get(other) ?? 0) + d), -100, 100));
     if (m.opinions.size > MAX_OPINIONS) {
       let weakest: string | undefined;
-      for (const [id, v] of m.opinions) if (id !== m.partner && id !== other && (weakest === undefined || Math.abs(v) < Math.abs(m.opinions.get(weakest)!))) weakest = id;
+      for (const [id, v] of m.opinions) if (id !== m.partner && id !== other && !m.kin?.has(id) && (weakest === undefined || Math.abs(v) < Math.abs(m.opinions.get(weakest)!))) weakest = id;
       if (weakest) m.opinions.delete(weakest);
     }
   }
@@ -589,7 +637,38 @@ export class Society {
       this.remember(m, { d: day, k: "rival", t: `can't stand ${o.name} these days`, w: 2, v: -1, a: o.id });
       this.event(m, hour, `${m.name} and ${o.name} are rivals now, and the whole of ${townName(m.town)} knows it.`, 2, [m.id, o.id]);
     }
+    this.familyTime(m, o, rng, day, hour);
     this.romance(m, o, rng, day, hour);
+  }
+
+  /** Time spent with family: a parent teaches, a grandparent tells a tale, brothers and sisters build something. */
+  private familyTime(m: Mind, o: Mind, rng: () => number, day: number, hour: number) {
+    const rel = m.kin?.get(o.id);
+    if (!rel || rng() > 0.06) return;
+    let text: string;
+    let mine: string;
+    let theirs: string;
+    if (rel === "son" || rel === "daughter" || rel === "grandson" || rel === "granddaughter") {
+      if (rel.startsWith("grand")) {
+        const tale = pick(FAMILY_DAYS.tale!, rng());
+        text = `${m.name} told ${o.name} the old tale of ${tale}.`;
+        mine = `told my ${rel} ${o.name} the tale of ${tale}`;
+        theirs = `heard the tale of ${tale} from ${o.kin?.get(m.id) ?? "family"}`;
+      } else {
+        const skill = pick(FAMILY_DAYS.teach!, rng());
+        text = `${m.name} taught ${o.name} to ${skill}.`;
+        mine = `taught my ${rel} ${o.name} to ${skill}`;
+        theirs = `learned to ${skill} from my ${o.kin?.get(m.id) ?? "family"}`;
+      }
+    } else if (m.young && o.young && (rel === "brother" || rel === "sister")) {
+      const thing = pick(FAMILY_DAYS.build!, rng());
+      text = `${m.name} and ${o.name} built ${thing}.`;
+      mine = `built ${thing} with my ${rel} ${o.name}`;
+      theirs = `built ${thing} with ${m.name}`;
+    } else return;
+    this.remember(m, { d: day, k: "family", t: mine, w: 2, v: 1, a: o.id });
+    this.remember(o, { d: day, k: "family", t: theirs, w: 2, v: 1, a: m.id });
+    this.event(m, hour, text, 2, [m.id, o.id]);
   }
 
   /** Wholesome courtship between two unattached adult villagers (never players, never the marriageable villagers). */
@@ -920,7 +999,7 @@ export class Society {
     return {
       id, name: m.name, title: m.title, trade: m.newTrade ?? m.title, job: m.job.id, workplace: m.job.place,
       town: m.town, townName: townName(m.town), kingdom: m.kingdom, kingdomName: KINGDOMS[m.kingdom].long,
-      young: m.young, traits: { ...m.traits }, traitWords: Society.traitWords(m.traits), needs: { ...m.needs },
+      young: m.young, years: m.years ?? null, family: m.family ?? null, kin: [...(m.kin ?? [])].map(([x, rel]) => ({ name: nameOf(x), rel })), traits: { ...m.traits }, traitWords: Society.traitWords(m.traits), needs: { ...m.needs },
       mood, moodWord: Society.moodWord(mood), wealth: m.wealth, wealthWord: Society.wealthWord(m.wealth),
       partner: m.partner ? { name: nameOf(m.partner), tie: m.tie! } : null, friends, rivals, pet: m.pet ?? null, stall: !!m.stall, doing: m.last,
     };
@@ -934,10 +1013,15 @@ export class Society {
     const p = this.profile(id);
     if (!p) return undefined;
     const parts = [
-      `${p.name} is ${p.young ? "a youngster" : `the ${p.trade.toLowerCase()}`} of ${p.townName} in ${p.kingdomName}${p.trade !== p.title ? ` (once a ${p.title.toLowerCase()})` : ""}.`,
+      p.young && p.years
+        ? `${p.name}${p.family ? ` ${p.family}` : ""} is a ${p.years}-year-old child of ${p.townName} in ${p.kingdomName}.`
+        : p.years && p.years >= 60
+          ? `${p.name}${p.family ? ` ${p.family}` : ""} is an elder of ${p.townName} in ${p.kingdomName}, ${p.years} years old, ${p.title.toLowerCase()}.`
+          : `${p.name} is ${p.young ? "a youngster" : `the ${p.trade.toLowerCase()}`} of ${p.townName} in ${p.kingdomName}${p.trade !== p.title ? ` (once a ${p.title.toLowerCase()})` : ""}.`,
       `By nature: ${p.traitWords.join(", ")}.`,
       `Today ${p.name} feels ${p.moodWord}${p.young ? "" : ` and is ${p.wealthWord}`}.`,
     ];
+    if (p.kin.length) parts.push(`Family: ${p.kin.slice(0, 6).map((k) => `${k.rel} ${k.name}`).join(", ")}.`);
     if (p.partner) parts.push(`${p.partner.tie === "spouse" ? "Married to" : p.partner.tie === "betrothed" ? "Engaged to" : "Walking out with"} ${p.partner.name}.`);
     if (p.friends.length) parts.push(`Friends: ${p.friends.slice(0, 3).join(", ")}.`);
     if (p.rivals.length) parts.push(`Doesn't get on with ${p.rivals.slice(0, 2).join(", ")}.`);
@@ -1113,18 +1197,28 @@ export class Society {
     for (const m of this.minds.values()) byKingdom.set(m.kingdom, [...(byKingdom.get(m.kingdom) ?? []), m]);
     const kingdoms = new Set<KingdomId>([...byKingdom.keys(), ...this.rings.keys()]);
     for (const k of kingdoms) {
-      let keep = MAX_MEMORIES;
-      let events = MAX_EVENTS;
-      let json: string;
-      for (;;) {
-        const minds = Object.fromEntries((byKingdom.get(k) ?? []).map((m) => [m.id, this.pack(m, keep)]));
-        json = JSON.stringify({ m: minds, e: (this.rings.get(k) ?? []).slice(-events) });
-        if (json.length <= SHARD_LIMIT || (keep === 0 && events === 0)) break;
-        if (keep > 1) keep--;
-        else if (events > 0) events = Math.max(0, events - 10);
-        else keep = 0;
+      // A crowded kingdom (the Vale's families) spills over into extra rows of MINDS_PER_ROW.
+      const all = byKingdom.get(k) ?? [];
+      const rows = Math.min(MAX_ROWS, Math.max(1, Math.ceil(all.length / MINDS_PER_ROW)));
+      const per = Math.ceil(all.length / rows);
+      for (let row = 0; row < rows; row++) {
+        const group = all.slice(row * per, row === rows - 1 ? all.length : (row + 1) * per);
+        let keep = MAX_MEMORIES;
+        let events = row === 0 ? MAX_EVENTS : 0;
+        let json: string;
+        for (;;) {
+          const minds = Object.fromEntries(group.map((m) => [m.id, this.pack(m, keep)]));
+          json = JSON.stringify(row === 0 ? { m: minds, e: (this.rings.get(k) ?? []).slice(-events), ...(rows > 1 ? { r: rows } : {}) } : { m: minds });
+          if (json.length <= SHARD_LIMIT || (keep === 0 && events === 0)) break;
+          if (keep > 1) keep--;
+          else if (events > 0) events = Math.max(0, events - 10);
+          else keep = 0;
+        }
+        out[row === 0 ? `society:${k}` : `society:${k}_${row}`] = json;
       }
-      out[`society:${k}`] = json;
+      // Rows a bigger society used before are emptied.
+      for (let row = rows; row < (this.rowsSaved.get(k) ?? 1); row++) out[`society:${k}_${row}`] = "";
+      this.rowsSaved.set(k, rows);
     }
     return out;
   }
@@ -1158,7 +1252,10 @@ export class Society {
     for (const k of Object.keys(KINGDOMS) as KingdomId[]) {
       const row = safeParse(rows[`society:${k}`]);
       if (!row) continue;
-      const minds = (row.m ?? {}) as Record<string, Record<string, unknown>>;
+      const extra = typeof row.r === "number" ? Math.min(MAX_ROWS, row.r) : 1;
+      this.rowsSaved.set(k, extra);
+      const minds = { ...((row.m ?? {}) as Record<string, Record<string, unknown>>) };
+      for (let i = 1; i < extra; i++) Object.assign(minds, (safeParse(rows[`society:${k}_${i}`])?.m ?? {}) as Record<string, Record<string, unknown>>);
       for (const [id, c] of Object.entries(minds)) {
         let m = this.minds.get(id);
         if (!m && typeof c.n === "string" && typeof c.ti === "string") m = this.add({ id, name: c.n, title: c.ti, start: typeof c.hm === "string" ? c.hm : "" }, k, typeof c.tw === "string" ? c.tw : `cap_${k}`, true);
@@ -1202,6 +1299,11 @@ export class Society {
     const rows: Record<string, string> = {};
     if (this.h.load) {
       for (const key of ["society", ...Object.keys(KINGDOMS).map((k) => `society:${k}`)]) rows[key] = await this.h.load(key).catch(() => "");
+      // Overflow rows of crowded kingdoms.
+      for (const k of Object.keys(KINGDOMS)) {
+        const n = safeParse(rows[`society:${k}`])?.r;
+        for (let i = 1; typeof n === "number" && i < Math.min(MAX_ROWS, n); i++) rows[`society:${k}_${i}`] = await this.h.load(`society:${k}_${i}`).catch(() => "");
+      }
     }
     this.restore(rows);
     const target = hourAt(nowMs);

@@ -26,6 +26,8 @@ export interface LawHooks {
     mapOfNpc(id: string): string | undefined;
     chase(id: string, target: { x: number; y: number } | null, speed?: number): void;
     has(id: string): boolean;
+    /** Children are never anyone’s mark (population.ts). */
+    isChild?(id: string): boolean;
   } | undefined;
   /** Start a timed action (animation + busy); false if they're busy. */
   perform(sessionId: string, action: string, ms: number): boolean;
@@ -170,7 +172,7 @@ export class Law {
     const npcs = this.h.npcs();
     const account = this.h.account(sid);
     if (!r || !npcs || !account) return;
-    if (!npcs.has(msg.npc) || GUARD_IDS.includes(msg.npc) || UNTOUCHABLE.includes(msg.npc)) return this.h.reject(client, "can't steal that");
+    if (!npcs.has(msg.npc) || GUARD_IDS.includes(msg.npc) || UNTOUCHABLE.includes(msg.npc) || npcs.isChild?.(msg.npc)) return this.h.reject(client, "can't steal that");
     if (!npcs.isNear(client, msg.npc, PICKPOCKET_RANGE)) return this.h.reject(client, "too far");
     if (this.held(sid) || this.h.downed(sid)) return this.h.reject(client, "busy");
     const now = this.now();

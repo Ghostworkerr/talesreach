@@ -1,5 +1,5 @@
 import {
-  BEARD_OFFSETS, BODY_FRAMES, CHAR_COLS, HAIR_COLOUR_ORIGINS, HAIR_STYLE_OFFSETS, HAT_FRAMES, LEG_FRAMES, OUTFIT_FRAMES, type Appearance,
+  AGE_CHILD, AGE_ELDER, BEARD_OFFSETS, BODY_FRAMES, CHILD_SCALE_3D, ELDER_SCALE_3D, CHAR_COLS, HAIR_COLOUR_ORIGINS, HAIR_STYLE_OFFSETS, HAT_FRAMES, LEG_FRAMES, OUTFIT_FRAMES, type Appearance,
 } from "@talesreach/shared";
 import { Vox, hash3, mix, speckle, tint, type Rgb } from "./voxelKit.js";
 
@@ -204,6 +204,13 @@ export const NPC_LOOKS: Record<string, CharLook> = {
   hermit: L({ skin: 0xd9a27a, hair: 0x9a9088, hairStyle: 2, beard: 8, garment: "robe", top: 0x6a5a4a, trim: 0x4a3a2e, sleeves: 0x6a5a4a, legs: 0x5a4a3a, boots: 0x3e2c1e, extras: ["hood", "cape"] }),
 };
 
+/** A villager's look at their age (NpcState.age): children are smaller, elders stoop a touch. */
+export function lookAtAge(look: CharLook, age: number | undefined): CharLook {
+  if (age === AGE_CHILD) return { ...look, scale: CHILD_SCALE_3D, beard: 0 };
+  if (age === AGE_ELDER) return { ...look, scale: look.scale * ELDER_SCALE_3D };
+  return look;
+}
+
 /** A villager without a hand-made look (family, romance partners…): read their 2D sprite, varied by id. */
 export function lookFromNpcFrame(id: string, frame: number | undefined, pixels: FramePixels): CharLook {
   const made = NPC_LOOKS[id];
@@ -235,6 +242,8 @@ export interface Figure3 {
   pivots: Record<"head" | "torso" | "armL" | "armR" | "legL" | "legR", [number, number, number]>;
   /** Height of the top of the head/hat, in voxels (for the name label). */
   top: number;
+  /** Overall size (children ~0.74; the whole figure is scaled, so voxels stay square). */
+  scale?: number;
 }
 
 const HEAD_Y = 13;
@@ -392,7 +401,7 @@ export function buildPerson(look: CharLook, seed = 0): Figure3 {
   beardOn(head, look);
   const top = hatOn(head, look, seed);
   return {
-    head, torso, armL, armR, legL, legR, top,
+    head, torso, armL, armR, legL, legR, top, scale: look.scale,
     pivots: { head: [0, Y, 0], torso: [0, 6, 0], armL: [-5, 12, -0.5], armR: [5, 12, -0.5], legL: [-1.5, 6, 0], legR: [1.5, 6, 0] },
   };
 }

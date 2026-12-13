@@ -225,7 +225,8 @@ describe("festivals through the server (task 5.2)", () => {
     expect(a.last("calendar")).toMatchObject({ upcoming: expect.any(Array) });
     const ev = a.wr.events as unknown as { h: EventsHooks; tick(): Promise<void>; startRare(id: "rat_plague"): void };
     // Outside a festival.
-    const next = upcomingFestivals(Date.now(), 1)[0]!;
+    // (One that has not begun yet: if a festival is on right now, the room may already have announced it.)
+    const next = upcomingFestivals(Date.now(), 3).find((f) => f.startsAt > Date.now())!;
     ev.h.now = () => next.startsAt - 60_000;
     a.room.send("festivalGift", {});
     await wait(200);

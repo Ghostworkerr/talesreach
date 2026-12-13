@@ -1,8 +1,8 @@
 import type { Client } from "@colyseus/core";
-import { BARD_SONGS, INTERACT_RANGE, SONG_PRICE, worldTime, type ClientMessage, type GameMap, npcLook } from "@talesreach/shared";
+import { AGE_CHILD, AGE_ELDER, BARD_SONGS, INTERACT_RANGE, SONG_PRICE, VIEW_RANGE_LEAVE, worldTime, type AgeBand, type ClientMessage, type GameMap, npcLook } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
-import { NPC_DEFS, NpcBrain, type NpcDef } from "../world/npcs.js";
+import { NPC_DEFS, NpcBrain, ageBandOf, type NpcDef } from "../world/npcs.js";
 import { bardDialog, captainDialog, fenceDialog, grocerDialog, guardDialog, hostDialog, innkeeperDialog, millerDialog, priestessDialog, smithDialog, memoryLine, serverDialog, townsfolkDialog, TOWNSFOLK_IDS, traderDialog, type Dialog, type DialogOption, type TalkContext } from "../world/dialogue.js";
 import type { Recall } from "../world/memory.js";
 import { NpcState, type WorldState } from "./WorldState.js";
@@ -39,6 +39,14 @@ interface RoomHooks {
   lifeLine?(sessionId: string, npc: string, talks: number): string | null;
 }
 
+/**
+ * Villagers nobody is near move in coarse steps: every COARSE_EVERY ticks, catching up the time in
+ * one go (they still keep their day; nobody sees the difference). Near = within FAR_PX of a player
+ * on the same map.
+ */
+export const COARSE_EVERY = 10;
+export const FAR_PX = VIEW_RANGE_LEAVE + 200;
+
 /** The inn staff: their routines run here; everyone sees them through the room state. */
 export class Npcs {
   private readonly brains = new Map<string, NpcBrain>();
@@ -51,6 +59,15 @@ export class Npcs {
 
   /** Townsfolk of generated places (the kingdoms' capitals): what each one says. */
   private readonly extraDialog = new Map<string, (name: string, ctx: TalkContext) => Dialog>();
+  /** Age band of everyone (children are never anyone's mark, never offered romance or trade). */
+  private readonly ages = new Map<string, AgeBand>();
+  /** Years of age, for the families (population.ts). */
+  private readonly years = new Map<string, number>();
+  /** Time owed to far-away villagers (coarse steps) and a tick counter. */
+  private readonly owed = new Map<string, number>();
+  private ticks = 0;
+  /** Cost of the last update (ms) and how many brains stepped, for tests and tuning. */
+  lastUpdate = { ms: 0, stepped: 0 };
 
   constructor(private readonly room: RoomHooks) {
     for (const def of NPC_DEFS) {
@@ -65,9 +82,13 @@ export class Npcs {
     const brain = new NpcBrain(def, map);
     this.brains.set(def.id, brain);
     this.mapOf.set(def.id, mapName);
+    const age = ageBandOf(def);
+    this.ages.set(def.id, age);
+    const years = (def as { years?: number }).years;
+    if (typeof years === "number") this.years.set(def.id, years);
     const s = new NpcState();
-    Object.assign(s, { name: def.name, title: def.title, frame: def.frame, map: mapName, x: brain.x, y: brain.y, activity: brain.activity });
-    Object.assign(s, npcLook(def.id, { guard: def.title === "Watch" || def.title === "Captain" || def.title === "Guard", old: /elder|old|grand|steward/i.test(def.name + def.title) }));
+    Object.assign(s, { name: def.name, title: def.title, frame: def.frame, map: mapName, x: brain.x, y: brain.y, activity: brain.activity, age });
+    Object.assign(s, npcLook(def.id, { guard: def.title === "Watch" || def.title === "Captain" || def.title === "Guard", old: age === AGE_ELDER || /elder|old|grand|steward/i.test(def.name + def.title), child: age === AGE_CHILD }));
     this.room.state.npcs.set(def.id, s);
   }
 
@@ -84,20 +105,58 @@ export class Npcs {
     return this.brains.has(id);
   }
 
+  /** How many villagers live here. */
+  get size(): number {
+    return this.brains.size;
+  }
+
+  /** A child (never anyone's mark, never courted, never trades). */
+  isChild(id: string): boolean {
+    return this.ages.get(id) === AGE_CHILD;
+  }
+
+  ageOf(id: string): { band: AgeBand; years?: number } | undefined {
+    const band = this.ages.get(id);
+    return band === undefined ? undefined : { band, years: this.years.get(id) };
+  }
+
   position(id: string): { x: number; y: number } | undefined {
     return this.brains.get(id);
   }
 
-  /** Advance every NPC's routine and publish positions. */
+  /**
+   * Advance every NPC's routine and publish positions. Villagers near a player step every tick;
+   * the rest step every COARSE_EVERY ticks (staggered by id) with the time they're owed.
+   */
   update(dt: number, nowMs = Date.now()) {
+    const t0 = performance.now();
+    this.ticks++;
+    const watchers = new Map<string, { x: number; y: number }[]>();
+    this.room.state.players.forEach((p) => {
+      const list = watchers.get(p.map);
+      if (list) list.push(p);
+      else watchers.set(p.map, [p]);
+    });
+    let stepped = 0;
+    let slot = 0;
     for (const [id, brain] of this.brains) {
-      if ((this.heldUntil.get(id) ?? 0) <= nowMs) brain.update(dt, nowMs);
+      slot++;
+      const near = watchers.get(this.mapOf.get(id)!)?.some((p) => Math.abs(p.x - brain.x) < FAR_PX && Math.abs(p.y - brain.y) < FAR_PX) || brain.chasing;
+      const step = dt + (this.owed.get(id) ?? 0);
+      if (!near && (this.ticks + slot) % COARSE_EVERY !== 0) {
+        this.owed.set(id, step);
+        continue;
+      }
+      this.owed.delete(id);
+      stepped++;
+      if ((this.heldUntil.get(id) ?? 0) <= nowMs) brain.update(Math.min(step, 2), nowMs);
       const s = this.room.state.npcs.get(id);
       if (!s) continue;
-      s.x = brain.x;
-      s.y = brain.y;
-      s.activity = brain.activity;
+      if (s.x !== brain.x) s.x = brain.x;
+      if (s.y !== brain.y) s.y = brain.y;
+      if (s.activity !== brain.activity) s.activity = brain.activity;
     }
+    this.lastUpdate = { ms: performance.now() - t0, stepped };
   }
 
   /** Is this player standing next to that NPC (vendors check before trading)? */
@@ -123,7 +182,8 @@ export class Npcs {
   private near(client: Client, id: string, range = INTERACT_RANGE): NpcBrain | undefined {
     const npc = this.brains.get(id);
     const me = this.room.position(client.sessionId);
-    if (!npc || !me || me.map !== this.mapOf.get(id)) return undefined;
+    // Indoors for the night (out of sight): nobody to talk to.
+    if (!npc || !me || me.map !== this.mapOf.get(id) || npc.activity === "home") return undefined;
     return Math.hypot(npc.x - me.x, npc.y - me.y) <= range ? npc : undefined;
   }
 
@@ -176,11 +236,13 @@ export class Npcs {
       const life = this.room.lifeLine?.(client.sessionId, id, talks);
       if (life) dialog.text = `${dialog.text} ${life}`;
     }
-    const quests = [...offers, ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
+    const child = this.isChild(id);
+    // Children: no romance, trade or job choices of any kind.
+    const quests = child ? offers.filter((o) => !/^(romance|gift|trade|job|hire|pickpocket)/.test(o.id)) : [...offers, ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
     if (this.room.freeTalk?.()) quests.push({ id: `ask:${id}`, label: "💬 Talk freely" });
     if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
     // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.
-    if (npc.def.title !== "Watch" && id !== "fence" && id !== "captain" && id !== "priestess") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });
+    if (!child && npc.def.title !== "Watch" && id !== "fence" && id !== "captain" && id !== "priestess") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });
     this.room.met?.(client.sessionId, id);
     // Play-test: villagers wandered off mid-conversation (closing Bram's shop). Whoever you talk
     // to stays put a while, so their shop or their questions don't walk away from you.
