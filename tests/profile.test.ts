@@ -133,4 +133,11 @@ describe("character creator endpoint", () => {
     expect((await call("/profile", { name: "Nobody", appearance: DEFAULT_APPEARANCE })).status).toBe(401);
     expect((await call("/profile", { name: "Nobody", appearance: DEFAULT_APPEARANCE }, "x".repeat(43))).status).toBe(401);
   });
+
+describe("the word filter", () => {
+  it("catches spaced-out and look-alike tricks but not two ordinary words glued together", () => {
+    for (const bad of ["p e d o", "pe do", "pedo", "f u c k", "fuuuck", "sh1t"]) expect(containsBlockedWord(bad), bad).toBe(true);
+    for (const ok of ["I helped out at the farm", "he helped out", "shout out", "without"]) expect(containsBlockedWord(ok), ok).toBe(false);
+  });
+});
 });

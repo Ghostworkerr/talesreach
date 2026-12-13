@@ -57,11 +57,35 @@ function words(text: string): string[] {
   return out;
 }
 
+/**
+ * Is `bad` hidden in these word pieces? It counts inside one piece, or when it runs across pieces
+ * that are short (spaced-out tricks like "p e d o" or "pe do"); it doesn't count when it only
+ * appears by gluing two ordinary words of 3+ letters together ("help-ed o-ut" in "helped out").
+ */
+function hiddenIn(pieces: string[], bad: string): boolean {
+  const joined = pieces.join("");
+  const ends: number[] = [];
+  let at = 0;
+  for (const p of pieces) ends.push((at += p.length));
+  for (let i = joined.indexOf(bad); i >= 0; i = joined.indexOf(bad, i + 1)) {
+    const j = i + bad.length;
+    // Which pieces does this match touch?
+    let first = 0;
+    while (ends[first]! <= i) first++;
+    let last = first;
+    while (ends[last]! < j) last++;
+    if (first === last) return true;
+    const spanned = pieces.slice(first, last + 1);
+    if (spanned.some((p) => p.length < 3)) return true;
+  }
+  return false;
+}
+
 /** True if the text contains a blocked word. */
 export function containsBlockedWord(text: string): boolean {
-  const all = normaliseForFilter(text);
-  const allSqueezed = squeeze(all);
-  if (BLOCKED_ANYWHERE.some((w) => all.includes(w) || allSqueezed.includes(squeeze(w)))) return true;
+  const pieces = text.split(/[^\p{L}\p{N}@$!|]+/u).map(normaliseForFilter).filter(Boolean);
+  const squeezed = pieces.map(squeeze);
+  if (BLOCKED_ANYWHERE.some((w) => hiddenIn(pieces, w) || hiddenIn(squeezed, squeeze(w)))) return true;
   return words(text).some((w) => BLOCKED_WORDS.has(w) || BLOCKED_WORDS.has(squeeze(w)));
 }
 
