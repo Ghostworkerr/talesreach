@@ -188,7 +188,7 @@ export const WORLD_BOSS_SHARE = 0.02;
 /** Everyday actions (and equipping) that end by themselves when their time is up. */
 const CHORES = new Set([
   "equip", "eating", "drinking", "cooking", "camping", "gathering", "chopping", "mining", "fishing", "smithing", "planting", "watering", "harvesting",
-  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks", "praying", "waystone", "mounting",
+  "carpentry", "tailoring", "alchemy", "brewing", "pickpocket", "rocks", "praying", "waystone", "mounting", "sparring", "arresting",
 ]);
 
 /** The sparring scarecrow's swings: telegraphed (wind-up + red ground marker), dodge or parry them. */
@@ -1448,6 +1448,10 @@ export class Combat {
   private areaActive(def: SpawnArea, night: boolean): boolean {
     if (def.when === "war") return !!this.room.atWar?.();
     if (def.when === "plague") return !!this.room.eventActive?.("rat_plague");
+    // Notable figures: the Gravecaller's ritual, the dead near the towns at night, the Killer's hideout.
+    if (def.when === "ritual") return !!this.room.eventActive?.("gravecaller_ritual");
+    if (def.when === "undead") return night && !!this.room.eventActive?.("undead_walk");
+    if (def.when === "killer") return !!this.room.eventActive?.(`killer:${def.id}`);
     return def.when === "always" || (def.when === "night") === night;
   }
 
@@ -1517,10 +1521,94 @@ export class Combat {
     if (def.worldBoss) this.room.onWorldBoss?.("awake", def.name, a.def.map, []);
   }
 
+  /** Helpers a summoner has raised that are still standing. */
+  private readonly raised = new Map<string, Set<string>>();
+
+  private summoned(m: MobFighter, kind: MonsterKind): number {
+    const ids = this.raised.get(m.id);
+    if (!ids) return 0;
+    let n = 0;
+    for (const id of [...ids]) {
+      const o = this.mobs.get(id);
+      if (!o || o.brain?.mode === "dead") ids.delete(id);
+      else if (o.kind === kind) n++;
+    }
+    return n;
+  }
+
+  /**
+   * The Gravecaller raises the dead: helpers rise on open ground around the caster and join the
+   * fight at once. They belong to no spawn area, so once they fall they stay down (no respawn).
+   */
+  private summon(m: MobFighter, s: NonNullable<MonsterAttack["summon"]>, now: number) {
+    const map = this.room.maps[m.state.map];
+    if (!map) return;
+    const def = MONSTERS[s.kind];
+    const ids = this.raised.get(m.id) ?? new Set<string>();
+    this.raised.set(m.id, ids);
+    const tile = map.grid.tile;
+    const home: AreaState = {
+      def: { id: `${m.id}_raised`, kind: s.kind, map: m.state.map, area: { x0: 0, y0: 0, x1: 0, y1: 0 }, count: 0, respawnMs: 0, when: "always" },
+      alive: new Set(), waits: [],
+    };
+    let made = 0;
+    for (let i = 0; i < 16 && made < s.count && this.summoned(m, s.kind) < s.max; i++) {
+      const ang = this.random() * Math.PI * 2;
+      const r = 24 + this.random() * 30;
+      const at = { x: m.state.x + Math.cos(ang) * r, y: m.state.y + Math.sin(ang) * r };
+      if (at.x < tile || at.y < tile || at.x > map.pixelWidth - tile || at.y > map.pixelHeight - tile || feetBlocked(map.grid, at.x, at.y)) continue;
+      const id = `${m.id}_r${this.nextMonsterId++}`;
+      const st = new MobState();
+      Object.assign(st, { kind: s.kind, name: def.name, map: m.state.map, x: at.x, y: at.y, hp: def.hp, maxHp: def.hp });
+      const brain: Brain = {
+        area: home, mode: "idle", target: null, threat: new Map(), accounts: new Map(),
+        wanderTo: null, wanderAt: now + 600, attack: null, cooldowns: {}, until: 0, dash: null,
+        stuck: 0, path: null, pathGoal: null, pathAt: 0, side: null, sideUntil: 0, noRegenUntil: 0, phase2: false, mult: 1, diedAt: 0,
+      };
+      this.mobs.set(id, {
+        id, mob: true, kind: s.kind, state: st, home: { ...at }, hp: def.hp, maxHp: def.hp, statuses: [], lastHitAt: 0, resist: def.resist,
+        nextAttackAt: 0, windup: null, alternate: 0, knockedUntil: 0, def, brain,
+      });
+      this.room.state.mobs.set(id, st);
+      home.alive.add(id);
+      ids.add(id);
+      made++;
+      this.room.notifyNear(st.map, st.x, st.y, "mobRaised", { id, by: m.id });
+    }
+  }
+
+  /**
+   * A wandering hero clears the road (notable figures): up to `max` ordinary monsters idling within
+   * `radius` of (x, y) are driven off — they fade, and come back after their usual wait. Never a
+   * boss, never one already fighting a player. Returns the kinds driven off. Cheap: one pass.
+   */
+  cull(map: string, x: number, y: number, radius: number, max: number, now = Date.now()): MonsterKind[] {
+    const out: MonsterKind[] = [];
+    for (const m of this.mobs.values()) {
+      if (out.length >= max) break;
+      const b = m.brain;
+      const def = m.def;
+      if (!b || !def || m.state.map !== map || def.worldBoss || def.danger >= 5 || def.attacks.some((a) => a.summon)) continue;
+      if (b.mode !== "idle" && b.mode !== "hidden" && b.mode !== "return") continue;
+      if (Math.hypot(m.state.x - x, m.state.y - y) > radius) continue;
+      if (this.areas.includes(b.area)) b.area.waits.push(now + b.area.def.respawnMs / Math.max(0.25, spawnRate()));
+      this.despawn(m, true);
+      out.push(def.kind);
+    }
+    return out;
+  }
+
   /** Take a monster out of the world (it faded after dying, or slunk away at dawn). */
   private despawn(m: MobFighter, fade = false) {
     if (fade) this.room.notifyNear(m.state.map, m.state.x, m.state.y, "mobGone", { id: m.id });
     m.brain?.area.alive.delete(m.id);
+    // The dead a summoner raised crumble when it goes.
+    const raised = this.raised.get(m.id);
+    this.raised.delete(m.id);
+    for (const id of raised ?? []) {
+      const o = this.mobs.get(id);
+      if (o) this.despawn(o, true);
+    }
     this.mobs.delete(m.id);
     this.hiddenMobs.delete(m.state);
     this.room.state.mobs.delete(m.id);
@@ -1713,6 +1801,8 @@ export class Combat {
     const options = m.def!.attacks.filter((a) => {
       if (a.phase2 && !b.phase2) return false;
       if ((b.cooldowns[a.id] ?? 0) > now) return false;
+      // A summoner only calls more help while it has fewer than its limit about.
+      if (a.summon) return this.summoned(m, a.summon.kind) < a.summon.max && distance <= a.range[1];
       // Healers only mend when someone (it or a friend) is hurt.
       if (a.shape === "heal") return this.hurtFriends(m, a.reach) > 0;
       return distance >= a.range[0] && distance <= a.range[1];
@@ -1765,6 +1855,11 @@ export class Combat {
     b.until = now + a.recoverMs + (250 + this.random() * 500) * (m.def!.danger <= 2 ? 1.5 : 1);
     const damage = a.damage * b.mult;
     const roll = () => (a.status && this.random() < (a.statusChance ?? 1) ? a.status : null);
+    if (a.summon) {
+      this.summon(m, a.summon, now);
+      this.actMob(m, "swing_heal");
+      return;
+    }
     if (a.shape === "heal") {
       for (const o of this.mobs.values()) {
         if (!o.brain || o.brain.mode === "dead" || o.state.map !== m.state.map) continue;

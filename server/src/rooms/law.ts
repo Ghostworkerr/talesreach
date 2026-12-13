@@ -28,6 +28,8 @@ export interface LawHooks {
     has(id: string): boolean;
     /** Children are never anyone’s mark (population.ts). */
     isChild?(id: string): boolean;
+    /** Heroes, legends and the guildmaster: nobody picks their pockets. */
+    isGuarded?(id: string): boolean;
   } | undefined;
   /** Start a timed action (animation + busy); false if they're busy. */
   perform(sessionId: string, action: string, ms: number): boolean;
@@ -36,6 +38,8 @@ export interface LawHooks {
   downed(sessionId: string): boolean;
   nearBoard(sessionId: string): boolean;
   remember(sessionId: string, npc: string, event: "robbed", weight: number, note: string): void;
+  /** A clean lift from this NPC (the Velvet Hand's test names a mark). */
+  lifted?(sessionId: string, npc: string): void;
   /** Townsfolk saw a crime (the town thinks less of them, world/society.ts). */
   crimeSeen?(sessionId: string): void;
   findPeer(sessionId: string, pid: string): { sessionId: string; name: string; pid: string } | null;
@@ -174,7 +178,7 @@ export class Law {
     const npcs = this.h.npcs();
     const account = this.h.account(sid);
     if (!r || !npcs || !account) return;
-    if (!npcs.has(msg.npc) || GUARD_IDS.includes(msg.npc) || UNTOUCHABLE.includes(msg.npc) || npcs.isChild?.(msg.npc)) return this.h.reject(client, "can't steal that");
+    if (!npcs.has(msg.npc) || GUARD_IDS.includes(msg.npc) || UNTOUCHABLE.includes(msg.npc) || npcs.isChild?.(msg.npc) || npcs.isGuarded?.(msg.npc)) return this.h.reject(client, "can't steal that");
     if (!npcs.isNear(client, msg.npc, PICKPOCKET_RANGE)) return this.h.reject(client, "too far");
     if (this.held(sid) || this.h.downed(sid)) return this.h.reject(client, "busy");
     const now = this.now();
@@ -195,6 +199,7 @@ export class Law {
       this.h.reps.apply(sid, { standing: { thieves: 5 }, infamy: 2 }, "pickpocket");
       client.send("pickpocketed", { npc: msg.npc, ok: true, coins, seen });
       await this.h.sendWallet(client);
+      this.h.lifted?.(sid, msg.npc);
     } else {
       client.send("pickpocketed", { npc: msg.npc, ok: false, coins: 0, seen });
       this.h.notifyNear(sid, "caught", { id: sid, npc: msg.npc });

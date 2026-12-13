@@ -44,10 +44,13 @@ export const MONSTER_LOOKS: Record<string, MonsterLook> = {
   skeleton: { shadow: 10, height: 19, bits: 0xe8e2d0, fade: 0xe8e2d0 },
   cultist: { shadow: 10, height: 21, bits: 0x7a1e1e, fade: 0xff8a3a },
   elder_wyrm: { shadow: 46, height: 46, bits: 0x8a2a1a, fade: 0xff7a2a, heavy: true, beast: true, wings: true },
+  // Notable figures (docs/NOTABLE_FIGURES.md).
+  necromancer: { shadow: 13, height: 26, bits: 0xe8e2d0, fade: 0x9affc8 },
+  ashen_killer: { shadow: 10, height: 21, bits: 0x9a9a94, fade: 0xc8c8c0 },
 };
 
 /** Big foes whose health shows across the top of the screen when you're near (task 5.1 adds more). */
-export const BOSS_KINDS: Record<string, number> = { hollow_stag: 220, frost_giant: 220, sea_serpent: 220, elder_wyrm: 320 };
+export const BOSS_KINDS: Record<string, number> = { hollow_stag: 220, frost_giant: 220, sea_serpent: 220, elder_wyrm: 320, necromancer: 240, ashen_killer: 200 };
 
 export function monsterLook(kind: string): MonsterLook {
   return MONSTER_LOOKS[kind] ?? { shadow: 12, height: 16, bits: 0xd8b45a, fade: 0xd8b45a };
@@ -257,6 +260,29 @@ const DRAW: Record<string, (g: G) => void> = {
     g.fillStyle(0xffd27a, 1).fillTriangle(-1, -5.6, 1, -5.6, 0, -4);
     g.fillStyle(0xff8a3a, 0.9).fillCircle(5.5, -9, 1.8); // fire in the hand
     g.fillStyle(0xffe14a, 1).fillCircle(5.5, -9.2, 0.8);
+  },
+  necromancer(g) {
+    g.fillStyle(0x1e1e26, 1).fillTriangle(-7, 0, 7, 0, 0, -20); // long dark robe
+    g.fillStyle(0x2a2a34, 1).fillTriangle(-5, 0, 5, 0, 0, -18);
+    g.fillStyle(0x8ad8b0, 1).fillRect(-0.5, -16, 1, 16); // pale-green trim
+    g.fillStyle(0xc8c8b8, 1).fillCircle(0, -20, 3.4); // gaunt face
+    g.fillStyle(0xe8e8e0, 1).fillTriangle(-2, -18, 2, -18, 0, -13); // long white beard
+    g.fillStyle(0x9affc8, 1).fillCircle(1.2, -20.5, 0.6).fillCircle(-1, -20.5, 0.6); // ghost-light eyes
+    g.fillStyle(0xf0ecd8, 1).fillRect(-3, -25, 1, 2).fillRect(-0.5, -26, 1, 3).fillRect(2, -25, 1, 2); // candle crown
+    g.fillStyle(0x9affc8, 0.9).fillCircle(-2.5, -25.8, 0.6).fillCircle(0, -26.8, 0.6).fillCircle(2.5, -25.8, 0.6);
+    g.lineStyle(1.2, 0x4a3a2a, 1).lineBetween(6, 0, 7, -22); // staff
+    g.fillStyle(0xf0ecd8, 1).fillCircle(7, -23.5, 2); // skull on top
+    g.fillStyle(0x1a1410, 1).fillCircle(7.6, -23.8, 0.5).fillCircle(6.4, -23.8, 0.5);
+  },
+  ashen_killer(g) {
+    g.fillStyle(0x4a4a48, 1).fillRect(-2.5, -4, 2, 4).fillRect(0.5, -4, 2, 4); // legs
+    g.fillStyle(0x5a5a56, 1).fillTriangle(-7, -1, 7, -1, 0, -18); // grey cloak
+    g.fillStyle(0x6a6a66, 1).fillRoundedRect(-3.5, -13, 7, 9, 1.5); // body
+    g.fillStyle(0x4a4a46, 1).fillCircle(0, -16, 4.2); // hood
+    g.fillStyle(0xc8c8c0, 1).fillCircle(0.6, -15.6, 2.6); // ash mask
+    g.fillStyle(0x101010, 1).fillRect(-0.8, -16.4, 1, 0.8).fillRect(1.4, -16.4, 1, 0.8); // eye slits
+    g.fillStyle(0xd0d4da, 1).fillTriangle(5, -9, 6, -9, 7.5, -14).fillTriangle(-5, -9, -6, -9, -7.5, -13); // two short knives
+    g.fillStyle(0xb8b8b0, 0.6).fillCircle(-3, -2, 0.8).fillCircle(3.5, -1, 0.6).fillCircle(0, -0.5, 0.7); // drifting ash
   },
   elder_wyrm(g) {
     // Ashmaw: a great charcoal-red dragon, wings half raised, embers glowing between its scales.

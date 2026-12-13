@@ -28,7 +28,10 @@ export type MonsterKind =
   | "sea_serpent"
   | "skeleton"
   | "cultist"
-  | "elder_wyrm";
+  | "elder_wyrm"
+  // Notable figures (docs/NOTABLE_FIGURES.md): the Gravecaller and the Ashen Killer.
+  | "necromancer"
+  | "ashen_killer";
 
 export interface MonsterAttack {
   id: string;
@@ -60,6 +63,11 @@ export interface MonsterAttack {
   weight?: number;
   /** Only in the second phase of a boss fight. */
   phase2?: boolean;
+  /**
+   * Calls helpers instead of hurting anyone (the Gravecaller raises the dead): this many of this
+   * kind rise around the caster, while it has fewer than `max` alive. Telegraphed like any attack.
+   */
+  summon?: { kind: MonsterKind; count: number; max: number };
 }
 
 export interface MonsterDef {
@@ -311,11 +319,49 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
     ],
     coins: [200, 400], drops: [{ item: "dragon_scale", chance: 1 }, { item: "dragon_scale", chance: 0.5 }, { item: "dragon_heart", chance: 0.15 }],
   },
+  /**
+   * Morvane the Gravecaller (docs/NOTABLE_FIGURES.md): works the ritual among the old graves of the
+   * Ashen Ruins while the cult's ritual is under way. Every move is telegraphed: step out of the
+   * grave-burst ring, weave between the soul-lights, and break the raised dead before they swarm.
+   * Holy light and fire undo the dead's magic.
+   */
+  necromancer: {
+    kind: "necromancer", name: "Morvane the Gravecaller", danger: 5, hp: 1400, speed: 24, chaseSpeed: 56, aggro: 160, leash: 220, wander: 24, size: 9,
+    resist: { holy: 1.8, fire: 1.3, frost: 0.6, poison: 0 }, phase2Below: 0.5, phase2Text: "Morvane raises both hands — the graves answer!",
+    attacks: [
+      { id: "soullights", shape: "bolt", reach: 170, arc: 50, windupMs: 900, recoverMs: 800, damage: 12, type: "frost", status: "chill", statusChance: 0.4, range: [30, 170], cooldownMs: 3500, weight: 2, bolt: { look: "wisp", speed: 160, radius: 8, count: 3, spread: 50 } },
+      { id: "graveburst", shape: "circle", reach: 58, arc: 360, windupMs: 1300, recoverMs: 1000, damage: 20, type: "frost", status: "weakened", range: [0, 52], cooldownMs: 6000 },
+      { id: "staff", shape: "cone", reach: 28, arc: 100, windupMs: 550, recoverMs: 600, damage: 12, type: "blunt", range: [0, 28], cooldownMs: 0, weight: 2 },
+      { id: "raise", shape: "circle", reach: 40, arc: 360, windupMs: 1500, recoverMs: 900, damage: 0, type: "frost", range: [0, 220], cooldownMs: 12_000, summon: { kind: "skeleton", count: 2, max: 4 }, weight: 2 },
+      { id: "raise_ghouls", shape: "circle", reach: 46, arc: 360, windupMs: 1600, recoverMs: 900, damage: 0, type: "frost", range: [0, 220], cooldownMs: 14_000, summon: { kind: "ghoul", count: 2, max: 5 }, phase2: true, weight: 2 },
+    ],
+    coins: [80, 160], drops: [{ item: "gravecaller_bell", chance: 1 }, { item: "cult_sigil", chance: 0.8 }, { item: "moonsilver_shard", chance: 0.15 }],
+  },
+  /**
+   * The Ashen Killer, unmasked (docs/NOTABLE_FIGURES.md): a quick, desperate fighter in a grey
+   * cloak. Fast knife-work (block it), a smoke-and-ash cloud (step out of the ring) and a rush
+   * along a line (roll aside). Not a monster at all — just someone who must be stopped.
+   */
+  ashen_killer: {
+    kind: "ashen_killer", name: "The Ashen Killer", danger: 4, hp: 650, speed: 36, chaseSpeed: 90, aggro: 150, leash: 320, wander: 30, size: 7,
+    resist: { pierce: 1.2, holy: 1.2, blunt: 1.1 }, phase2Below: 0.4, phase2Text: "The Ashen Killer throws ash in the air and fights on, desperate!",
+    attacks: [
+      { id: "knives", shape: "cone", reach: 26, arc: 110, windupMs: 450, recoverMs: 500, damage: 11, type: "slash", status: "bleed", statusChance: 0.25, range: [0, 26], cooldownMs: 0, weight: 3 },
+      { id: "rush", shape: "line", reach: 100, arc: 18, windupMs: 750, recoverMs: 800, damage: 15, type: "pierce", range: [40, 100], cooldownMs: 4500, dash: true },
+      { id: "ash", shape: "circle", reach: 50, arc: 360, windupMs: 1000, recoverMs: 800, damage: 8, type: "fire", status: "weakened", range: [0, 44], cooldownMs: 7000 },
+      { id: "daggers", shape: "bolt", reach: 150, arc: 40, windupMs: 800, recoverMs: 700, damage: 9, type: "pierce", range: [50, 150], cooldownMs: 5000, phase2: true, bolt: { look: "dagger", speed: 260, radius: 7, count: 3, spread: 40 } },
+    ],
+    coins: [40, 80], drops: [{ item: "torn_grey_cloak", chance: 1 }],
+  },
 };
 
 /** When a spawn area is active. */
 /** "war": only while the Vale is at war with the Thornmarch (task 4.3). */
-export type SpawnTime = "always" | "night" | "day" | "war" | "plague";
+/**
+ * "ritual": while the Gravecaller's ritual is under way; "undead": at night while the dead walk near
+ * the towns; "killer": while this area is where the unmasked Ashen Killer is hiding (notable figures).
+ */
+export type SpawnTime = "always" | "night" | "day" | "war" | "plague" | "ritual" | "undead" | "killer";
 
 export interface SpawnArea {
   id: string;
@@ -381,6 +427,14 @@ export const SPAWNS: SpawnArea[] = [
   // Task 5.2: the rat plague — rats pour out of the fields and barns, day and night.
   { id: "plague_crossroads", kind: "field_rat", map: "crossroads", area: { x0: 89, y0: 53, x1: 122, y1: 88 }, count: 14, respawnMs: 15_000, when: "plague" },
   { id: "plague_millbrook", kind: "field_rat", map: "millbrook", area: { x0: 30, y0: 60, x1: 66, y1: 76 }, count: 10, respawnMs: 15_000, when: "plague" },
+  // Notable figures (docs/NOTABLE_FIGURES.md): the Gravecaller among the old graves while the ritual
+  // runs; the dead walking near the towns at night while it does; and where an unmasked Ashen
+  // Killer flees (only the culprit's own hiding place is ever in use).
+  { id: "ar_gravecaller", kind: "necromancer", map: "ruins", area: { x0: 6, y0: 30, x1: 20, y1: 44 }, count: 1, respawnMs: 20 * 60_000, when: "ritual" },
+  { id: "undead_crossroads", kind: "skeleton", map: "crossroads", area: { x0: 100, y0: 60, x1: 118, y1: 76 }, count: 4, respawnMs: 60_000, when: "undead", mix: { kind: "ghoul", every: 2 } },
+  { id: "undead_millbrook", kind: "ghoul", map: "millbrook", area: { x0: 30, y0: 62, x1: 66, y1: 76 }, count: 3, respawnMs: 60_000, when: "undead", mix: { kind: "skeleton", every: 2 } },
+  { id: "killer_crossroads", kind: "ashen_killer", map: "crossroads", area: { x0: 70, y0: 34, x1: 86, y1: 45 }, count: 1, respawnMs: 5 * 60_000, when: "killer" },
+  { id: "killer_millbrook", kind: "ashen_killer", map: "millbrook", area: { x0: 20, y0: 4, x1: 60, y1: 14 }, count: 1, respawnMs: 5 * 60_000, when: "killer" },
   // Ashmaw sleeps on its hoard; slain, it returns after three hours.
   { id: "ar_wyrm", kind: "elder_wyrm", map: "ruins", area: { x0: 28, y0: 8, x1: 44, y1: 16 }, count: 1, respawnMs: 3 * 3_600_000, when: "always" },
 ];

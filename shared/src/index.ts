@@ -51,3 +51,4 @@ export * from "./kingdoms.js";
 export * from "./worldgen/index.js";
 export * from "./world.js";
 export * from "./aiTalk.js";
+export * from "./notables.js";

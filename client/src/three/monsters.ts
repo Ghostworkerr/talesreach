@@ -77,6 +77,7 @@ const eyes = (h: Vox, y: number, z: number, gap: number, c: Rgb) => {
 export const MONSTER_KINDS = [
   "scarecrow", "dummy", "field_rat", "wild_boar", "grey_wolf", "goblin_scout", "goblin_shaman", "bog_lurker", "forest_troll", "ghoul", "bandit",
   "hollow_stag", "harpy", "rock_golem", "frost_giant", "shore_crab", "smuggler", "sea_serpent", "skeleton", "cultist", "elder_wyrm",
+  "necromancer", "ashen_killer",
 ] as const;
 
 /** Build a monster by kind (unknown kinds get a generic beast so nothing is ever invisible). */
@@ -253,6 +254,31 @@ export function buildMonster(kind: string, seed = 0): MonsterModel {
         f.torso.set(-2, 9, 2, 0xe8c050);
         f.torso.set(1, 9, 2, 0xe8c050);
         f.armL.blob(-5, 4, 1, 1.3, 1.3, 1.3, 0xff7a30); // fire in hand
+      });
+    case "necromancer":
+      // Morvane the Gravecaller: a tall bone-white robe, a crown of grave-candles, a staff topped with a skull.
+      return humanoid(base({ skin: 0xc8c8b8, face: "plain", hairStyle: 2, hair: 0xe8e8e0, beard: 5, garment: "robe", top: 0x2a2a34, trim: 0x8ad8b0, sleeves: 0x2a2a34, legs: 0x1e1e26, boots: 0x121216, extras: [] }), seed, 1.3, (f) => {
+        f.head.box(-4, 21, -4, 3, 21, 3, 0x3a3a44); // iron circlet
+        for (const x of [-4, -1, 2]) {
+          f.head.box(x, 22, 0, x, 23, 0, 0xf0ecd8); // candles
+          f.head.set(x, 24, 0, 0x9affc8); // ghost-flames
+        }
+        f.head.set(-3, 16, 3, 0x9affc8);
+        f.head.set(2, 16, 3, 0x9affc8);
+        f.torso.box(-1, 6, 2, 0, 11, 2, 0x8ad8b0); // trim down the front
+        for (let y = -8; y <= 8; y++) f.armR.set(5, y, 1, 0x4a3a2a); // staff
+        f.armR.blob(5, 10, 1, 1.6, 1.6, 1.6, 0xf0ecd8); // skull
+        f.armR.set(5, 10, 3, 0x9affc8);
+      });
+    case "ashen_killer":
+      // A grey-cloaked figure with an ash-grey mask and two short knives.
+      return humanoid(base({ skin: 0xa8a8a0, face: "plain", hairStyle: 0, garment: "coat", top: 0x6a6a66, trim: 0x3a3a38, sleeves: 0x6a6a66, legs: 0x4a4a48, boots: 0x2a2a28, hatMain: 0x5a5a56, hatTrim: 0x3a3a38, extras: ["hood"] }), seed, 1.04, (f) => {
+        f.head.box(-4, 13, 3, 3, 19, 3, 0xc8c8c0); // ash mask
+        f.head.box(-3, 16, 4, -2, 16, 4, 0x101010);
+        f.head.box(1, 16, 4, 2, 16, 4, 0x101010);
+        for (let y = -3; y <= 2; y++) f.armR.set(5, y, 1, 0xd0d4da);
+        for (let y = -3; y <= 2; y++) f.armL.set(-6, y, 1, 0xd0d4da);
+        f.torso.box(-4, 4, -3, 3, 12, -3, 0x5a5a56); // cloak behind
       });
     case "harpy":
       return harpy(seed);

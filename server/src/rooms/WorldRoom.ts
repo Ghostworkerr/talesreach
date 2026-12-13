@@ -80,6 +80,7 @@ import { HOME_SPAWN, Home } from "./home.js";
 import { Reputations } from "./reputation.js";
 import { VENDOR_FACTION } from "../world/reputation.js";
 import { Jobs } from "./jobs.js";
+import { Notables } from "./notables.js";
 
 /** How often changed skills are written to the database. */
 /** Task 5.1: Fame for everyone who helped bring down a world boss. */
@@ -675,6 +676,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill, amount),
     downed: (sid) => this.combat?.isDowned(sid) ?? false,
     nearBoard: (sid): boolean => this.quests.nearBoard(sid) || this.nearNpcSid(sid, "priestess"),
+    lifted: (sid, npc) => this.notables?.lifted(sid, npc),
     remember: (sid, npc, event, weight, note) => {
       this.quests.remember(sid, npc, event, weight, note);
       if (event === "robbed") this.societyDeed(sid, npc, "was caught with a hand in a purse", -1, 3);
@@ -692,6 +694,39 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const p = this.state.players.get(sid);
       if (p) this.travel(sid, p, map, spot, null);
     },
+  });
+  /** Notable figures: the Velvet Hand, heroes, legends, the Gravecaller, the Ashen Killer (docs/NOTABLE_FIGURES.md). */
+  readonly notables: Notables = new Notables({
+    maps: this.maps,
+    society: this.society,
+    npcs: () => this.npcs ?? undefined,
+    quests: () => this.quests ?? undefined,
+    combat: () => {
+      const c = this.combat;
+      return c ? {
+        cull: (map, x, y, r, max) => c.cull(map, x, y, r, max),
+        perform: (sid, action, ms) => c.perform(sid, action, ms),
+        skillLevel: (sid, skill) => c.skillLevel(sid, skill),
+        practiseSkill: (sid, skill, amount) => c.practiseSkill(sid, skill, amount),
+        isDowned: (sid) => c.isDowned(sid),
+        inFight: (sid) => c.inFight(sid),
+      } : undefined;
+    },
+    wanted: (sid) => this.law.wanted(sid),
+    held: (sid) => this.law.held(sid),
+    crime: (sid, stars, effect) => this.law.crime(sid, stars, effect),
+    infamy: (sid) => this.reps.of(sid).infamy,
+    apply: (sid, effect, why) => this.reps.apply(sid, effect, why),
+    account: (sid) => this.accountBySession.get(sid),
+    client: (sid) => this.clients.find((c) => c.sessionId === sid),
+    player: (sid) => this.state?.players.get(sid),
+    sessions: () => [...this.accountBySession.keys()],
+    reject: (client, reason) => this.reject(client, reason),
+    reward: (accountId, coins, reason) => getAccountStore().reward(accountId, coins, reason),
+    sendWallet: (client) => this.inn.sendWallet(client),
+    news: (kind, subjects, text) => void news().post(kind, subjects, text),
+    load: (key) => getAccountStore().meta(key),
+    save: (key, value) => getAccountStore().saveMeta(key, value),
   });
   /** Quests, the board, bounties and NPC memory (task 2.10). */
   quests!: Quests;
@@ -761,7 +796,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // The society reads the realm (rulers, wars, laws), so it wakes up after it.
     // The Crossroads' and Millbrook's families join the society before it wakes (their saved lives load onto them).
     for (const name of ["crossroads", "millbrook"]) if (this.maps[name]) this.registerPopulation(name, this.maps[name]);
-    void this.realm.load().catch(() => undefined).then(() => this.society.load()).catch(() => undefined);
+    this.notables.register();
+    void this.realm.load().catch(() => undefined).then(() => this.society.load()).catch(() => undefined).then(() => this.notables.load()).catch(() => undefined);
     void this.stalls.load().catch(() => undefined);
     void this.events.load().catch(() => undefined);
     this.jobs = new Jobs({
@@ -811,6 +847,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         this.societyDeed(sid, npc, title ? `helped with “${title}”` : "lent a hand when it was needed", 1, 3);
         return this.romance.helped(sid, npc);
       },
+      done: (sid, id) => this.notables.done(sid, id),
+      npcName: (id) => this.notables.name(id) ?? this.state.npcs.get(id)?.name,
       traderShortOf: (def) => this.vendors.isShortOf("trader", def),
       practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill, amount),
       sendWallet: (client) => this.inn.sendWallet(client),
@@ -843,7 +881,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       hello: (sid, npc) => this.romance.hello(sid, npc),
       mood: (sid, npc, title) => ({ feel: this.opinions.feeling(sid, npc), hello: this.opinions.greeting(sid, npc), watch: this.opinions.watchLine(sid, npc, title) }),
       afterTalk: (sid, npc) => void this.opinions.maybeGift(sid, npc).catch(() => undefined),
-      rumour: (sid, npc) => this.quests.rumour(sid, npc),
+      rumour: (sid, npc) => this.quests.rumour(sid, npc) ?? this.notables.rumour(sid, npc),
+      notableLine: (sid, npc) => this.notables.line(sid, npc),
+      notableOptions: (sid, npc) => this.notables.options(sid, npc),
       lifeLine: (sid, npc, talks) => {
         const a = this.accountBySession.get(sid);
         return a ? this.society.talkLine(npc, a.id, { talks, who: { name: a.name, dob: a.dob } }) : null;
@@ -864,7 +904,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       regenBonus: (sid) => this.wildkin.regenBonus(sid),
       trainingHit: (sid) => this.saga.deed(sid, "hit_dummy"),
       practiceBonus: (sid) => this.home.bonus(sid) * this.bonds.bonus(sid),
-      eventActive: (id) => this.events.active(id as RareEventId),
+      eventActive: (id) => this.notables.eventActive(id) ?? this.events.active(id as RareEventId),
       eventXp: (skill) => this.events.xpMult(skill),
       state: this.state,
       maps: this.maps,
@@ -884,6 +924,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       onKill: (kind, sids) => {
         this.quests.onKill(kind, sids);
         this.saga.onKill(kind, sids);
+        this.notables.onKill(kind, sids);
         this.wildkin.killed(sids);
         void this.laws.onKill(kind, sids).catch(() => undefined);
         for (const sid of sids) {
@@ -926,6 +967,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.stalls.tick().catch(() => undefined), 60_000);
     this.clock.setInterval(() => this.society.tick(), 10_000);
     this.clock.setInterval(() => void this.society.save(), 5 * 60_000);
+    this.clock.setInterval(() => this.notables.update(), 1000);
+    this.clock.setInterval(() => void this.notables.save(), 60_000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -1047,6 +1090,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.handle("mountDown", (client) => this.mounts.mountDown(client));
     this.handle("befriend", (client, msg) => void this.wildkin.befriend(client, msg).catch(() => undefined));
     this.handle("npcAsk", (client, msg) => void this.aiTalk.ask(client, msg).catch(() => undefined));
+    this.handle("accuse", (client, msg) => this.notables.accuse(client, msg));
+    this.handle("notableAct", (client, msg) => this.notables.act(client, msg));
     this.handle("kinJournal", (client) => this.wildkin.journal(client));
     this.handle("kinCompanion", (client, msg) => this.wildkin.setCompanion(client, msg));
     this.handle("kinRename", (client, msg) => this.wildkin.rename(client, msg));
@@ -1583,6 +1628,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       const pop = this.registerPopulation(mapName, map);
       if (pop) this.npcs?.addTownsfolk(mapName, map, pop.villagers);
     }
+    // Notable figures who belong there arrive (a capital's cutpurse and acolyte, the lost queen).
+    this.notables.mapLoaded(mapName);
     return map;
   }
 
@@ -1669,6 +1716,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.quests.saveDirty();
     await this.farming.saveDirty();
     await this.society.save();
+    await this.notables.save();
   }
 
   /** Save everyone's hunger, thirst and warmth. */

@@ -91,6 +91,12 @@ export const ITEMS: Record<string, ItemDef> = {
   frostfur_cloak: gear({ id: "frostfur_cloak", name: "Frostfur cloak", icon: "🧥", kind: "armour", slot: "body", armour: 3, durability: 120, warmth: 24, value: 80, blurb: "Wolf fur lined with giant's frost. Made for the Frostpeaks." }),
   stoneguard_helm: gear({ id: "stoneguard_helm", name: "Stoneguard helm", icon: "⛑️", kind: "armour", slot: "head", armour: 6, durability: 200, warmth: 2, value: 90, blurb: "Iron set around a golem's core. Very hard to dent." }),
   serpent_boots: gear({ id: "serpent_boots", name: "Serpentscale boots", icon: "🥾", kind: "armour", slot: "feet", armour: 3, durability: 140, warmth: 6, value: 70, blurb: "Light, quiet, and they never let the water in." }),
+  // ---- notable figures' unique rewards (docs/NOTABLE_FIGURES.md): one each, from a questline ----
+  velvet_hood: gear({ id: "velvet_hood", name: "Velvet Hand hood", icon: "🎭", kind: "armour", slot: "head", armour: 2, durability: 140, warmth: 6, value: 120, blurb: "Deep purple, soft as a whisper. Those who know, will know." }),
+  ashbane_blade: gear({ id: "ashbane_blade", name: "Ashbane, the wyrm-cutter", icon: "⚔️", kind: "weapon", slot: "weapon", weapon: "sword", durability: 400, value: 450, blurb: "Old Hrothgar's blade, mended with a giant's frost. It hums near fire." }),
+  saints_mantle: gear({ id: "saints_mantle", name: "Saint Maelis's mantle", icon: "🧥", kind: "armour", slot: "body", armour: 4, durability: 220, warmth: 22, value: 220, blurb: "Grey wool, fifty winters old, and warmer than it has any right to be." }),
+  aurelin_circlet: gear({ id: "aurelin_circlet", name: "Circlet of the lost queen", icon: "👑", kind: "armour", slot: "head", armour: 3, durability: 240, warmth: 2, value: 300, blurb: "Moonsilver, mended by a queen's own hands. Meant for someone brave, not someone royal." }),
+  gravewarden_boots: gear({ id: "gravewarden_boots", name: "Gravewarden boots", icon: "🥾", kind: "armour", slot: "feet", armour: 3, durability: 200, warmth: 6, value: 160, blurb: "The Church's wardens wore these to walk quietly among the graves." }),
   dragonscale_mail: gear({ id: "dragonscale_mail", name: "Dragonscale mail", icon: "🛡️", kind: "armour", slot: "body", armour: 8, durability: 300, warmth: 10, value: 400, blurb: "Scales of Ashmaw on iron rings. Proof you were there." }),
   harpy_bow: gear({ id: "harpy_bow", name: "Harpwing bow", icon: "🏹", kind: "weapon", slot: "weapon", weapon: "bow", durability: 180, value: 110, blurb: "Fletched with harpy feathers; it sings when it shoots." }),
   oak_bow: gear({ id: "oak_bow", name: "Oak bow", icon: "🏹", kind: "weapon", slot: "weapon", weapon: "bow", durability: 140, value: 50, blurb: "A carpenter's bow, strung with a hunter's leather grip." }),
@@ -135,6 +141,8 @@ export const ITEMS: Record<string, ItemDef> = {
   spirit_antler: stuff("spirit_antler", "Spirit antler", "🦌", "trophy", 250, "Shed by the Hollow Stag. It hums faintly.", 1),
   giant_tooth: stuff("giant_tooth", "Frost giant's tooth", "🦷", "trophy", 90, "As big as your fist, and blue at the root.", 5),
   sea_pearl: stuff("sea_pearl", "Sea pearl", "🫧", "trophy", 70, "Found in a serpent's gullet. Lovely, all the same.", 5),
+  torn_grey_cloak: stuff("torn_grey_cloak", "Torn grey cloak", "🧣", "trophy", 30, "Ash-grey and torn at the hem. The Watch would like to see it.", 5),
+  gravecaller_bell: stuff("gravecaller_bell", "Gravecaller's bell", "🔔", "trophy", 90, "A cracked handbell. It no longer calls anyone.", 5),
   ancient_coin: stuff("ancient_coin", "Ancient coin", "🪙", "trophy", 12, "Stamped with a king nobody remembers."),
   dragon_heart: stuff("dragon_heart", "Heart of Ashmaw", "❤️‍🔥", "trophy", 500, "Still warm. The greatest trophy in the realm.", 1),
   // ---- home (task 3.6c): furniture to place in your cottage, and the way back to it ----

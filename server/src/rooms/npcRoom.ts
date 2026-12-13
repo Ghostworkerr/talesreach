@@ -1,5 +1,5 @@
 import type { Client } from "@colyseus/core";
-import { AGE_CHILD, AGE_ELDER, BARD_SONGS, INTERACT_RANGE, SONG_PRICE, VIEW_RANGE_LEAVE, worldTime, type AgeBand, type ClientMessage, type Feeling, type GameMap, npcLook } from "@talesreach/shared";
+import { AGE_CHILD, AGE_ELDER, BARD_SONGS, INTERACT_RANGE, SONG_PRICE, VIEW_RANGE_LEAVE, worldTime, type AgeBand, type Appearance, type ClientMessage, type Feeling, type GameMap, npcLook } from "@talesreach/shared";
 import { getAccountStore } from "../services.js";
 import type { Account } from "../db/store.js";
 import { NPC_DEFS, NpcBrain, ageBandOf, type NpcDef } from "../world/npcs.js";
@@ -41,6 +41,9 @@ interface RoomHooks {
   mood?(sessionId: string, npc: string, title: string): { feel: Feeling; hello: string; watch: string };
   /** After a chat: a friend may have a small gift for you. */
   afterTalk?(sessionId: string, npc: string): void;
+  /** Notable figures (docs/NOTABLE_FIGURES.md): extra words and choices for this player and NPC. */
+  notableLine?(sessionId: string, npc: string): string | null;
+  notableOptions?(sessionId: string, npc: string): DialogOption[];
 }
 
 /**
@@ -82,7 +85,10 @@ export class Npcs {
     }
   }
 
-  private addNpc(def: NpcDef, mapName: string, map: GameMap) {
+  /** People nobody may pick the pockets of (heroes, legends, the guildmaster). */
+  private readonly guarded = new Set<string>();
+
+  private addNpc(def: NpcDef, mapName: string, map: GameMap, look?: Appearance) {
     const brain = new NpcBrain(def, map);
     this.brains.set(def.id, brain);
     this.mapOf.set(def.id, mapName);
@@ -92,8 +98,48 @@ export class Npcs {
     if (typeof years === "number") this.years.set(def.id, years);
     const s = new NpcState();
     Object.assign(s, { name: def.name, title: def.title, frame: def.frame, map: mapName, x: brain.x, y: brain.y, activity: brain.activity, age });
-    Object.assign(s, npcLook(def.id, { guard: def.title === "Watch" || def.title === "Captain" || def.title === "Guard", old: age === AGE_ELDER || /elder|old|grand|steward/i.test(def.name + def.title), child: age === AGE_CHILD }));
+    Object.assign(s, look ?? npcLook(def.id, { guard: def.title === "Watch" || def.title === "Captain" || def.title === "Guard", old: age === AGE_ELDER || /elder|old|grand|steward/i.test(def.name + def.title), child: age === AGE_CHILD }));
     this.room.state.npcs.set(def.id, s);
+  }
+
+  /**
+   * Put a notable figure somewhere (docs/NOTABLE_FIGURES.md): on first call they arrive with their
+   * hand-picked look; later calls move them (a hero walks on to the next town, a thief is set to
+   * strike at a spot). Their state object is kept, so everyone just sees them move.
+   */
+  place(def: NpcDef, mapName: string, map: GameMap, dialog: (name: string, ctx: TalkContext) => Dialog, opts: { look?: Appearance; guarded?: boolean } = {}) {
+    this.extraDialog.set(def.id, dialog);
+    if (opts.guarded) this.guarded.add(def.id);
+    const s = this.room.state.npcs.get(def.id);
+    if (!this.brains.has(def.id) || !s) return this.addNpc(def, mapName, map, opts.look);
+    const brain = new NpcBrain(def, map);
+    this.brains.set(def.id, brain);
+    this.mapOf.set(def.id, mapName);
+    this.owed.delete(def.id);
+    Object.assign(s, { name: def.name, title: def.title, map: mapName, x: brain.x, y: brain.y, activity: brain.activity });
+  }
+
+  /** Someone leaves the world for now (a thief in jail, a hero on a far road, a culprit unmasked). */
+  remove(id: string) {
+    this.brains.delete(id);
+    this.mapOf.delete(id);
+    this.owed.delete(id);
+    this.heldUntil.delete(id);
+    this.room.state.npcs.delete(id);
+  }
+
+  /** Nobody picks this one's pocket. */
+  isGuarded(id: string): boolean {
+    return this.guarded.has(id);
+  }
+
+  /** Out of sight for a while (indoors, as far as anyone can tell): an unmasked culprit in the Watch House. */
+  private readonly hidden = new Set<string>();
+  setHidden(id: string, on: boolean) {
+    if (on) this.hidden.add(id);
+    else this.hidden.delete(id);
+    const s = this.room.state.npcs.get(id);
+    if (s && on) s.activity = "home";
   }
 
   /** People who live in a generated place (docs/WORLDS_AND_KINGDOMS.md), added when it's first visited. */
@@ -152,6 +198,7 @@ export class Npcs {
         continue;
       }
       this.owed.delete(id);
+      if (this.hidden.has(id)) continue;
       stepped++;
       if ((this.heldUntil.get(id) ?? 0) <= nowMs) brain.update(Math.min(step, 2), nowMs);
       const s = this.room.state.npcs.get(id);
@@ -187,7 +234,7 @@ export class Npcs {
     const npc = this.brains.get(id);
     const me = this.room.position(client.sessionId);
     // Indoors for the night (out of sight): nobody to talk to.
-    if (!npc || !me || me.map !== this.mapOf.get(id) || npc.activity === "home") return undefined;
+    if (!npc || !me || me.map !== this.mapOf.get(id) || npc.activity === "home" || this.hidden.has(id)) return undefined;
     return Math.hypot(npc.x - me.x, npc.y - me.y) <= range ? npc : undefined;
   }
 
@@ -241,6 +288,9 @@ export class Npcs {
         rumoured = true;
       }
     }
+    // Notable figures: a mark named, case notes, a boast — said after their usual words.
+    const notable = this.room.notableLine?.(client.sessionId, id);
+    if (notable) dialog.text = `${dialog.text} ${notable}`;
     const offers = this.room.questOptions?.(client.sessionId, id) ?? [];
     // A word from their own life (world/society.ts) — not when they're offering a quest or telling a rumour.
     if (!offers.length && !rumoured) {
@@ -249,11 +299,12 @@ export class Npcs {
     }
     const child = this.isChild(id);
     // Children: no romance, trade or job choices of any kind.
-    const quests = child ? offers.filter((o) => !/^(romance|gift|trade|job|hire|pickpocket)/.test(o.id)) : [...offers, ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
+    const extra = this.room.notableOptions?.(client.sessionId, id) ?? [];
+    const quests = child ? [...offers, ...extra].filter((o) => !/^(romance|gift|trade|job|hire|pickpocket|accuse|notable)/.test(o.id)) : [...offers, ...extra, ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
     if (this.room.freeTalk?.()) quests.push({ id: `ask:${id}`, label: "💬 Talk freely" });
     if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
     // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.
-    if (!child && npc.def.title !== "Watch" && id !== "fence" && id !== "captain" && id !== "priestess") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });
+    if (!child && !this.guarded.has(id) && npc.def.title !== "Watch" && id !== "fence" && id !== "captain" && id !== "priestess") dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, { id: `pickpocket:${id}`, label: "🤏 Pick their pocket…" });
     this.room.met?.(client.sessionId, id);
     // Play-test: villagers wandered off mid-conversation (closing Bram's shop). Whoever you talk
     // to stays put a while, so their shop or their questions don't walk away from you.

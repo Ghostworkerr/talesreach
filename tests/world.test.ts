@@ -6,6 +6,7 @@ import { matchMaker, type Server } from "@colyseus/core";
 import { createGameServer } from "../server/src/app.js";
 import { openStore } from "../server/src/db/store.js";
 import type { WorldRoom } from "../server/src/rooms/WorldRoom.js";
+import { ACOLYTES, HEROES, THIEVES } from "../server/src/world/notables.js";
 
 // Task 2.1: one world room serving the region and the inn; doors move you between them
 // (decided by the server), and each client only receives what is near it on its own map.
@@ -151,9 +152,12 @@ describe("interest management", () => {
     await wait(400);
     expect(players(b).get(a.room.sessionId)).toBeUndefined();
     expect(players(a).get(b.room.sessionId)).toBeUndefined();
-    // ...and the inn's NPCs stay in the inn (outside: Bram, the Watch and the townsfolk).
+    // ...and the inn's NPCs stay in the inn (outside: Bram, the Watch, the townsfolk and notable figures passing through).
     const outside = [...(a.room.state as { npcs: Map<string, { name: string }> }).npcs.values()].map((n) => n.name);
-    expect(outside.every((n) => ["Bram", "Hale", "Brienne", "Old Tam", "Nell", "Pip", "Brother Aldo"].includes(n))).toBe(true);
+    // (The town's families and the notable figures come and go with the hour, so: none of the inn's own.)
+    const passing = [...THIEVES, ...HEROES, ...ACOLYTES].map((f) => f.name);
+    expect(outside.filter((n) => ["Marta", "Tobin", "Lark"].includes(n))).toEqual([]);
+    expect(outside.filter((n) => passing.includes(n) || ["Bram", "Hale", "Brienne"].includes(n)).length).toBeGreaterThan(0);
     expect((b.room.state as { npcs: { size: number } }).npcs.size).toBeGreaterThan(0);
     await a.room.leave();
     await b.room.leave();

@@ -1052,7 +1052,7 @@ export class CombatView {
       } else if (shape === "bolt") {
         // Draws back to throw / gathers a spell.
         tw.add({ targets: art, angle: art.scaleX > 0 ? -14 : 14, duration: 500, ease: "Sine.easeOut" });
-        const casterGlow: Record<string, number> = { goblin_shaman: 0xffa63c, hollow_stag: 0x9fd8ff, cultist: 0xff7a2a, elder_wyrm: 0xff5a1a, frost_giant: 0xbfe8ff, sea_serpent: 0x9fe8d8 };
+        const casterGlow: Record<string, number> = { goblin_shaman: 0xffa63c, hollow_stag: 0x9fd8ff, cultist: 0xff7a2a, necromancer: 0x9affc8, elder_wyrm: 0xff5a1a, frost_giant: 0xbfe8ff, sea_serpent: 0x9fe8d8 };
         if (casterGlow[a.kind] !== undefined) {
           const glow = this.scene.add.circle(x + face.x * 6, y - look.height * 0.7, 1, casterGlow[a.kind], 0.9).setDepth(DEPTH_FX - 2).setBlendMode(Phaser.BlendModes.ADD);
           tw.add({ targets: glow, radius: 5, alpha: 0.3, duration: 700, onComplete: () => glow.destroy() });

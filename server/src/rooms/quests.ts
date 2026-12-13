@@ -4,7 +4,7 @@ import {
   ITEMS,
   MAX_ACTIVE_QUESTS,
   QUEST_BY_ID,
-  QUESTS,
+  ALL_QUESTS,
   VISIT_RANGE,
   objectiveText,
   worldTime,
@@ -73,6 +73,7 @@ const ObjectiveSchema = z.union([
   z.object({ type: z.literal("kill"), monster: z.string(), count: z.number().int().min(1).max(99) }),
   z.object({ type: z.literal("bring"), def: z.string(), count: z.number().int().min(1).max(99) }),
   z.object({ type: z.literal("visit"), place: z.string(), label: z.string() }),
+  z.object({ type: z.literal("do"), deed: z.string().max(32), count: z.number().int().min(1).max(99), label: z.string().max(120) }),
 ]);
 export const JournalSchema = z.object({
   active: z
@@ -130,6 +131,10 @@ export interface QuestHooks {
   deed?(sessionId: string, deed: "quest:story" | "quest:job" | "quest:bounty"): void;
   /** Helped a villager (friendship, task 3.7a). */
   helped?(sessionId: string, npc: string): void;
+  /** A story quest was handed in (notable figures follow their questlines). */
+  done?(sessionId: string, questId: string): void;
+  /** Names of people who aren't hand-made NPCs (notable figures, townsfolk). */
+  npcName?(id: string): string | undefined;
 }
 
 const NPC_NAMES: Record<string, string> = Object.fromEntries(NPC_DEFS.map((d) => [d.id, d.name]));
@@ -215,7 +220,7 @@ export class Quests {
   }
 
   private offers(j: Journal, npc?: string, now = Date.now()) {
-    return QUESTS.filter(
+    return ALL_QUESTS.filter(
       (q) =>
         (!npc || q.giver === npc) &&
         !j.done.includes(q.id) &&
@@ -242,6 +247,55 @@ export class Quests {
     return true;
   }
 
+  /** Does this player know this clue already? */
+  hasClue(sid: string, clue: string): boolean {
+    return (this.journals.get(sid)?.clues ?? []).includes(clue);
+  }
+
+  /** A clue found some other way (notable figures' rumours). True if it's new. */
+  grantClue(sid: string, clue: string): boolean {
+    const j = this.journals.get(sid);
+    return !!j && this.learn(sid, j, clue);
+  }
+
+  /** Has this player finished that quest? Is it on their list right now? */
+  isDone(sid: string, id: string): boolean {
+    return !!this.journals.get(sid)?.done.includes(id);
+  }
+
+  isActive(sid: string, id: string): boolean {
+    return !!this.journals.get(sid)?.active.some((q) => q.id === id);
+  }
+
+  /** "do" objectives this player is working on right now (deed names, not yet complete). */
+  wantedDeeds(sid: string): string[] {
+    const out: string[] = [];
+    for (const q of this.journals.get(sid)?.active ?? []) q.objectives.forEach((o, i) => o.type === "do" && (q.progress[i] ?? 0) < o.count && out.push(o.deed));
+    return out;
+  }
+
+  /** The server saw this player do something a quest asks for ("do" objectives). */
+  onDeed(sid: string, deed: string, amount = 1) {
+    const j = this.journals.get(sid);
+    if (!j) return false;
+    let changed = false;
+    for (const q of j.active) {
+      q.objectives.forEach((o, i) => {
+        if (o.type !== "do" || o.deed !== deed) return;
+        const have = q.progress[i] ?? 0;
+        if (have >= o.count) return;
+        q.progress[i] = Math.min(o.count, have + amount);
+        changed = true;
+        this.h.client(sid)?.send("questProgress", { id: q.id, text: o.label, have: q.progress[i], need: o.count });
+      });
+    }
+    if (changed) {
+      this.dirty.add(sid);
+      this.sendLog(sid);
+    }
+    return changed;
+  }
+
   /** Talking to someone who knows a rumour you haven't heard: what they say instead (or null). */
   rumour(sid: string, npc: string): string | null {
     const j = this.journals.get(sid);
@@ -249,7 +303,7 @@ export class Quests {
     if (!j || !r) return null;
     if (r.night && !isNight(Date.now())) return null;
     // Only worth telling if it leads somewhere new for you.
-    const quest = QUESTS.find((q) => q.secret?.clue === r.clue);
+    const quest = ALL_QUESTS.find((q) => q.secret?.clue === r.clue);
     if ((j.clues ?? []).includes(r.clue) || (quest && j.done.includes(quest.id))) return null;
     this.learn(sid, j, r.clue);
     // Play-test (older players): finding a secret should feel like finding one.
@@ -380,11 +434,12 @@ export class Quests {
       }
       this.dirty.add(sid);
       this.h.deed?.(sid, `quest:${q.kind}`);
+      if (q.kind === "story") this.h.done?.(sid, q.id);
       client.send("questDone", {
         id: q.id,
         title: q.title,
         kind: q.kind,
-        giver: q.giver === "board" ? "The Watch" : (NPC_NAMES[q.giver] ?? ""),
+        giver: q.giver === "board" ? "The Watch" : (NPC_NAMES[q.giver] ?? this.h.npcName?.(q.giver) ?? ""),
         thanks: QUEST_BY_ID[q.id]?.thanks ?? "Job done. The Watch pays as promised.",
         reward: q.reward,
       });
@@ -464,7 +519,7 @@ export class Quests {
       id: q.id,
       title: q.title,
       giver: q.giver,
-      giverName: q.giver === "board" ? "Quest board" : (NPC_NAMES[q.giver] ?? q.giver),
+      giverName: q.giver === "board" ? "Quest board" : (NPC_NAMES[q.giver] ?? this.h.npcName?.(q.giver) ?? q.giver),
       text: q.text,
       kind: q.kind,
       reward: q.reward,

@@ -382,6 +382,26 @@ export class SurvivalView {
       view.crouch(800);
       this.scene.time.delayedCall(250, () => view.lunge(3, 0, 120));
       if (mine) audio.play("cloth", { volume: 0.25, detune: 400 });
+    } else if (action === "sparring") {
+      // A friendly bout with a hero: feint, lunge, step back, with sparks off the blades.
+      this.scene.time.addEvent({
+        delay: 320,
+        repeat: 6,
+        callback: (() => {
+          let n = 0;
+          return () => {
+            view.lunge(n % 2 ? -2 : 3, 0, 130);
+            if (n % 2 === 0) this.chipsAt(view.feet.x + 10, view.feet.y - 12, 0xfff2b0);
+            n++;
+            if (mine) audio.play("cloth", { volume: 0.25, detune: 1200 });
+          };
+        })(),
+      });
+    } else if (action === "arresting") {
+      // A firm grab and a tug: the cutpurse is caught.
+      view.lunge(4, 0, 160);
+      this.scene.time.delayedCall(300, () => view.crouch(700));
+      if (mine) audio.play("cloth", { volume: 0.35, detune: -200 });
     } else if (action === "sitting") {
       // Settling onto a chair: a little creak and a puff of dust from the cushion.
       view.bob(1, 1, 180);

@@ -18,6 +18,7 @@ import { EatDishMessage, OrderMealMessage } from "./service.js";
 import { WaystoneTravelMessage } from "./waystones.js";
 import { BuyMountMessage, MountUpMessage } from "./mounts.js";
 import { NpcAskMessage } from "./aiTalk.js";
+import { AccuseMessage, NotableActMessage } from "./notables.js";
 import { BefriendMessage, KinCompanionMessage, KinReleaseMessage, KinRenameMessage } from "./kin.js";
 import { QuestTrackMessage } from "./questGuide.js";
 import { SagaSkipMessage } from "./saga.js";
@@ -186,6 +187,8 @@ export const ClientMessageSchemas = {
   mountDown: EmptyMessage,
   befriend: BefriendMessage,
   npcAsk: NpcAskMessage,
+  accuse: AccuseMessage,
+  notableAct: NotableActMessage,
   kinJournal: EmptyMessage,
   kinCompanion: KinCompanionMessage,
   kinRename: KinRenameMessage,

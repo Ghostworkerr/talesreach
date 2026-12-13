@@ -1,4 +1,4 @@
-import { QUESTS } from "./quests.js";
+import { QUEST_BY_ID } from "./quests.js";
 
 /**
  * Quest cutscenes: short letterboxed scenes for the hand-written quests, played by the client
@@ -91,7 +91,7 @@ export const QUEST_SCENES: Record<string, QuestScenes> = {
  * written, the giver says their thanks.
  */
 export function questScene(id: string, moment: QuestMoment): QuestSceneStep[] | null {
-  const q = QUESTS.find((x) => x.id === id);
+  const q = QUEST_BY_ID[id];
   if (!q) return null;
   const written = QUEST_SCENES[id]?.[moment];
   if (moment !== "done") return written ?? null;

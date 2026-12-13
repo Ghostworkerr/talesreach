@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SkillId } from "./skills.js";
+import { NOTABLE_QUESTS } from "./notables.js";
 
 /**
  * Quests (task 2.10): five hand-written quests from the people of the Crossroads, jobs on the
@@ -29,6 +30,8 @@ export const MONSTER_NAMES = {
   skeleton: "Skeleton",
   cultist: "Ashen cultist",
   elder_wyrm: "Ashmaw the Elder Wyrm",
+  necromancer: "Morvane the Gravecaller",
+  ashen_killer: "The Ashen Killer",
 } as const;
 export type QuestMonster = keyof typeof MONSTER_NAMES;
 /** "Grey wolves", not "Grey wolfs". */
@@ -52,13 +55,17 @@ export const MONSTER_PLURALS: Record<QuestMonster, string> = {
   skeleton: "Skeletons",
   cultist: "Ashen cultists",
   elder_wyrm: "Ashmaw the Elder Wyrm",
+  necromancer: "Morvane the Gravecaller",
+  ashen_killer: "The Ashen Killer",
 };
 
 /** What a quest asks of you. */
 export type Objective =
   | { type: "kill"; monster: QuestMonster; count: number }
   | { type: "bring"; def: string; count: number }
-  | { type: "visit"; place: string; label: string };
+  | { type: "visit"; place: string; label: string }
+  /** Something the server sees you do (notable figures: lift a purse, case a door at night…). */
+  | { type: "do"; deed: string; count: number; label: string };
 
 export interface Reward {
   coins: number;
@@ -282,7 +289,9 @@ export function objectiveText(o: Objective, itemName: (def: string) => string): 
   return o.label;
 }
 
-export const QUEST_BY_ID: Record<string, QuestDef> = Object.fromEntries(QUESTS.map((q) => [q.id, q]));
+/** Every quest people can give: the hand-written ones and the notable figures' questlines. */
+export const ALL_QUESTS: QuestDef[] = [...QUESTS, ...NOTABLE_QUESTS];
+export const QUEST_BY_ID: Record<string, QuestDef> = Object.fromEntries(ALL_QUESTS.map((q) => [q.id, q]));
 
 /** How many quests, jobs and bounties you can carry at once. */
 export const MAX_ACTIVE_QUESTS = 5;

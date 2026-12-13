@@ -142,8 +142,9 @@ describe("monsters in the world", () => {
   it("spawn into their areas (the stag and ghouls only at night)", () => {
     for (const s of SPAWNS) {
       const n = [...state.mobs.keys()].filter((id) => id.startsWith(`${s.id}_`)).length;
-      // Thornmarch raiders come only in wartime (task 4.3), plague rats only in a plague (task 5.2).
-      expect(n, s.id).toBe(s.when === "war" || s.when === "plague" ? 0 : s.count);
+      // Thornmarch raiders come only in wartime (task 4.3), plague rats only in a plague (task 5.2);
+      // the Gravecaller, the walking dead and the Ashen Killer only when their story says so.
+      expect(n, s.id).toBe(["war", "plague", "ritual", "undead", "killer"].includes(s.when) ? 0 : s.count);
     }
     expect(monsters("hollow_stag")).toHaveLength(1);
     // Day breaks: night creatures that aren't fighting slink away.

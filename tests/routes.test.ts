@@ -97,7 +97,7 @@ describe("quests lead somewhere you can go", () => {
             return (s.map === "inn" || nextDoor(maps, "inn", s.map) !== null) && reachable(s.map, mid);
           });
           expect(ok, `walk to a ${o.monster} hunting ground`).toBe(true);
-        } else {
+        } else if (o.type === "bring") {
           // Things to bring: somewhere to gather or make them must exist.
           const source: Record<string, string> = { mushroom: "node_mushroom", herbs: "node_herb", iron_ingot: "node_ore", iron_ore: "node_ore", logs: "node_log", wheat: "farm_plot" };
           const kind = source[o.def];

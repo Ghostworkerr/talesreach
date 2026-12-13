@@ -1022,7 +1022,13 @@ export class WorldScene extends Phaser.Scene {
             else if (id === "pardonList") room.send("mostWanted", {});
             else if (id.startsWith("job:") && (JOB_IDS as readonly string[]).includes(id.slice(4))) jobs.start(id.slice(4) as JobId);
             else if (id.startsWith("turnin:")) room.send("questTurnIn", { id: id.slice(7) });
-            else return false;
+            else if (/^notable:(spar|warrant|arrest):/.test(id)) {
+              // Notable figures: spar with a hero, take a warrant, arrest a thief (the server checks it all).
+              const [, act, npc] = id.split(":");
+              room.send("notableAct", { npc, act });
+            } else if (id.startsWith("accuse:")) {
+              if (confirm(`Accuse ${speaker} of being the Ashen Killer? If you're wrong, the whole town will hear of it.`)) room.send("accuse", { npc: id.slice(7) });
+            } else return false;
             return true;
           };
         this.questView = new QuestView(this, {

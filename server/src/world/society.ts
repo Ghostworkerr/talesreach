@@ -132,6 +132,8 @@ export interface Mind {
   last: Action;
   /** Who they last spent time with (not saved). */
   lastWith?: string;
+  /** A notable figure (docs/NOTABLE_FIGURES.md): their faction. Never courted, never the Killer, no life events. Not saved: set on registering. */
+  notable?: string;
 }
 
 /** What the society needs from the rest of the server (all optional, so tests can run it bare). */
@@ -328,6 +330,24 @@ export class Society {
   }
 
   /**
+   * A notable figure joins the society (docs/NOTABLE_FIGURES.md): a thief, a hero, a legend or a
+   * cultist, with a personality picked by hand and their own line of work. They live like everyone
+   * else (needs, opinions, memories) but are never courted and never have big life events.
+   */
+  registerNotable(def: Pick<NpcDef, "id" | "name" | "title" | "start">, kingdom: KingdomId, town: string, o: { faction: string; traits?: Partial<Traits>; job?: { place: string; ache: string; wage: number } }) {
+    const m = this.minds.get(def.id) ?? this.add(def, kingdom, town, true);
+    m.name = def.name;
+    m.title = def.title;
+    m.notable = o.faction;
+    m.canWed = false;
+    m.mobile = false;
+    m.young = false;
+    if (o.traits) Object.assign(m.traits, o.traits);
+    if (o.job) m.job = { id: o.faction, ...o.job };
+    return m;
+  }
+
+  /**
    * A household moves in (population.ts): partners are already wed, and family think warmly of
    * one another for good (kin opinions never fade below KIN_FLOOR). Births aren't simulated.
    */
@@ -465,7 +485,7 @@ export class Society {
         continue;
       }
       if (!concerns.has(m.kingdom)) concerns.set(m.kingdom, this.concernsOf(m.kingdom));
-      if (rng() < 0.0012 * (0.5 + m.traits.ambition + m.traits.curiosity) && this.lifeEvent(m, rng, day, hour)) {
+      if (!m.notable && rng() < 0.0012 * (0.5 + m.traits.ambition + m.traits.curiosity) && this.lifeEvent(m, rng, day, hour)) {
         m.last = "life";
         continue;
       }
@@ -983,6 +1003,122 @@ export class Society {
     const x = m ? [...m.memories].reverse().find((y) => y.a === `p:${accountId}`) : undefined;
     if (!x) return "";
     return x.t.replaceAll("{p}", "they").replace(/^heard that /, "you heard that ").slice(0, 120);
+  }
+
+  // ---------------------------------------------------------------------------- notable figures
+  /** Today's world day (1-based), as the society counts it. */
+  get day(): number {
+    return Math.floor(Math.max(0, this.hour) / 24) + 1;
+  }
+
+  /** A notable figure remembers something (gossip spreads it like any memory). */
+  note(id: string, kind: string, text: string, weight: number, valence: number, about?: string) {
+    const m = this.minds.get(id);
+    if (m) this.remember(m, { d: this.day, k: kind, t: text.replace(/[\r\n{}]+/g, " "), w: clamp(Math.round(weight), 1, 5), v: clamp(Math.round(valence), -1, 1), ...(about ? { a: about } : {}) });
+  }
+
+  /** Town news about a notable figure (Herald-worthy at NEWS_WEIGHT and up). */
+  announce(id: string, text: string, weight: number, who: string[] = [id]) {
+    const m = this.minds.get(id);
+    const clean = text.replace(/[\r\n{}]+/g, " ").replace(/\s+/g, " ").trim();
+    if (m && clean && !containsBlockedWord(clean)) this.event(m, Math.max(0, this.hour), clean, clamp(weight, 1, 5), who);
+  }
+
+  /**
+   * Something the whole town talks about that isn't about a player (a legend's song, a theft, an
+   * attack on the road): a couple of grown-ups remember hearing it, and it's town news.
+   */
+  tale(town: string, text: string, weight = 3, valence = 0) {
+    const clean = text.replace(/[\r\n{}]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+    if (!clean || containsBlockedWord(clean)) return;
+    const folk = (this.towns.get(town) ?? []).filter((m) => !m.young && !m.notable);
+    if (!folk.length) return;
+    const day = this.day;
+    const r = hash(`${clean}:${day}`);
+    const tellers = [folk[r % folk.length]!, folk[(r >>> 8) % folk.length]!].filter((m, i, all) => all.indexOf(m) === i);
+    for (const m of tellers) this.remember(m, { d: day, k: "gossip", t: `heard that ${clean.charAt(0).toLowerCase()}${clean.slice(1)}`.slice(0, 100), w: clamp(weight, 1, 5), v: clamp(valence, -1, 1) });
+    this.event(tellers[0]!, Math.max(0, this.hour), `${cap(clean)}${/[.!?]$/.test(clean) ? "" : "."}`, clamp(weight, 1, 5), tellers.map((m) => m.id));
+  }
+
+  /** How one villager's feelings for another move (notable figures' rivalries and friendships). */
+  feel(a: string, b: string, delta: number) {
+    const m = this.minds.get(a);
+    if (m && this.minds.has(b)) this.shift(m, b, delta);
+  }
+
+  /** A notable figure moves on to another town (heroes on the road). */
+  moveTo(id: string, town: string, kingdom?: KingdomId) {
+    const m = this.minds.get(id);
+    if (!m || m.town === town) return;
+    this.leaveTown(m);
+    m.town = town;
+    if (kingdom) m.kingdom = kingdom;
+    this.join(m);
+  }
+
+  /** Everyone in a town (ids). */
+  folkOf(town: string): string[] {
+    return (this.towns.get(town) ?? []).map((m) => m.id);
+  }
+
+  /**
+   * Grown-up villagers (never children, never notable figures, nobody a player's sweetheart): 18 or
+   * over where an age is known.
+   * `towns` limits it to those towns.
+   */
+  adults(towns?: string[]): string[] {
+    const out: string[] = [];
+    for (const m of this.minds.values()) {
+      if (m.young || m.notable || m.playerPartner || (m.years !== undefined && m.years < 18)) continue;
+      if (towns && !towns.includes(m.town)) continue;
+      out.push(m.id);
+    }
+    return out;
+  }
+
+  /** Is this a grown-up villager (not a child)? */
+  isAdult(id: string): boolean {
+    const m = this.minds.get(id);
+    return !!m && !m.young && (m.years === undefined || m.years >= 18);
+  }
+
+  /** A purse lifted from a villager (the Velvet Hand at work): coins move, and the victim remembers. */
+  lift(thief: string, victim: string, coins: number, where: string): number {
+    const t = this.minds.get(thief);
+    const v = this.minds.get(victim);
+    if (!t || !v || v.young) return 0;
+    const took = Math.max(0, Math.min(Math.round(coins), v.wealth));
+    v.wealth -= took;
+    t.wealth += took;
+    this.remember(v, { d: this.day, k: "robbed", t: `had my purse lifted at ${where}`, w: 3, v: -1 });
+    return took;
+  }
+
+  /** Coins a villager has (to fence goods, pay a fine). */
+  wealthOf(id: string): number {
+    return this.minds.get(id)?.wealth ?? 0;
+  }
+
+  /** Move coins between villagers (the fence buys, the Watch fines). */
+  pay(from: string, to: string | null, coins: number): number {
+    const a = this.minds.get(from);
+    if (!a) return 0;
+    const paid = Math.max(0, Math.min(Math.round(coins), a.wealth));
+    a.wealth -= paid;
+    const b = to ? this.minds.get(to) : undefined;
+    if (b) b.wealth += paid;
+    return paid;
+  }
+
+  /** A notable figure warms to (or cools on) a player: at most once a world day per key. */
+  respect(npcId: string, accountId: string, delta: number, key: string, who?: { name: string; dob: string }): boolean {
+    this.knowPlayer(accountId, who);
+    return this.warm(npcId, accountId, delta, key);
+  }
+
+  /** A player's name fit to print (never a minor's). */
+  publicNameOf(accountId: string): string {
+    return this.publicName(accountId);
   }
 
   // ---------------------------------------------------------------------------- players as sweethearts
