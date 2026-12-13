@@ -14,7 +14,12 @@ const REFUSALS: Record<string, string> = {
   "talked out": "You've talked a lot today — villagers need their rest! Come back tomorrow.",
   "not that": "Let's talk about something else.",
   "slow down": "Give them a moment to think.",
+  busy: "Give them a moment to think.",
+  "too far": "Walk a little closer to talk.",
 };
+
+/** No answer by then: stop waiting (the line was lost, or the server restarted). */
+const ANSWER_WAIT_MS = 20_000;
 
 /**
  * Talking freely with a villager (a language model answers in their own words, when the server has
@@ -24,6 +29,7 @@ export class AiTalkBox {
   private readonly box: HTMLElement;
   private npc = "";
   private waiting = false;
+  private waitTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     root: HTMLElement,
@@ -37,25 +43,24 @@ export class AiTalkBox {
     root.append(this.box);
     room.onMessage("npcSay", (m: { npc: string; speaker: string; text: string }) => {
       if (m.npc !== this.npc || this.box.hidden) return;
-      this.waiting = false;
+      this.stopWaiting();
       this.line(m.speaker, m.text, "them");
       this.box.querySelector(".thinking")?.remove();
       audio.play("click", { volume: 0.3 });
     });
     room.onMessage("rejected", (m: { reason: string }) => {
       if (this.box.hidden) return;
-      const t = REFUSALS[m.reason];
-      if (!t) return;
-      this.waiting = false;
-      this.box.querySelector(".thinking")?.remove();
-      if (this.npc && m.reason === "not that") this.line("", t, "note");
-      else host.toast(t);
+      // (Other panels get refusals too: only answer one while we're waiting on a question.)
+      if (!this.waiting) return;
+      const t = REFUSALS[m.reason] ?? "They didn't catch that. Try asking again.";
+      this.stopWaiting();
+      this.line("", t, "note");
     });
   }
 
   open(npc: string, speaker: string) {
     this.npc = npc;
-    this.waiting = false;
+    this.stopWaiting();
     const minor = isMinorHere();
     this.box.innerHTML = `<div class="head"><h2></h2><button type="button" class="close" aria-label="Close">✕</button></div>
       <div class="log" aria-live="polite"></div>
@@ -91,6 +96,18 @@ export class AiTalkBox {
     t.textContent = "…";
     this.box.querySelector(".log")!.append(t);
     this.room.send("npcAsk", { npc: this.npc, text });
+    clearTimeout(this.waitTimer);
+    this.waitTimer = setTimeout(() => {
+      if (!this.waiting) return;
+      this.stopWaiting();
+      this.line("", "They seem lost in thought. Try asking again.", "note");
+    }, ANSWER_WAIT_MS);
+  }
+
+  private stopWaiting() {
+    this.waiting = false;
+    clearTimeout(this.waitTimer);
+    this.box.querySelector(".thinking")?.remove();
   }
 
   private line(who: string, text: string, cls: string) {
