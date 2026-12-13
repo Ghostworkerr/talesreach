@@ -35,6 +35,8 @@ interface RoomHooks {
   romanceOptions?(sessionId: string, npc: string): DialogOption[];
   /** Villagers who can answer in their own words (a language model is configured). */
   freeTalk?(): boolean;
+  /** A sentence from the villager's own life (the society simulation), or null. */
+  lifeLine?(sessionId: string, npc: string, talks: number): string | null;
 }
 
 /** The inn staff: their routines run here; everyone sees them through the room state. */
@@ -160,11 +162,21 @@ export class Npcs {
     if (hello) dialog.text = `${hello} ${dialog.text}`;
     this.room.talked?.(client.sessionId, id);
     // Once you've been introduced, someone with a rumour shares it (a hidden quest's first clue).
+    let rumoured = false;
     if (talks > 0 || memory?.met) {
       const rumour = this.room.rumour?.(client.sessionId, id);
-      if (rumour) dialog.text = rumour;
+      if (rumour) {
+        dialog.text = rumour;
+        rumoured = true;
+      }
     }
-    const quests = [...(this.room.questOptions?.(client.sessionId, id) ?? []), ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
+    const offers = this.room.questOptions?.(client.sessionId, id) ?? [];
+    // A word from their own life (world/society.ts) — not when they're offering a quest or telling a rumour.
+    if (!offers.length && !rumoured) {
+      const life = this.room.lifeLine?.(client.sessionId, id, talks);
+      if (life) dialog.text = `${dialog.text} ${life}`;
+    }
+    const quests = [...offers, ...(this.room.romanceOptions?.(client.sessionId, id) ?? [])];
     if (this.room.freeTalk?.()) quests.push({ id: `ask:${id}`, label: "💬 Talk freely" });
     if (quests.length) dialog.options.splice(Math.max(0, dialog.options.length - 1), 0, ...quests);
     // Townsfolk (not the Watch, not the fence) have pockets (task 3.4). The server decides how it goes.

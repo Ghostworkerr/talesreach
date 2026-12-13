@@ -716,3 +716,17 @@ every spot where someone might give up:
 - Tests: tests/aiTalk.test.ts (schema abuse, minors presets only, filtering, limits, off mode).
 - Next: the villagers' life simulation (needs, jobs, friendships, gossip, news, catch-up while
   the server sleeps), which also feeds what they talk about.
+
+## 2026-12-13 — Villagers living their own lives (society simulation)
+- Every villager has a mind (server/world/society.ts): personality traits, needs that drift each
+  world hour, coin, mood, opinions of other villagers and players, and fading memories. Each waking
+  hour they choose by utility: work, eat, rest, socialise, gossip, trade, help someone, celebrate,
+  or worry about their kingdom (wars, an empty throne, its laws). Friendships, quarrels and
+  making up, rivalries, wholesome courtship and weddings between adult villagers (never players or
+  children), new stalls, pets, moves within a kingdom.
+- Catch-up: when the server wakes it simulates the hours it slept (up to 14 world days, < 0.5 s),
+  so life carries on while nobody is online. Saved in the store's meta rows per kingdom.
+- Villagers add a line from their own life when you talk to them; quest hand-ins and pickpocketing
+  become memories and gossip; the biggest moments reach the Herald (minors never named).
+- AI talk is switched on (Groq): villagers answer in their own words, and the society's
+  `persona(npc)` tells the model who they are and what's happened to them lately.

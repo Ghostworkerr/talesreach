@@ -1257,11 +1257,11 @@ body.chatting .action-btn { visibility: hidden; }
 @media (max-height: 440px) { .land-banner { top: 14%; padding: 6px 18px 8px; } .land-banner b { font-size: 17px; } .land-banner .sigil { font-size: 20px; } }
 
 /* Talking freely with a villager (a language model answers, when the server has one). */
-.ai-talk { position: absolute; left: 50%; bottom: calc(70px + var(--safe-bottom)); transform: translateX(-50%); width: min(460px, calc(100vw - 20px)); max-height: min(70vh, 420px); display: flex; flex-direction: column; font-size: 13px; z-index: 26; }
+.ai-talk { position: absolute; left: 50%; bottom: calc(70px + var(--safe-bottom)); transform: translateX(-50%); width: min(480px, calc(100vw - 20px)); max-height: min(80vh, 520px); display: flex; flex-direction: column; font-size: 13px; z-index: 26; }
 .ai-talk .head { display: flex; justify-content: space-between; align-items: center; }
 .ai-talk h2 { margin: 2px 0; font: 700 17px Georgia, serif; color: #6b4a2a; }
 .ai-talk .close { min-width: 40px; min-height: 40px; border: 0; background: none; font-size: 18px; color: var(--wood); cursor: pointer; }
-.ai-talk .log { flex: 1; overflow-y: auto; min-height: 60px; display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+.ai-talk .log { flex: 1 1 auto; overflow-y: auto; min-height: min(170px, 30vh); display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
 .ai-talk .log p { margin: 0; padding: 4px 8px; border-radius: 8px; }
 .ai-talk .log .them { background: #fff1c9; }
 .ai-talk .log .you { background: #e6eef6; align-self: flex-end; }

@@ -69,6 +69,7 @@ import { capitalTownsfolk } from "../world/townsfolk.js";
 import { Chests } from "./chests.js";
 import { KingdomLaws } from "./kingdomLaws.js";
 import { AiTalk } from "./aiTalk.js";
+import { Society } from "../world/society.js";
 import { Saga } from "./saga.js";
 import { QuestGuide } from "./questGuide.js";
 import { HOME_SPAWN, Home } from "./home.js";
@@ -246,6 +247,23 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     fallback: (npc) => `${this.state?.npcs.get(npc)?.name ?? "They"} thinks for a moment, then just smiles and nods.`,
     hold: (npc) => this.npcs?.hold(npc, 45_000),
   });
+
+  /** The living society: villagers' own lives, lived on even while nobody is online (world/society.ts). */
+  readonly society: Society = new Society({
+    realm: (k) => {
+      const r = this.realm?.of(k);
+      return r ? { ruled: !!r.state.offices.monarch, atWar: r.atWar(), foe: r.state.war?.foe } : undefined;
+    },
+    post: (line) => void news().post("town", [], () => line),
+    load: (key) => getAccountStore().meta(key),
+    save: (key, value) => getAccountStore().saveMeta(key, value),
+  });
+
+  /** Something a player did becomes a villager's memory (and the town's gossip). */
+  private societyDeed(sid: string, target: string, text: string, valence: number, weight: number) {
+    const a = this.accountBySession.get(sid);
+    if (a) this.society.recordPlayerDeed(target, a.id, text, { valence, weight, who: { name: a.name, dob: a.dob } });
+  }
 
   /** What the society simulation knows about a villager, for the language model (when it's there). */
   private npcAbout(npc: string): string | undefined {
@@ -601,7 +619,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill, amount),
     downed: (sid) => this.combat?.isDowned(sid) ?? false,
     nearBoard: (sid): boolean => this.quests.nearBoard(sid) || this.nearNpcSid(sid, "priestess"),
-    remember: (sid, npc, event, weight, note) => this.quests.remember(sid, npc, event, weight, note),
+    remember: (sid, npc, event, weight, note) => {
+      this.quests.remember(sid, npc, event, weight, note);
+      if (event === "robbed") this.societyDeed(sid, npc, "was caught with a hand in a purse", -1, 3);
+    },
     findPeer: (sid, pid) => this.social.findPeer(sid, pid),
     notifyNear: (sid, type, msg) => {
       const p = this.state.players.get(sid);
@@ -677,7 +698,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
     void this.farming.load().catch(() => undefined);
     void this.housing.load().catch(() => undefined);
-    void this.realm.load().catch(() => undefined);
+    // The society reads the realm (rulers, wars, laws), so it wakes up after it.
+    void this.realm.load().catch(() => undefined).then(() => this.society.load()).catch(() => undefined);
     void this.stalls.load().catch(() => undefined);
     void this.events.load().catch(() => undefined);
     this.jobs = new Jobs({
@@ -718,7 +740,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       nearNpc: (client, npc) => this.npcs?.isNear(client, npc) ?? false,
       areas: () => this.combat?.areaStatus() ?? [],
       deed: (sid, deed) => this.reps.deed(sid, deed),
-      helped: (sid, npc) => this.romance.helped(sid, npc),
+      helped: (sid, npc) => {
+        const title = this.quests.recall(sid, npc).helped[0];
+        this.societyDeed(sid, npc, title ? `helped with “${title}”` : "lent a hand when it was needed", 1, 3);
+        return this.romance.helped(sid, npc);
+      },
       traderShortOf: (def) => this.vendors.isShortOf("trader", def),
       practise: (sid, skill, amount) => this.combat?.practiseSkill(sid, skill, amount),
       sendWallet: (client) => this.inn.sendWallet(client),
@@ -750,6 +776,10 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       },
       hello: (sid, npc) => this.romance.hello(sid, npc),
       rumour: (sid, npc) => this.quests.rumour(sid, npc),
+      lifeLine: (sid, npc, talks) => {
+        const a = this.accountBySession.get(sid);
+        return a ? this.society.talkLine(npc, a.id, { talks, who: { name: a.name, dob: a.dob } }) : null;
+      },
       freeTalk: () => this.aiTalk.enabled,
       romanceOptions: (sid, npc) => [
         ...this.romance.options(sid, npc),
@@ -819,6 +849,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.clock.setInterval(() => void this.family.update().catch(() => undefined), 2000);
     this.clock.setInterval(() => void this.realm.tick().catch(() => undefined), 60_000);
     this.clock.setInterval(() => void this.stalls.tick().catch(() => undefined), 60_000);
+    this.clock.setInterval(() => this.society.tick(), 10_000);
+    this.clock.setInterval(() => void this.society.save(), 5 * 60_000);
     this.service = new TableService({
       state: this.state,
       maps: this.maps,
@@ -1468,7 +1500,11 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // A kingdom's capital: its townsfolk, steward and merchant move in.
     const region = /^r_(-?\d+)_(-?\d+)$/.exec(mapName);
     const capital = region ? capitalAt(Number(region[1]), Number(region[2])) : null;
-    if (capital && capital !== "vale") this.npcs?.addTownsfolk(mapName, map, capitalTownsfolk(mapName, map, capital));
+    if (capital && capital !== "vale") {
+      const folk = capitalTownsfolk(mapName, map, capital);
+      this.npcs?.addTownsfolk(mapName, map, folk);
+      for (const p of folk) this.society.register(p.def, capital);
+    }
     return map;
   }
 
@@ -1540,6 +1576,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     await this.saveNeeds();
     await this.quests.saveDirty();
     await this.farming.saveDirty();
+    await this.society.save();
   }
 
   /** Save everyone's hunger, thirst and warmth. */
